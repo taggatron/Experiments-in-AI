@@ -1,0 +1,7 @@
+# Imperial landing craft
+
+Generated with the built-in image generator using transparent output. The tightly cropped sprite is saved in game/lander.png at 1525 × 1021. The cargo sill runs from (0.093, 0.845) to (0.477, 0.891) in normalised image coordinates.
+
+## Generation prompt
+
+Create one spectacularly detailed photorealistic isometric sprite for a high-end Star Wars Hoth strategy game. A giant Imperial heavy cargo landing spacecraft, broad rectangular industrial armoured transport, weathered light grey and gunmetal plated hull with incredibly fine miniature model mechanical greebles, ribbed engine nacelles, panel lines, subtle grime, tiny red navigation lights, cold blue thruster lights, black cockpit windows high on hull. A gigantic wide open rectangular cargo hangar opening dominates the FRONT face, its deep dark empty interior lined with warm amber work lights, open all the way to floor level for vehicles to disembark. No ramp extending out, no vehicles or people, no wings blocking opening. Front faces diagonally toward LOWER LEFT of image and rear toward UPPER RIGHT. Elevated orthographic 3/4 isometric view, looking down about 30 degrees, clearly see roof, near side and front. Sturdy landing feet. Sunlight upper left, blue daylight reflected from snow below. Isolated complete object, entirely in frame, no ground plane, no cast shadow, no surrounding environment, no text. Genuine transparent background. Landscape format.
