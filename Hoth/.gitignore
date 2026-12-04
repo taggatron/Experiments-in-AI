@@ -1,0 +1,12 @@
+.vercel
+.env
+.env.*
+__pycache__/
+*.csv
+*.xlsx
+*.sqlite
+*.jsonl
+db/
+data/
+puppeteer_profile/
+.env*.local

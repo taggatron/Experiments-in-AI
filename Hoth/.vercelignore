@@ -1,0 +1,22 @@
+# Ignore root-level dev scripts, docs, media, and standalone offline bundle
+/*.html
+/*.md
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+/*.mp4
+/*.cjs
+/*.py
+/*.odt
+/*.docx
+/~$*
+/.DS_Store
+/terrain-source
+/__pycache__
+/.env*
+/.gitignore
+/.geminiignore
+
+# Unused legacy terrain image inside game/
+/game/hoth.jpg

@@ -154,10 +154,14 @@ const icons=['<circle cx="12" cy="12" r="10" fill="#e6b958"/><circle cx="12" cy=
 $('stock').innerHTML=icons.map((v,i)=>'<b title="'+['Credits · +2 per second','Alloy · assign engineers to striped caches for more','Population · generators add 8 capacity'][i]+'"><svg width="26" height="26" viewBox="0 0 24 24">'+v+'</svg><span id="r'+i+'"></span></b>').join('')
 // Use the same ingot in the resource counter and the engineer's lift field.
 window.addEventListener('load',()=>{
- if(!ingotArt.naturalWidth)return
- const icon=ingotArt.cloneNode()
- icon.alt='Alloy';icon.className='alloyIcon'
- $('r1').previousElementSibling.replaceWith(icon)
+ const swap=()=>{
+  const slot=$('r1').previousElementSibling
+  if(!ingotArt.naturalWidth||slot?.tagName==='IMG')return
+  const icon=ingotArt.cloneNode()
+  icon.alt='Alloy';icon.className='alloyIcon'
+  slot.replaceWith(icon)
+ }
+ swap();ingotArt.addEventListener('load',swap,{once:true})
 })
 let cache=''
 function put(id,v){if($(id).textContent!==String(v))$(id).textContent=v}

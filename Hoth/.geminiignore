@@ -1,0 +1,10 @@
+.vercel
+.env
+.env.*
+*.csv
+*.xlsx
+*.sqlite
+*.jsonl
+db/
+data/
+puppeteer_profile/
