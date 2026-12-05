@@ -91,6 +91,7 @@ function setupBattlefield(newMode='rebel'){
  if(typeof landings!=='undefined'){landings.length=0;tour=null}
  if(typeof airRuns!=='undefined')airRuns.length=0
  if(typeof heroFX!=='undefined')heroFX.length=0
+ if(typeof towSparks!=='undefined')towSparks.length=0
  if(typeof constructionDrones!=='undefined')constructionDrones.clear()
  if(typeof shieldWaves!=='undefined'){shieldWaves.length=0;shieldLevel=1;shieldOnline=true;shieldHit=-100}
  if(typeof resetTrade==='function')resetTrade()
@@ -271,6 +272,7 @@ function tick(dt){
  tickAir(dt)
  if(typeof tickAI==='function')tickAI(dt)
  if(typeof tickHeroFX==='function')tickHeroFX(dt)
+ if(typeof tickTow==='function')tickTow(dt)
 
  let allies=units.filter(u=>!u.enemy&&u.k!==9),foes=units.filter(u=>u.enemy)
  for(let u of [...allies,...foes]){
@@ -286,8 +288,9 @@ function tick(dt){
   u.flash=Math.max(0,u.flash-dt*5)
   u.moving=false
   if(u.h<=0||(u.enemy&&!started))continue
-  if(u.build||u.transform)continue
+  if(u.build||u.transform||u.tow||u.topple)continue
   if(u.stun>0){u.volley=null;continue}
+  if(u.k===3&&u.bound>0)speed*=Math.max(.22,1-u.bound*.78)
   if(u.surge>0)speed*=1.45
   if(isHero(u)&&typeof tickHeroPassive==='function')tickHeroPassive(u,dt,friends,enemies)
   if(isEngineer(u)&&approachSite(u,dt))continue
@@ -329,7 +332,9 @@ function tick(dt){
      }
     }else dest=target
    }else if(range&&d<=range+(target.k===0||target.k===15||target.k===14?68:0)){
-    if(isHero(u)){
+    // An AT-AT being wrapped by a Snowspeeder's tow cable resolves its fire via the exact 1-in-5 per-circuit shot in tow.js.
+    if(u.k===3&&target.k===5&&target.tow?.target===u){/* handled by tickTow */}
+    else if(isHero(u)){
      const jedi=u.k===23||u.k===25
      const meleeReach=58+(D[target.k][1]>80?D[target.k][1]*.34:0)
      const airTarget=isFlying(target)
@@ -430,6 +435,8 @@ function sprite(u){
    c.globalAlpha=.38;paintSprite(c,a,u.x-w/2,y-h,w,h);c.globalAlpha=1
    c.beginPath();c.rect(u.x-w/2,y-h*(1-u.build/D[k][8]),w,h);c.clip()
    paintSprite(c,a,u.x-w/2,y-h,w,h)
+  }else if(u.k===3&&u.topple&&typeof drawTopplingWalker==='function'){
+   drawTopplingWalker(c,u,u.x-w/2,y-h,w,h)
   }else if(D[k][3]){
    drawCrossingUnit(u,u.x-w/2,y-h,w,h)
   }else{
@@ -489,6 +496,7 @@ function draw(){
  for(const L of landings)if(!drawnDrops.has(L))drawLandingOne(L)
  drawShots()
  if(typeof drawHeroFX==='function')drawHeroFX()
+ if(typeof drawTowEffects==='function')drawTowEffects()
  drawAir()
  if(mark&&t-mark.t<.8)ellipse(mark.x,mark.y,19,9,'transparent',activeSide==='empire'?'#ff6b5c':'#00aad5')
  if(buildingMode()){
@@ -653,6 +661,9 @@ function hud(){
   else if(u.build)det=siteStatus(u)
   else if(u.jobs?.length)det=engineerStatus(u)
   else if(u.target?.k===9)det=collecting(u)?'Collecting +'+yieldRate(u.target,unitSide(u))+' alloy/s':'Walking to salvage cache'
+  else if(u.k===5&&u.tow)det=u.tow.state==='orbit'?'Tow cable · Lap '+Math.min(TOW_LAPS,Math.floor(u.tow.totalAngle/(Math.PI*2))+1)+'/'+TOW_LAPS+' · 1-in-5 risk':'Approaching AT-AT for harpoon lock'
+  else if(u.k===3&&u.topple)det='Tripped by Tow Cable · collapsing!'
+  else if(u.k===3&&u.bound>0)det='Legs wrapped ('+Math.round(u.bound*100)+'%) · slowed!'
   else if(u.k===9)det='+'+yieldRate(u,activeSide)+' alloy/s per engineer'
   else if(u.k===13||u.k===16)det=airCooldown(unitSide(u))?'Next strike in '+airCooldown(unitSide(u))+'s':UNIT_DESC[k]
   else if(u.k===0||u.k===15)det='Level '+eco[unitSide(u)].baseLevel+' HQ · '+UNIT_DESC[k]
@@ -667,8 +678,9 @@ function hud(){
  const owned=u&&isOwned(u,side)
  const chainSig=CARRIER_CHAIN.map(ck=>units.some(v=>v.k===ck&&!v.build&&v.h>0)?1:0).join('')
  const heroSig=[22,23,24,25].map(hk=>units.some(v=>v.k===hk&&v.h>0)?1:0).join('')
- const pCd=u&&isHero(u)?heroReady(u):0
- let key=[sel.map(v=>v.id).join(','),mode,!!u?.build,u?.transform?.targetK||0,side,matchMode,eco[side].baseLevel,!!eco[side].upgrade,chainSig,heroSig,pCd>0?pCd:0,airCooldown(side)>0?1:0].join('-')
+ const pCd=u&&isHero(u)?heroReady(u):u?.k===5&&typeof towCooldown==='function'?towCooldown(u):0
+ const towSig=u?.k===5?(u.tow?u.tow.state:'0')+(units.some(v=>v.k===3&&v.h>0&&!v.topple)?'1':'0'):''
+ let key=[sel.map(v=>v.id).join(','),mode,!!u?.build,u?.transform?.targetK||0,side,matchMode,eco[side].baseLevel,!!eco[side].upgrade,chainSig,heroSig,pCd>0?pCd:0,airCooldown(side)>0?1:0,towSig].join('-')
  if(cache===key)return;cache=key
 
  $('portrait').style.visibility=u?'visible':'hidden';if(u)$('portrait').src=art[k].src
@@ -757,10 +769,16 @@ function hud(){
    const info=HERO_INFO[k],cd=heroReady(u)
    btn('<span class="badge">[Q] Power</span><img alt="" src="'+art[k].src+'">'+info.powerName+'<span>'+(cd?'Ready in '+cd+'s':'READY · Click / Q')+'</span>',()=>triggerHeroPowerMode(u),info.powerDesc,'card power'+(mode==='power'?' active':''),cd>0)
   }
+  // Snowspeeder Tow Cable Takedown special move!
+  if(k===5&&typeof towReady==='function'){
+   const reason=towReady(u),cd=towCooldown(u)
+   const sub=u.tow?'Wrapping legs...':cd?'Ready in '+cd+'s':reason?'Needs AT-AT':'Trip AT-AT · 1-in-5 risk'
+   btn('<span class="badge">[Q] Winch</span><img alt="" src="'+art[3].src+'">Tow Cable<span>'+sub+'</span>',triggerTowMode,'Release harpoon & tow cable to circle an AT-AT\'s legs 3 times and trip it! 1-in-5 chance per circuit of AT-AT destroying the Snowspeeder.','card power'+(mode==='tow'?' active':''),!!reason)
+  }
   // Mobile unit commands
   if(D[k][3]){
    btn(isEngineer(u)?'Assign':'Move',()=>{mode='go';say('Choose a destination or target')},'Issue an order')
-   btn('Stop',()=>{for(let v of sel){v.goal=v.target=null;clearWork(v)};mode=''},'Clear orders')
+   btn('Stop',()=>{for(let v of sel){v.goal=v.target=null;clearWork(v);if(typeof cancelTow==='function')cancelTow(v)};mode=''},'Clear orders')
   }
   // Construction / Transformation crew button
   if(u.build||u.transform){
@@ -836,6 +854,13 @@ function order(p,v){
   if(hero&&castHeroPower(hero,v||p))mode=''
   return
  }
+ if(mode==='tow'){
+  const speeder=sel.find(u=>u.k===5&&isOwned(u,activeSide)&&u.h>0&&!u.tow)
+  const walker=(v?.k===3&&v.h>0&&!v.topple)?v:nearest(p,units.filter(w=>w.k===3&&w.h>0&&!w.topple),180)
+  if(speeder&&walker){if(startTowRun(speeder,walker))mode=''}
+  else say('Click an active AT-AT walker to launch Tow Cable')
+  return
+ }
  if(buildingMode()){
   if(!isEngineer(sel[0])||!isOwned(sel[0],activeSide)){mode='';return}
   let k=+mode
@@ -849,6 +874,7 @@ function order(p,v){
  }
  let group=sel.filter(u=>isOwned(u,activeSide)&&D[u.k][3])
  group.forEach((u,i)=>{
+  if(u.tow&&typeof cancelTow==='function')cancelTow(u)
   if(isEngineer(u)){
    if(v&&isOwned(v,activeSide)&&(v.build||v.transform)){assignBuild(u,v,false);return}
    if(u.k===19&&v&&v.k===14&&isOwned(v,'empire')&&!v.transform){
@@ -950,6 +976,14 @@ onkeydown=e=>{
     const tgt=hero.target||nearest(hero,enemies,HERO_INFO[hero.k].range+80)||hero
     if(castHeroPower(hero,tgt))mode=''
    }else triggerHeroPowerMode(hero)
+  }else{
+   const speeder=sel.find(u=>u.k===5&&isOwned(u,activeSide)&&u.h>0)
+   if(speeder&&typeof triggerTowMode==='function'){
+    if(mode==='tow'){
+     const walker=nearest(speeder,units.filter(w=>w.k===3&&w.h>0&&!w.topple))
+     if(walker&&startTowRun(speeder,walker))mode=''
+    }else triggerTowMode()
+   }
   }
  }
  if(e.code==='Home')home()

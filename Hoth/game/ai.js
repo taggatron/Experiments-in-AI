@@ -178,10 +178,15 @@ function tickRebelAI(){
    }
   }
  }
- // 4. Rebel X-wing airstrike on approaching Imperial walkers or bases
+ // 4. Rebel X-wing airstrike on approaching Imperial walkers or bases + occasional Tow Cable run!
  if(hangar&&!airReady('rebel')&&foes.length){
   const big=foes.find(u=>u.k===3||u.k===15||u.k===18)||nearest(rb,foes,1800)
   if(big)requestStrafe({x:big.x,y:big.y},'rebel',true)
+ }
+ if(typeof startTowRun==='function'){
+  const freeAt=foes.find(u=>u.k===3&&!u.topple&&!u.towedBy&&dist(rb,u)<1500)
+  const sp=freeAt&&rebUnits.find(u=>u.k===5&&!u.tow&&!towReady(u))
+  if(freeAt&&sp&&Math.random()<.22)startTowRun(sp,freeAt,true)
  }
  tickHeroAI('rebel')
 }

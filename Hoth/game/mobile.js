@@ -48,14 +48,15 @@ const heroRigDefs={
   farArm:{outline:[292,155,342,198,400,340,400,412,346,412,292,285],hx:302,hy:185},
   nearArm:{outline:[32,448,32,218,106,144,180,175,126,306,108,442],hx:128,hy:182}
  },
- // Chewbacca (22): 400 x 640
+ // Chewbacca (22): 400 x 640 — shaggy torso overlaps both thighs cleanly with sealed hip, knee & neck joints!
  22:{
-  period:38,arc:.44,bend:.44,waist:[188,348],socket:28,
+  period:38,arc:.44,bend:.42,waist:[188,348],socket:38,kneeR:36,legsBehindTorso:true,
   legs:[
-   [[0,640,0,510,78,412,124,382,132,346,178,354,178,412,146,496,110,640],148,366,115,472,.5,false,-.28],
-   [[178,354,236,332,292,442,292,556,334,608,334,640,198,640,202,472,175,396],212,364,256,468,0,true,.18]
+   [[0,640,0,505,78,405,112,338,186,338,186,415,148,500,112,640],148,366,115,472,.5,false,-.26],
+   [[172,338,244,330,295,442,295,556,336,608,336,640,196,640,200,472,170,400],212,364,256,468,0,true,.18]
   ],
-  head:{outline:[134,0,248,0,252,118,128,118],hx:190,hy:112}
+  bodyKeep:[72,320,252,320,248,388,205,395,180,398,155,395,105,408,68,390],
+  head:{outline:[134,0,248,0,255,118,225,136,190,142,152,134,128,116],hx:190,hy:114}
  },
  // Luke Skywalker (23): 400 x 660 — clean articulated running legs + healed chest + swinging saber arm!
  23:{
@@ -191,19 +192,43 @@ function makeHeroRig(k,a){
   if(def.saberArm.stripRedBlade)stripRedBladeFromArm(part,W,H,S)
   saberArm={part,hx:def.saberArm.hx,hy:def.saberArm.hy,hand:def.saberArm.hand,hiltAngle:def.saberArm.hiltAngle,bladeLen:def.saberArm.bladeLen,color:def.saberArm.color}
  }
- const head=def.head?{part:cutFrom(body,def.head.outline),hx:def.head.hx,hy:def.head.hy}:null
+ const head=def.head?{part:cutFrom(body,def.head.outline,false),hx:def.head.hx,hy:def.head.hy}:null
+ if(def.head){
+  // Erase only upper head above neck collar so fur collar overlaps seamlessly beneath nodding head!
+  const sg=body.getContext('2d')
+  sg.save();sg.globalCompositeOperation='destination-out';sg.fillRect(0,0,W,(def.head.hy-4)*S);sg.restore()
+ }
+ const kneeR=(def.kneeR||30)*S
  const legs=def.legs.map(([outline,hx,hy,kx,ky,phase,front,neutral=0])=>{
-  const whole=cutFrom(body,outline),top=layer(),bottom=layer()
+  // Cut each leg directly from original sprite `a` so thighs can generously overlap hip sockets!
+  const whole=layer(),wf=whole.getContext('2d'),path=new Path2D()
+  for(let j=0;j<outline.length;j+=2)path.lineTo(outline[j]*S,outline[j+1]*S)
+  path.closePath();wf.clip(path);wf.drawImage(a,0,0)
+  // Erase leg pixels from body
+  const sg=body.getContext('2d')
+  sg.save();sg.globalCompositeOperation='destination-out';sg.fill(path);sg.restore()
+  // Split thigh & shin with generous circular knee overlap so bending knees NEVER gap!
+  const top=layer(),bottom=layer()
   const tg=top.getContext('2d'),bg=bottom.getContext('2d')
-  tg.drawImage(whole,0,0);tg.clearRect(0,(ky+8)*S,W,H)
-  bg.drawImage(whole,0,0);bg.clearRect(0,0,W,(ky-8)*S)
+  tg.save();tg.beginPath();tg.rect(0,0,W,(ky+16)*S);tg.arc(kx*S,ky*S,kneeR,0,Math.PI*2);tg.clip();tg.drawImage(whole,0,0);tg.restore()
+  bg.save();bg.beginPath();bg.rect(0,(ky-14)*S,W,H);bg.arc(kx*S,ky*S,kneeR,0,Math.PI*2);bg.clip();bg.drawImage(whole,0,0);bg.restore()
   return {top,bottom,hx,hy,kx,ky,phase,front,neutral}
  })
- // Retain small round sockets beneath joints so extreme strides/swings never gap!
+ // Retain generous sockets & pelvic bridge on body so extreme strides/swings NEVER show gaps!
  g.save();g.globalCompositeOperation='source-over'
+ if(def.bodyKeep){
+  const kp=new Path2D()
+  for(let j=0;j<def.bodyKeep.length;j+=2)kp.lineTo(def.bodyKeep[j]*S,def.bodyKeep[j+1]*S)
+  kp.closePath();g.save();g.clip(kp);g.drawImage(a,0,0);g.restore()
+ }
+ if(legs.length>=2){
+  const mx=(legs[0].hx+legs[1].hx)/2,my=(legs[0].hy+legs[1].hy)/2
+  const rx=Math.abs(legs[1].hx-legs[0].hx)*.78,ry=(def.socket||26)*1.35
+  g.save();g.beginPath();g.ellipse(mx*S,my*S,rx*S,ry*S,0,0,Math.PI*2);g.clip();g.drawImage(a,0,0);g.restore()
+ }
  const sockets=[...legs,...[farArm,nearArm,chokeArm,gunArm,saberArm].filter(Boolean)]
  for(const p of sockets){
-  const r=def.socket||22
+  const r=(def.socket||22)*1.25
   g.save();g.beginPath();g.arc(p.hx*S,p.hy*S,r*S,0,Math.PI*2);g.clip();g.drawImage(a,0,0);g.restore()
  }
  g.restore()
@@ -525,12 +550,18 @@ function drawMobile(c,u,x,y,w,h,t,isShadow=false){
  c.translate(-200,-H/2)
  let bounce=amp*Math.cos(2*cycle)*(walker?2:7)+Math.sin(t*2+u.id)*(walker?.5:1.8)
  if(!infantry)c.translate(-rig.dir*(u.flash||0)*4,bounce)
- function leg(p){
+ function legAngles(p){
   let phase=cycle+p.phase*Math.PI*2,swing=Math.sin(phase)*amp,lift=Math.max(0,Math.cos(phase))*amp
-  c.save();c.translate(p.hx,p.hy);c.rotate(p.neutral+(infantry?(u.pose||0)*(p.front?-.22:.24):0)-rig.dir*(swing*rig.arc+lift*rig.bend*.43));c.translate(-p.hx,-p.hy)
-  paintSprite(c,p.top,0,0,400,H)
-  c.translate(p.kx,p.ky);c.rotate(rig.dir*lift*rig.bend);c.translate(-p.kx,-p.ky);paintSprite(c,p.bottom,0,0,400,H);c.restore()
+  return [p.neutral+(infantry?(u.pose||0)*(p.front?-.22:.24):0)-rig.dir*(swing*rig.arc+lift*rig.bend*.43),rig.dir*lift*rig.bend]
  }
+ function leg(p){
+  const [hipR,kneeR]=legAngles(p)
+  c.save();c.translate(p.hx,p.hy);c.rotate(hipR);c.translate(-p.hx,-p.hy)
+  paintSprite(c,p.top,0,0,400,H)
+  c.translate(p.kx,p.ky);c.rotate(kneeR);c.translate(-p.kx,-p.ky);paintSprite(c,p.bottom,0,0,400,H);c.restore()
+ }
+ const wrapped=k===3&&((u.bound||0)>0||u.topple)&&typeof drawATATCableLayer==='function'
+ if(wrapped)drawATATCableLayer(c,u,legs,legAngles,'back')
  legs.filter(p=>!p.front).forEach(leg)
  if(k===8&&(u.workSite||collecting(u))){legs.filter(p=>p.front).forEach(leg);workingEngineer(c,u,body,H);c.restore();return}
  if(infantry){legs.filter(p=>p.front).forEach(leg);trooperUpper(c,u,body,H,t);c.restore();return}
@@ -541,6 +572,7 @@ function drawMobile(c,u,x,y,w,h,t,isShadow=false){
   paintSprite(c,head,0,0,400,H);c.restore()
  }
  legs.filter(p=>p.front).forEach(leg)
+ if(wrapped)drawATATCableLayer(c,u,legs,legAngles,'front')
  for(let p of arms){
   c.save();c.translate(p.hx,p.hy);c.rotate(p.dir*(.44+.28*Math.sin(cycle)*amp));c.translate(-p.hx,-p.hy);paintSprite(c,p.part,0,0,400,H);c.restore()
  }
