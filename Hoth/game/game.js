@@ -128,6 +128,7 @@ function startMatch(newMode){
  if(typeof board!=='undefined'&&board?.open)board.close()
  setupBattlefield(newMode)
  say(newMode==='rebel'?'1P Rebel Alliance · Prepare Echo Base defences':newMode==='empire'?'1P Galactic Empire · Carrier #1 landing — transform into Imperial Base!':'2P Human Battle · Press Tab to switch commanders')
+ if(typeof draw==='function'&&W)draw()
 }
 function applyFactionTheme(){
  const emp=activeSide==='empire'
@@ -162,6 +163,7 @@ function switchCommander(targetSide){
  if(pauseOnSwitch&&!end)paused=true
  applyFactionTheme()
  view()
+ if(typeof draw==='function'&&W)draw()
  say((activeSide==='rebel'?'Player 1 · Rebel Alliance':'Player 2 · Galactic Empire')+(paused?' (Paused)':' in command'))
 }
 
@@ -601,7 +603,9 @@ function hud(){
  if(emp){
   const rCount=imperialReactors().length
   const chainDone=CARRIER_CHAIN.filter(k=>units.some(u=>u.k===k&&!u.build&&u.h>0)).length
-  put('shieldStatus',rCount?'◈  Imperial Reactor online · '+rCount+' · Chain '+chainDone+'/4':'◇  Carrier chain '+chainDone+'/4 · '+(nextCarrierLabel()||'Complete'))
+  const activeTr=units.find(u=>u.k===14&&u.transform)
+  const chainNote=chainDone>=4?'All 4 facilities online':activeTr?'Building '+D[activeTr.transform.targetK][0]:nextCarrierLabel()
+  put('shieldStatus',rCount?'◈  Imperial Reactor ('+rCount+') · Chain '+chainDone+'/4':'◇  Carrier chain '+chainDone+'/4 · '+chainNote)
   $('shieldStatus').style.color=rCount?'#ff988a':'#ffd496'
  }else{
   const count=generators().length

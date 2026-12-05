@@ -301,6 +301,7 @@ function startMatch(newMode){
  if(typeof board!=='undefined'&&board?.open)board.close()
  setupBattlefield(newMode)
  say(newMode==='rebel'?'1P Rebel Alliance · Prepare Echo Base defences':newMode==='empire'?'1P Galactic Empire · Carrier #1 landing — transform into Imperial Base!':'2P Human Battle · Press Tab to switch commanders')
+ if(typeof draw==='function'&&W)draw()
 }
 function applyFactionTheme(){
  const emp=activeSide==='empire'
@@ -335,6 +336,7 @@ function switchCommander(targetSide){
  if(pauseOnSwitch&&!end)paused=true
  applyFactionTheme()
  view()
+ if(typeof draw==='function'&&W)draw()
  say((activeSide==='rebel'?'Player 1 · Rebel Alliance':'Player 2 · Galactic Empire')+(paused?' (Paused)':' in command'))
 }
 
@@ -774,7 +776,9 @@ function hud(){
  if(emp){
   const rCount=imperialReactors().length
   const chainDone=CARRIER_CHAIN.filter(k=>units.some(u=>u.k===k&&!u.build&&u.h>0)).length
-  put('shieldStatus',rCount?'◈  Imperial Reactor online · '+rCount+' · Chain '+chainDone+'/4':'◇  Carrier chain '+chainDone+'/4 · '+(nextCarrierLabel()||'Complete'))
+  const activeTr=units.find(u=>u.k===14&&u.transform)
+  const chainNote=chainDone>=4?'All 4 facilities online':activeTr?'Building '+D[activeTr.transform.targetK][0]:nextCarrierLabel()
+  put('shieldStatus',rCount?'◈  Imperial Reactor ('+rCount+') · Chain '+chainDone+'/4':'◇  Carrier chain '+chainDone+'/4 · '+chainNote)
   $('shieldStatus').style.color=rCount?'#ff988a':'#ffd496'
  }else{
   const count=generators().length
@@ -1970,10 +1974,10 @@ function carrierTransformOptions(){
  const hasAny=k=>units.some(u=>u.h>0&&(u.k===k||(u.k===14&&u.transform?.targetK===k)))
  const baseDone=hasDone(15),hangarDone=hasDone(16),barracksDone=hasDone(17)
  const raw=[
-  {step:1,k:15,credits:hasAny(15)?180:0,alloy:hasAny(15)?90:0,unlocked:!hasAny(15)||hasDone(18),lockReason:hasAny(15)?'Finish chain for extra HQ':''},
-  {step:2,k:16,credits:120,alloy:60,unlocked:baseDone,lockReason:'Build Imperial Base first'},
-  {step:3,k:17,credits:110,alloy:50,unlocked:baseDone&&hangarDone,lockReason:baseDone?'Build Imperial Hangar first':'Build Imperial Base first'},
-  {step:4,k:18,credits:160,alloy:90,unlocked:baseDone&&hangarDone&&barracksDone,lockReason:hangarDone?'Build Troop Barracks first':baseDone?'Build Imperial Hangar first':'Build Imperial Base first'}
+  {step:1,k:15,credits:hasAny(15)?180:0,alloy:hasAny(15)?90:0,unlocked:!hasAny(15)||hasDone(18),lockReason:hasAny(15)?'Extra HQ after chain':''},
+  {step:2,k:16,credits:120,alloy:60,unlocked:baseDone,lockReason:'Needs Imp. Base'},
+  {step:3,k:17,credits:110,alloy:50,unlocked:baseDone&&hangarDone,lockReason:baseDone?'Needs Hangar':'Needs Imp. Base'},
+  {step:4,k:18,credits:160,alloy:90,unlocked:baseDone&&hangarDone&&barracksDone,lockReason:hangarDone?'Needs Barracks':baseDone?'Needs Hangar':'Needs Imp. Base'}
  ]
  let recSet=false
  for(const opt of raw){
@@ -4302,14 +4306,14 @@ function tickRebelAI(){
    if(eco.rebel.cash>=D[pick][6]&&eco.rebel.metal>=D[pick][7])train(pick,rb,'rebel',true)
   }
  }
- // 3. Rebel Snowspeeders & Heroes engage threats or raid forward Imperial units
+ // 3. Rebel Snowspeeders & Heroes defend Echo Base and launch counter-raids once battle escalates
  const foes=units.filter(u=>u.enemy&&u.h>0)
  if(foes.length){
   const closeThreat=nearest(rb,foes,1350)
   for(const u of rebUnits){
    if(!D[u.k][3]||u.k===8||u.target)continue
    if(closeThreat){u.target=closeThreat;u.goal=null}
-   else if((u.k===5||isHero(u))&&rebUnits.filter(v=>D[v.k][3]&&v.k!==8).length>=9){
+   else if(t>75&&(u.k===5||isHero(u))&&rebUnits.filter(v=>D[v.k][3]&&v.k!==8).length>=12){
     const target=nearest(u,foes,3800)
     if(target){u.target=target;u.goal=null}
    }

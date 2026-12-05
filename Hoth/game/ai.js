@@ -165,14 +165,14 @@ function tickRebelAI(){
    if(eco.rebel.cash>=D[pick][6]&&eco.rebel.metal>=D[pick][7])train(pick,rb,'rebel',true)
   }
  }
- // 3. Rebel Snowspeeders & Heroes engage threats or raid forward Imperial units
+ // 3. Rebel Snowspeeders & Heroes defend Echo Base and launch counter-raids once battle escalates
  const foes=units.filter(u=>u.enemy&&u.h>0)
  if(foes.length){
   const closeThreat=nearest(rb,foes,1350)
   for(const u of rebUnits){
    if(!D[u.k][3]||u.k===8||u.target)continue
    if(closeThreat){u.target=closeThreat;u.goal=null}
-   else if((u.k===5||isHero(u))&&rebUnits.filter(v=>D[v.k][3]&&v.k!==8).length>=9){
+   else if(t>75&&(u.k===5||isHero(u))&&rebUnits.filter(v=>D[v.k][3]&&v.k!==8).length>=12){
     const target=nearest(u,foes,3800)
     if(target){u.target=target;u.goal=null}
    }

@@ -18,10 +18,10 @@ function carrierTransformOptions(){
  const hasAny=k=>units.some(u=>u.h>0&&(u.k===k||(u.k===14&&u.transform?.targetK===k)))
  const baseDone=hasDone(15),hangarDone=hasDone(16),barracksDone=hasDone(17)
  const raw=[
-  {step:1,k:15,credits:hasAny(15)?180:0,alloy:hasAny(15)?90:0,unlocked:!hasAny(15)||hasDone(18),lockReason:hasAny(15)?'Finish chain for extra HQ':''},
-  {step:2,k:16,credits:120,alloy:60,unlocked:baseDone,lockReason:'Build Imperial Base first'},
-  {step:3,k:17,credits:110,alloy:50,unlocked:baseDone&&hangarDone,lockReason:baseDone?'Build Imperial Hangar first':'Build Imperial Base first'},
-  {step:4,k:18,credits:160,alloy:90,unlocked:baseDone&&hangarDone&&barracksDone,lockReason:hangarDone?'Build Troop Barracks first':baseDone?'Build Imperial Hangar first':'Build Imperial Base first'}
+  {step:1,k:15,credits:hasAny(15)?180:0,alloy:hasAny(15)?90:0,unlocked:!hasAny(15)||hasDone(18),lockReason:hasAny(15)?'Extra HQ after chain':''},
+  {step:2,k:16,credits:120,alloy:60,unlocked:baseDone,lockReason:'Needs Imp. Base'},
+  {step:3,k:17,credits:110,alloy:50,unlocked:baseDone&&hangarDone,lockReason:baseDone?'Needs Hangar':'Needs Imp. Base'},
+  {step:4,k:18,credits:160,alloy:90,unlocked:baseDone&&hangarDone&&barracksDone,lockReason:hangarDone?'Needs Barracks':baseDone?'Needs Hangar':'Needs Imp. Base'}
  ]
  let recSet=false
  for(const opt of raw){
