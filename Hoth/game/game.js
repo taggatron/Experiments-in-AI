@@ -1,68 +1,374 @@
 // Local coordinates keep the original valley and saved scenario positions aligned.
 const MW=4800,MH=2667,N=-850,S=N+MH,mx=420/MW,my=260/MH
-const $=id=>document.getElementById(id),field=$('field'),c=field.getContext('2d'),m=$('map').getContext('2d'),img=src=>Object.assign(new Image,{src:typeof embeddedArt==='undefined'?src:embeddedArt[src]}),land=img('world.jpg'),art=Array.from({length:14},(_,i)=>img(i+'.png'))
+const $=id=>document.getElementById(id),field=$('field'),c=field.getContext('2d'),m=$('map').getContext('2d'),img=src=>Object.assign(new Image,{src:typeof embeddedArt==='undefined'?src:embeddedArt[src]}),land=img('world.jpg')
+const art=Array.from({length:26},(_,i)=>img(i===14?'lander.png':i+'.png'))
 // name, width, durability, speed, range, damage, credits, alloy, production seconds
-const D=[['Echo Base',298,2000,0,0,0],['Shield generator',184,800,0,0,0,120,80,10],['Laser turret',80,450,0,290,32,90,60,7],['AT-AT',195,780,12,205,32],['AT-ST',85,260,24,155,17],['Snowspeeder',108,240,108,190,25,160,70,12],['Trooper',27,85,47,128,9,45,0,4],['Snowtrooper',25,70,31,118,8],['Engineer',27,80,44,0,0,55,0,5],['Salvage cache',52,1,0,0,0],
- ['Snow speeder bike',74,145,82,147,14],['Rebel sniper',29,85,39,345,54,110,25,8],
- ['Imperial sniper',29,85,36,345,54],['Hangar',225,1050,0,0,0,180,110,14]]
+const D=[
+ ['Echo Base',298,2000,0,0,0,0,0,0],
+ ['Shield generator',184,800,0,0,0,120,80,10],
+ ['Laser turret',80,450,0,290,32,90,60,7],
+ ['AT-AT',195,780,12,205,32,320,160,16],
+ ['AT-ST',85,260,24,155,17,150,65,9],
+ ['Snowspeeder',108,240,108,190,25,160,70,12],
+ ['Trooper',27,85,47,128,9,45,0,4],
+ ['Snowtrooper',25,70,31,118,8,45,0,4],
+ ['Engineer',27,80,44,0,0,55,0,5],
+ ['Salvage cache',52,1,0,0,0,0,0,0],
+ ['Snow speeder bike',74,145,82,147,14,95,30,6],
+ ['Rebel sniper',29,85,39,345,54,110,25,8],
+ ['Imperial sniper',29,85,36,345,54,110,25,8],
+ ['Hangar',225,1050,0,0,0,180,110,14],
+ ['Imperial Carrier',360,1300,0,0,0,150,75,10],
+ ['Imperial Base',298,2000,0,0,0,0,0,10],
+ ['Imperial Hangar',228,1050,0,0,0,120,60,12],
+ ['Troop Barracks',215,950,0,0,0,110,50,10],
+ ['Walker Factory',265,1350,0,0,0,160,90,14],
+ ['Imperial Engineer',27,80,44,0,0,55,0,5],
+ ['Imperial Turret',84,460,0,290,32,90,60,7],
+ ['Imperial Reactor',165,800,0,0,0,120,80,10],
+ ['Chewbacca',36,440,48,235,42,240,100,10],
+ ['Luke Skywalker',33,540,64,155,62,350,150,12],
+ ['Boba Fett',33,420,64,245,38,240,100,10],
+ ['Darth Vader',37,640,46,165,72,360,150,12]
+]
+const EMPIRE_TYPES=new Set([3,4,7,10,12,14,15,16,17,18,19,20,21,24,25])
+const HERO_TYPES=new Set([22,23,24,25])
+const CARRIER_CHAIN=[15,16,17,18]
 const specialFire=k=>[6,7,10,11,12].includes(k)
-const buildingMode=()=>['1','2','13'].includes(mode)
-let units=[],sel=[],shots=[],queue=[],cash=400,metal=220,t=0,wave=0,next=0,started=false,end='',paused=false,mode='',cam={x:innerWidth<720?510:800,y:500},zoom=1,W,H,T,B,s,drag,mouse={x:0,y:0},keys={},toast,mark,uid=0
-const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),clock=v=>String(Math.floor(v/60)).padStart(2,'0')+':'+String(Math.floor(v%60)).padStart(2,'0')
-function add(k,x,y){let u={id:++uid,k,x,y,h:D[k][2],enemy:[3,4,7,10,12].includes(k),cd:0,facing:[3,4,7,10,12].includes(k)?2.85:-.38,stride:0,flash:0};units.push(u);return u}
-let base=add(0,392,545);sel=[base];add(1,588,326);add(2,797,535);add(2,566,687);add(5,701,405);add(5,898,685)
-add(11,727,593)
-for(let i=0;i<10;i++)add(6,614+i%5*32,513+Math.floor(i/5)*46-i%5*10)
-for(let i=0;i<3;i++)add(8,431+i*36,639)
-for(let p of [[337,712],[920,311],[1030,768],[2040,-320],[2750,-300],[1820,705],[2080,-150],[2550,1240],[2790,390],[3690,-360],[3760,970],[4370,220],[4220,700],[1170,1390]])add(9,...p)
-const pop=()=>units.filter(u=>!u.enemy&&D[u.k][3]).length,cap=()=>12+8*units.filter(u=>u.k===1&&!u.build).length
-function say(v){$('notice').textContent=v;$('notice').hidden=false;clearTimeout(toast);toast=setTimeout(()=>$('notice').hidden=true,2600)}
-function start(){if(!started){started=true;dispatch(1)}} 
-function pay(k){if(cash<D[k][6]||metal<D[k][7]){say('Insufficient credits or alloy');return false}cash-=D[k][6];metal-=D[k][7];return true}
-function train(k){if(pop()+queue.length>=cap())return say('Build a shield generator to increase capacity');if(pay(k)){queue.push({k,left:D[k][8]});say(D[k][0]+' queued')}}
+const isEngineer=u=>!!u&&(u.k===8||u.k===19)
+const isHero=u=>!!u&&HERO_TYPES.has(u.k)
+const isFlying=u=>!!u&&(u.k===5||u.k===24)
+const unitSide=u=>!u?'neutral':u.k===9?'neutral':u.enemy?'empire':'rebel'
+const isOwned=(u,side=activeSide)=>!!u&&unitSide(u)===side
+const isHostile=(a,b)=>!!a&&!!b&&a.k!==9&&b.k!==9&&a.enemy!==b.enemy
+const buildingMode=()=>['1','2','13','20','21'].includes(mode)
+const carrierDropMode=()=>mode==='carrier'
+const powerMode=()=>mode==='power'
+
+let matchMode='rebel',activeSide='rebel',pauseOnSwitch=false
+const isHumanSide=side=>matchMode==='versus'||matchMode===side
+const isAISide=side=>!isHumanSide(side)
+function makeEco(){
+ return {
+  rebel:{cash:400,metal:220,queue:[],baseLevel:1,upgrade:null,airAvailableAt:0,cam:{x:innerWidth<720?510:800,y:500},zoom:1,sel:[]},
+  empire:{cash:420,metal:240,queue:[],baseLevel:1,upgrade:null,airAvailableAt:0,carrierCooldownAt:0,cam:{x:3380,y:400},zoom:1,sel:[]}
+ }
+}
+let eco=makeEco()
+Object.defineProperties(window,{
+ cash:{get(){return eco[activeSide].cash},set(v){eco[activeSide].cash=v},configurable:true},
+ metal:{get(){return eco[activeSide].metal},set(v){eco[activeSide].metal=v},configurable:true},
+ queue:{get(){return eco[activeSide].queue},set(v){eco[activeSide].queue=v},configurable:true}
+})
+
+let units=[],sel=[],shots=[],tracks=[],t=0,wave=0,next=0,started=false,end='',paused=false,mode='',cam={x:innerWidth<720?510:800,y:500},zoom=1,W,H,T,B,s,drag,mouse={x:0,y:0},keys={},toast,mark,uid=0,base=null
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),clock=v=>String(Math.floor(Math.max(0,v)/60)).padStart(2,'0')+':'+String(Math.floor(Math.max(0,v)%60)).padStart(2,'0')
+const rebelBase=()=>units.find(u=>u.k===0&&u.h>0)
+const empireBase=()=>units.find(u=>u.k===15&&u.h>0&&!u.build)
+const empireHQ=()=>empireBase()||units.find(u=>u.k===14&&u.h>0)||units.find(u=>u.k===15&&u.h>0)
+const factionBase=side=>side==='empire'?empireHQ():rebelBase()
+function maxHp(u){
+ if(!u)return 1
+ if(u.k===0||u.k===15){
+  const lvl=eco[unitSide(u)].baseLevel||1
+  return D[u.k][2]+(lvl>=2?500:0)+(lvl>=3?700:0)
+ }
+ return D[u.k][2]
+}
+function add(k,x,y){
+ const enemy=EMPIRE_TYPES.has(k)
+ let u={id:++uid,k,x,y,h:D[k][2],enemy,cd:0,facing:enemy?2.85:-.38,stride:0,flash:0}
+ if(k===0||k===15)u.h=maxHp(u)
+ if([15,16,17,18].includes(k))u.queue=[]
+ units.push(u);return u
+}
+const CACHE_POINTS=[[337,712],[920,311],[1030,768],[2040,-320],[2750,-300],[1820,705],[2080,-150],[2550,1240],[2790,390],[3690,-360],[3760,970],[4370,220],[4220,700],[1170,1390]]
+function setupBattlefield(newMode='rebel'){
+ matchMode=newMode
+ activeSide=newMode==='empire'?'empire':'rebel'
+ eco=makeEco()
+ units=[];sel=[];shots=[];tracks=[];uid=0;t=0;wave=0;next=0;end='';paused=false;mode='';mark=null;cache=''
+ if(typeof landings!=='undefined'){landings.length=0;tour=null}
+ if(typeof airRuns!=='undefined')airRuns.length=0
+ if(typeof heroFX!=='undefined')heroFX.length=0
+ if(typeof constructionDrones!=='undefined')constructionDrones.clear()
+ if(typeof shieldWaves!=='undefined'){shieldWaves.length=0;shieldLevel=1;shieldOnline=true;shieldHit=-100}
+ if(typeof resetTrade==='function')resetTrade()
+ if(typeof resetAI==='function')resetAI()
+ // Rebel Echo Base and garrison
+ base=add(0,392,545);add(1,588,326);add(2,797,535);add(2,566,687);add(5,701,405);add(5,898,685)
+ add(11,727,593)
+ for(let i=0;i<10;i++)add(6,614+i%5*32,513+Math.floor(i/5)*46-i%5*10)
+ for(let i=0;i<3;i++)add(8,431+i*36,639)
+ for(let p of CACHE_POINTS)add(9,...p)
+
+ if(newMode==='rebel'){
+  started=false
+  cam={x:innerWidth<720?510:800,y:500};zoom=1;sel=[base]
+ }else{
+  started=true
+  // Land Carrier #1 on the eastern snowfield for Empire player (1P Empire or 2P Battle)
+  const drop={x:3520,y:380}
+  eco.empire.cam={x:drop.x-110,y:drop.y-20};eco.empire.zoom=1
+  eco.rebel.cam={x:innerWidth<720?510:800,y:500};eco.rebel.zoom=1;eco.rebel.sel=[base]
+  if(newMode==='empire'){
+   cam={...eco.empire.cam};zoom=1;sel=[]
+  }else{
+   cam={...eco.rebel.cam};zoom=1;sel=[base]
+  }
+  if(typeof spawnCarrierLanding==='function'){
+   spawnCarrierLanding(drop.x,drop.y,[4,19,19,7,7,7,7],{watch:false,autoTransform:false,firstEmpire:true})
+  }
+ }
+ applyFactionTheme()
+ if(typeof view==='function'&&W)view()
+}
+function startMatch(newMode){
+ if($('panel')?.open)$('panel').close()
+ if(typeof board!=='undefined'&&board?.open)board.close()
+ setupBattlefield(newMode)
+ say(newMode==='rebel'?'1P Rebel Alliance · Prepare Echo Base defences':newMode==='empire'?'1P Galactic Empire · Carrier #1 landing — transform into Imperial Base!':'2P Human Battle · Press Tab to switch commanders')
+}
+function applyFactionTheme(){
+ const emp=activeSide==='empire'
+ document.body.classList.toggle('empire',emp)
+ const crest=$('crest')
+ if(crest){
+  if(emp){
+   crest.setAttribute('fill','#e8524a')
+   crest.innerHTML='<circle cx="50" cy="50" r="46" fill="none" stroke="#e8524a" stroke-width="6"/><circle cx="50" cy="50" r="14"/><path d="M44 6h12l-3 27h-6ZM44 94h12l-3-27h-6ZM8 31l6-10 22 16-3 5ZM92 69l-6 10-22-16 3-5ZM8 69l6 10 22-16-3-5ZM92 31l-6-10-22 16 3 5Z"/>'
+  }else{
+   crest.setAttribute('fill','#ed553e')
+   crest.innerHTML='<path d="M50 1 37 19 44 16 44 35 30 23Q40 41 39 63C38 85 3 62 22 15A47 47 0 1 0 78 15C97 62 62 85 61 63Q60 41 70 23L56 35V16L63 19Z"/>'
+  }
+ }
+ if($('factionSub'))put('factionSub',emp?'Galactic Empire':'Rebel Alliance')
+ for(const mId of ['rebel','empire','versus']){
+  const el=$('m-'+mId)
+  if(el)el.classList.toggle('active',matchMode===mId)
+ }
+ if($('versusBar'))$('versusBar').hidden=matchMode!=='versus'
+ cache=''
+}
+function switchCommander(targetSide){
+ if(matchMode!=='versus'||targetSide===activeSide)return
+ if(typeof board!=='undefined'&&board?.open)board.close()
+ eco[activeSide].cam={...cam};eco[activeSide].zoom=zoom;eco[activeSide].sel=[...sel]
+ activeSide=targetSide
+ mode='';cancelDrag();setBox(false);tour=null;tracking=null
+ cam={...eco[activeSide].cam};zoom=eco[activeSide].zoom
+ sel=eco[activeSide].sel.filter(u=>u.h>0&&units.includes(u))
+ if(!sel.length){const hq=factionBase(activeSide);if(hq)sel=[hq]}
+ if(pauseOnSwitch&&!end)paused=true
+ applyFactionTheme()
+ view()
+ say((activeSide==='rebel'?'Player 1 · Rebel Alliance':'Player 2 · Galactic Empire')+(paused?' (Paused)':' in command'))
+}
+
+function pop(side=activeSide){return units.filter(u=>unitSide(u)===side&&D[u.k][3]).length}
+function queuedCount(side=activeSide){
+ const qBase=side==='rebel'?eco.rebel.queue.length:0
+ const qBld=units.filter(u=>unitSide(u)===side&&u.queue).reduce((n,u)=>n+u.queue.length,0)
+ return qBase+qBld
+}
+function cap(side=activeSide){
+ const lvlBonus=(eco[side].baseLevel-1)*4
+ if(side==='rebel')return 12+8*units.filter(u=>u.k===1&&!u.build&&u.h>0).length+lvlBonus
+ const hasBase=units.some(u=>u.k===15&&!u.build&&u.h>0)
+ const hasCarrier=units.some(u=>u.k===14&&u.h>0)
+ const barracks=units.filter(u=>u.k===17&&!u.build&&u.h>0).length
+ const factories=units.filter(u=>u.k===18&&!u.build&&u.h>0).length
+ const reactors=units.filter(u=>u.k===21&&!u.build&&u.h>0).length
+ return (hasBase?14:hasCarrier?12:8)+10*barracks+8*factories+8*reactors+lvlBonus
+}
+function say(v){$('notice').textContent=v;$('notice').hidden=false;clearTimeout(toast);toast=setTimeout(()=>$('notice').hidden=true,2800)}
+function start(){if(!started){started=true;dispatch(1)}}
+function paySide(side,credits,alloy,silent=false){
+ if(eco[side].cash<credits||eco[side].metal<alloy){if(!silent&&side===activeSide)say('Insufficient credits or alloy');return false}
+ eco[side].cash-=credits;eco[side].metal-=alloy;return true
+}
+function pay(k,side=activeSide,silent=false){return paySide(side,D[k][6],D[k][7],silent)}
+function train(k,source=null,side=activeSide,silent=false){
+ if(HERO_TYPES.has(k)){
+  const reason=typeof canTrainHero==='function'?canTrainHero(side,k):''
+  if(reason){if(!silent&&side===activeSide)say(reason);return false}
+ }
+ if(pop(side)+queuedCount(side)>=cap(side)){
+  if(!silent&&side===activeSide)say(side==='rebel'?'Build a shield generator to increase capacity':'Transform a Barracks/Walker Factory or build an Imperial Reactor for capacity')
+  return false
+ }
+ if(!pay(k,side,silent))return false
+ const item={k,left:D[k][8],sourceId:source?.id||null}
+ if(side==='rebel'){
+  eco.rebel.queue.push(item)
+ }else{
+  const prod=source&&source.queue?source:units.find(u=>unitSide(u)==='empire'&&!u.build&&u.queue&&producesUnit(u.k,k))
+  if(prod)prod.queue.push(item)
+  else eco.empire.queue.push(item)
+ }
+ if(!silent&&side===activeSide)say(D[k][0]+' queued')
+ return true
+}
+function producesUnit(bk,uk){
+ if(bk===0)return [6,8,5,11,22,23].includes(uk)
+ if(bk===15)return [19,24,25].includes(uk)
+ if(bk===16)return [10].includes(uk)
+ if(bk===17)return [7,12,10].includes(uk)
+ if(bk===18)return [4,3].includes(uk)
+ return false
+}
+function spawnFrom(producer,k){
+ const side=unitSide(producer)
+ const sx=producer.x+(side==='rebel'?108:-118),sy=producer.y+66
+ const pos=isFlying({k})?{x:sx,y:sy}:accessible({x:sx,y:sy})
+ const u=add(k,pos.x,pos.y)
+ const rx=producer.x+(side==='rebel'?138+u.id%6*23:-150-(u.id%6)*24)
+ const ry=producer.y+48+u.id%3*26
+ u.goal=isFlying(u)?{x:rx,y:ry}:accessible({x:rx,y:ry})
+ if(isHero(u)&&side===activeSide)say(D[k][0]+' has entered the battle!')
+ return u
+}
 function nearest(u,list,r=Infinity){let best;for(let v of list){let d=dist(u,v);if(v.h>0&&d<r){best=v;r=d}}return best}
+function incomeRates(side){
+ const lvl=eco[side].baseLevel||1
+ const hasHQ=side==='rebel'?!!rebelBase():!!empireHQ()
+ if(!hasHQ)return {cash:0,metal:0}
+ return {cash:lvl===3?4.5:lvl===2?3:2,metal:lvl===3?1.25:lvl===2?.8:.45}
+}
+function tickQueues(dt){
+ // Rebel queue (Echo Base)
+ const rb=rebelBase()
+ if(rb&&eco.rebel.queue.length&&(eco.rebel.queue[0].left-=dt)<=0){
+  spawnFrom(rb,eco.rebel.queue.shift().k)
+ }
+ // Empire per-building queues (parallel production across Base, Hangar, Barracks, Walker Factory)
+ for(const b of units){
+  if(b.h<=0||b.build||!b.queue?.length)continue
+  if((b.queue[0].left-=dt)<=0)spawnFrom(b,b.queue.shift().k)
+ }
+ // Fallback empire global queue
+ const eb=empireBase()
+ if(eb&&eco.empire.queue.length&&(eco.empire.queue[0].left-=dt)<=0){
+  spawnFrom(eb,eco.empire.queue.shift().k)
+ }
+}
 function tick(dt){
- if(paused||end)return;t+=dt;cash+=dt*2;metal+=dt*.45;tickTrade(dt)
- if(queue.length&&(queue[0].left-=dt)<=0){let u=add(queue.shift().k,base.x+108,base.y+62);u.goal={x:530+u.id%6*23,y:593+u.id%3*26}}
- if(started&&wave<3&&t>=next)dispatch(wave+1)
- updateLanding();tickAir(dt)
+ if(paused||end)return
+ t+=dt
+ for(const side of ['rebel','empire']){
+  if(side==='empire'&&!started)continue
+  const rate=incomeRates(side)
+  eco[side].cash+=dt*rate.cash
+  eco[side].metal+=dt*rate.metal
+ }
+ tickTrade(dt)
+ if(typeof tickBaseUpgrades==='function')tickBaseUpgrades(dt)
+ tickQueues(dt)
+ if(started&&matchMode==='rebel'&&wave<4&&t>=next)dispatch(wave+1)
+ updateLanding()
+ tickAir(dt)
+ if(typeof tickAI==='function')tickAI(dt)
+ if(typeof tickHeroFX==='function')tickHeroFX(dt)
+
  let allies=units.filter(u=>!u.enemy&&u.k!==9),foes=units.filter(u=>u.enemy)
  for(let u of [...allies,...foes]){
- let [,,,speed,range,damage]=D[u.k];if((u.k===11||u.k===12)&&inTrench(u))range+=75;u.cd-=dt;u.flash=Math.max(0,u.flash-dt*5);u.moving=false;if(u.h<=0||u.enemy&&!started)continue
- if(u.build)continue
- if(u.k===8&&approachSite(u,dt))continue
- if(u.target?.h<=0)u.target=null
- let target=u.target||(!u.goal&&range&&nearest(u,u.enemy?allies:foes,u.enemy?350:range)),dest=u.goal
- if(u.enemy){
-  // Ignore the protected base. Engage nearby defenders on the way to a live generator.
-  const objective=nearest(u,generators())||base
-  if(u.k===12&&u.trenchObjective!==objective.id){
-   u.trenchObjective=objective.id;u.goal=imperialTrench(u,objective)
+  let [,,,speed,range,damage]=D[u.k]
+  const side=unitSide(u),friends=side==='rebel'?allies:foes,enemies=side==='rebel'?foes:allies
+  if((u.k===11||u.k===12)&&inTrench(u))range+=75
+  const rateBoost=typeof heroAuraRate==='function'?heroAuraRate(u,friends):1
+  u.cd-=dt*rateBoost
+  if(u.powerCd>0)u.powerCd=Math.max(0,u.powerCd-dt)
+  if(u.surge>0)u.surge=Math.max(0,u.surge-dt)
+  if(u.stun>0)u.stun=Math.max(0,u.stun-dt)
+  if(u.choked>0)u.choked=Math.max(0,u.choked-dt)
+  u.flash=Math.max(0,u.flash-dt*5)
+  u.moving=false
+  if(u.h<=0||(u.enemy&&!started))continue
+  if(u.build||u.transform)continue
+  if(u.stun>0){u.volley=null;continue}
+  if(u.surge>0)speed*=1.45
+  if(isHero(u)&&typeof tickHeroPassive==='function')tickHeroPassive(u,dt,friends,enemies)
+  if(isEngineer(u)&&approachSite(u,dt))continue
+  if(u.target?.h<=0)u.target=null
+  let target=u.target||(!u.goal&&range&&nearest(u,enemies,isAISide(side)?350:range)),dest=u.goal
+  // AI combat steering for non-engineer AI units
+  if(isAISide(side)&&!isEngineer(u)&&D[u.k][3]){
+   if(side==='empire'){
+    const objective=nearest(u,generators())||rebelBase()
+    if(objective){
+     if(u.k===12&&u.trenchObjective!==objective.id){
+      u.trenchObjective=objective.id;u.goal=imperialTrench(u,objective)
+     }
+     const nearby=nearest(u,allies.filter(v=>v!==base||objective===base),Math.max(range,180))
+     const inReach=dist(u,objective)<=range+(objective===base?68:0)
+     const seekingCover=u.k===12&&u.goal&&!inTrench(u)
+     target=seekingCover?null:inReach?objective:nearby
+     dest=target?null:u.goal||objective
+    }
+   }else if(side==='rebel'){
+    // Rebel AI defends Echo Base & engages Imperial threats
+    const nearby=nearest(u,foes,u.k===5||isHero(u)?680:Math.max(range+120,380))
+    if(nearby&&!u.goal)target=nearby
+    else if(u.target&&u.target.h>0)target=u.target
+    dest=target?null:u.goal
+   }
   }
-  const nearby=nearest(u,allies.filter(v=>v!==base||objective===base),range)
-  const inReach=dist(u,objective)<=range+(objective===base?68:0)
-  const seekingCover=u.k===12&&u.goal&&!inTrench(u)
-  target=seekingCover?null:inReach?objective:nearby
-  dest=target?null:u.goal||objective
- }
- if(target){turn(u,target,dt);let d=dist(u,target);if(u.k===8){if(d<50+D[target.k][1]*.23){if(target.k===9)collectAlloy(u,target,dt);else if(target.h<D[target.k][2]&&metal>=dt){metal-=dt;target.h=Math.min(D[target.k][2],target.h+dt*18)}}else dest=target}
- else if(range&&d<=range+ (target===base?68:0)){
- if(!specialFire(u.k)&&started&&u.cd<=0){u.cd=u.k===3?1.65:.95;dealDamage(u,target,damage);impact(u,target)}
- }else if(range)dest=target}
- if(specialFire(u.k))tickTrooper(u,dt,dest?null:target)
- if(dest&&speed)terrainMove(u,dest,speed,dt,!!target)
+  if(target){
+   turn(u,target,dt)
+   let d=dist(u,target)
+   if(isEngineer(u)){
+    if(d<55+D[target.k][1]*.26){
+     if(target.k===9)collectAlloy(u,target,dt)
+     else if(target.k===14&&u.k===19&&!target.transform){
+      const nextK=nextCarrierTarget()
+      if(nextK&&startTransform(target,nextK,u))continue
+     }else if(target.h<maxHp(target)&&eco[side].metal>=dt){
+      eco[side].metal-=dt;target.h=Math.min(maxHp(target),target.h+dt*18)
+     }
+    }else dest=target
+   }else if(range&&d<=range+(target.k===0||target.k===15||target.k===14?68:0)){
+    if(isHero(u)){
+     if(started&&u.cd<=0)heroAttack(u,target,friends,enemies)
+    }else if(!specialFire(u.k)&&started&&u.cd<=0){
+     u.cd=u.k===3?1.65:.95
+     const dmgMult=typeof heroAuraDamage==='function'?heroAuraDamage(u,friends):1
+     dealDamage(u,target,damage*dmgMult)
+     impact(u,target)
+    }
+   }else if(range&&speed)dest=target
+  }
+  if(specialFire(u.k))tickTrooper(u,dt,dest?null:target)
+  if(dest&&speed)terrainMove(u,dest,speed,dt,!!target)
  }
  // Keep squads spread out as they converge on a target.
- for(let i=0;i<units.length;i++){let a=units[i];if(!D[a.k][3])continue
- for(let b of units.slice(i+1)){if(!D[b.k][3]||a.enemy!==b.enemy)continue
- let r=Math.min(72,(D[a.k][1]+D[b.k][1])*.38),dx=a.x-b.x||.01,dy=a.y-b.y,d=Math.hypot(dx,dy)
- if(d<r){let f=(r-d)*.45/d;for(const [v,sign] of [[a,1],[b,-1]]){const q={x:v.x+sign*dx*f,y:v.y+sign*dy*f};if(v.k===5||openGround[tile(q)])Object.assign(v,q)}}}
- a.x=clamp(a.x,12,MW-12);a.y=clamp(a.y,N+12,S-12)}
+ for(let i=0;i<units.length;i++){
+  let a=units[i];if(!D[a.k][3])continue
+  for(let b of units.slice(i+1)){
+   if(!D[b.k][3]||a.enemy!==b.enemy)continue
+   let r=Math.min(72,(D[a.k][1]+D[b.k][1])*.38),dx=a.x-b.x||.01,dy=a.y-b.y,d=Math.hypot(dx,dy)
+   if(d<r){let f=(r-d)*.45/d;for(const [v,sign] of [[a,1],[b,-1]]){const q={x:v.x+sign*dx*f,y:v.y+sign*dy*f};if(isFlying(v)||openGround[tile(q)])Object.assign(v,q)}}
+  }
+  a.x=clamp(a.x,12,MW-12);a.y=clamp(a.y,N+12,S-12)
+ }
  for(const u of units)if(D[u.k][3])terrainUpdate(u,dt)
  for(const u of units)if(u.salvage&&u.salvage.tick!==t)u.salvage=null
  updateConstruction(dt);updateDrones(dt);updateShield(dt);updateCrossings()
  units=units.filter(u=>u.h>0);sel=sel.filter(u=>u.h>0);tracks=tracks.filter(q=>t-q.time<q.life);shots=shots.filter(q=>(q.life-=dt)>0)
- if(base.h<=0)end='Echo Base has fallen';else if(wave===3&&!landing&&!units.some(u=>u.enemy))end='Evacuation complete'
+
+ // Victory & defeat conditions across all modes
+ const rbAlive=units.some(u=>u.k===0&&u.h>0)
+ const empAlive=units.some(u=>u.enemy&&u.h>0)
+ const empStruct=units.some(u=>u.enemy&&[14,15,16,17,18].includes(u.k)&&u.h>0)
+ if(matchMode==='rebel'){
+  if(!rbAlive)end='Echo Base has fallen'
+  else if(wave>=3&&!landings.length&&!empAlive)end='Evacuation complete'
+ }else if(matchMode==='empire'){
+  if(!rbAlive)end='Echo Base destroyed · Imperial victory'
+  else if(!landings.length&&!empStruct&&!units.some(u=>u.k===19&&u.h>0))end='Imperial invasion repelled'
+ }else if(matchMode==='versus'){
+  if(!rbAlive)end='Player 2 · Galactic Empire wins!'
+  else if(!landings.length&&!empStruct&&!units.some(u=>u.k===19&&u.h>0))end='Player 1 · Rebel Alliance wins!'
+ }
  if(end)panel()
 }
 function resize(){W=innerWidth;H=innerHeight;T=62;B=$('info').parentElement.offsetHeight;let d=Math.min(devicePixelRatio,2);field.width=W*d;field.height=H*d;view()}
@@ -80,37 +386,82 @@ function shadow(u){
  if([6,7,11,12].includes(k))return trooperShadow(u)
  if(k===10)return bikeShadow(u)
  if(!shadows[k]){let b=document.createElement('canvas');b.width=a.width;b.height=a.height;let g=b.getContext('2d');g.drawImage(a,0,0);g.globalCompositeOperation='source-in';g.fillStyle='#17345c';g.fillRect(0,0,b.width,b.height);shadows[k]=b}
- let h=w*a.height/a.width;if(k===5)return speederShadow(u,shadows[k],w,h);c.save();c.translate(u.x,u.y+h*.27);c.transform(1,0,-.52,-.35,0,0);c.globalAlpha=.29;if((k===3||k===4)&&Math.cos(u.facing)>0||k>=6&&k<=8&&Math.cos(u.facing)<0)c.scale(-1,1);paintSprite(c,shadows[k],-w/2,-h,w,h);c.restore()
+ let h=w*a.height/a.width
+ if(k===5)return speederShadow(u,shadows[k],w,h)
+ if(k===24){
+  c.save();c.translate(u.x+12,u.y+h*.28+10);c.scale(1,.42);c.globalAlpha=.26
+  if(Math.cos(u.facing)<0)c.scale(-1,1)
+  paintSprite(c,shadows[k],-w/2,-h,w,h);c.restore();return
+ }
+ c.save();c.translate(u.x,u.y+h*.27);c.transform(1,0,-.52,-.35,0,0);c.globalAlpha=.29
+ if((k===3||k===4)&&Math.cos(u.facing)>0||((k>=6&&k<=8)||k===19||isHero(u))&&Math.cos(u.facing)<0)c.scale(-1,1)
+ paintSprite(c,shadows[k],-w/2,-h,w,h);c.restore()
 }
-function sprite(u){let k=u.k,w=D[k][1],a=art[k],h=w*(a.naturalHeight||1)/(a.naturalWidth||1),y=k===5?u.y+h*.5-28-flightLift(u):u.y+h*.28
+function sprite(u){
+ let k=u.k,w=D[k][1],a=art[k],h=w*(a.naturalHeight||1)/(a.naturalWidth||1)
+ const chokeLift=u.choked>0?(10+3*Math.sin(t*14+u.id)):0
+ const jetLift=k===24?(10+2.5*Math.sin(t*5+u.id)):0
+ let y=k===5?u.y+h*.5-28-flightLift(u):u.y+h*.28-chokeLift-jetLift
  if(k!==5)ellipse(u.x,u.y+h*.235,w*.41,w*.072,'#19335426')
- if(sel.includes(u))ellipse(u.x,u.y+h*.15,w*.59,w*.26,'#38dfff0c','#00b9de')
+ if(isHero(u)&&typeof drawHeroUnderlay==='function')drawHeroUnderlay(u,w,h)
+ if(sel.includes(u))ellipse(u.x,u.y+h*.15,w*.59,w*.26,u.enemy?'#ff4a3d14':'#38dfff0c',u.enemy?'#ff6557':'#00b9de')
  if(a.naturalWidth){
   c.save()
-  if(u.build){c.globalAlpha=.38;paintSprite(c,a,u.x-w/2,y-h,w,h);c.globalAlpha=1;c.beginPath();c.rect(u.x-w/2,y-h*(1-u.build/D[k][8]),w,h);c.clip()}
-  if(D[k][3])drawCrossingUnit(u,u.x-w/2,y-h,w,h)
-  else{paintSprite(c,a,u.x-w/2,y-h,w,h);if(!u.build)(k===13?hangarFX:structureFX)(c,u,u.x-w/2,y-h,w,h,t)}
+  if(u.k===14&&u.transform){
+   drawTransformingCarrier(c,u,u.x-w/2,y-h,w,h,t)
+  }else if(u.build){
+   c.globalAlpha=.38;paintSprite(c,a,u.x-w/2,y-h,w,h);c.globalAlpha=1
+   c.beginPath();c.rect(u.x-w/2,y-h*(1-u.build/D[k][8]),w,h);c.clip()
+   paintSprite(c,a,u.x-w/2,y-h,w,h)
+  }else if(D[k][3]){
+   drawCrossingUnit(u,u.x-w/2,y-h,w,h)
+  }else{
+   paintSprite(c,a,u.x-w/2,y-h,w,h)
+   ;(k===13?hangarFX:structureFX)(c,u,u.x-w/2,y-h,w,h,t)
+  }
   c.restore()
-
-  if(u.h<D[k][2]*.45&&w>60)smoke(u.x,u.y-h*.28,u.id)
+  if(isHero(u)&&typeof drawHeroOverlay==='function')drawHeroOverlay(u,u.x,y-h*.5,w,h)
+  if(u.choked>0&&typeof drawChokedOverlay==='function')drawChokedOverlay(u,u.x,y-h*.5,w,h)
+  else if(u.stun>0&&typeof drawStunOverlay==='function')drawStunOverlay(u,u.x,y-h*.8,w)
+  if(u.h<maxHp(u)*.45&&w>60)smoke(u.x,u.y-h*.28,u.id)
  }
- if(k!==9&&(sel.includes(u)||u.h<D[k][2]||k===3||u.build)){let l=clamp(w*.65,25,100),b=k===5?u.y-73-flightLift(u):k===8&&collecting(u)?u.y+h*.28+7:y-h-10;c.fillStyle='#142332';c.fillRect(u.x-l/2-1,b-1,l+2,6);c.fillStyle=u.enemy?'#f25847':'#59e7ac';c.fillRect(u.x-l/2,b,l*(u.build?1-u.build/D[k][8]:u.h/D[k][2]),4)}
+ const mh=maxHp(u)
+ if(k!==9&&(sel.includes(u)||u.h<mh||k===3||isHero(u)||u.build||u.transform)){
+  let l=clamp(w*.65,isHero(u)?36:25,112),b=k===5?u.y-73-flightLift(u):isEngineer(u)&&collecting(u)?u.y+h*.28+7:y-h-10
+  c.fillStyle='#142332';c.fillRect(u.x-l/2-1,b-1,l+2,isHero(u)?9:6)
+  if(isHero(u)){c.strokeStyle='#f5cf6e';c.lineWidth=1/Math.max(1,s);c.strokeRect(u.x-l/2-1,b-1,l+2,9)}
+  const ratio=u.build?1-u.build/D[k][8]:u.transform?1-u.transform.left/u.transform.total:u.h/mh
+  c.fillStyle=u.transform?'#ffb84d':u.enemy?'#f25847':'#59e7ac'
+  c.fillRect(u.x-l/2,b,l*clamp(ratio,0,1),4)
+  if(isHero(u)&&typeof HERO_INFO!=='undefined'){
+   const info=HERO_INFO[k],charge=1-clamp((u.powerCd||0)/info.cooldown,0,1)
+   c.fillStyle=charge>=1?'#ffe066':info.color
+   c.fillRect(u.x-l/2,b+5,l*charge,2.5)
+  }
+ }
 }
-function draw(){landingCamera();followTrade();view();let d=field.width/W;c.setTransform(d,0,0,d,0,0);c.translate(W/2,(H+T-B)/2);c.scale(s,s);c.translate(-cam.x,-cam.y);c.fillStyle='#d6e5ee';c.fillRect(0,N,MW,MH);if(land.naturalWidth)c.drawImage(land,0,N,MW,MH)
+function draw(){
+ landingCamera();followTrade();view()
+ let d=field.width/W
+ c.setTransform(d,0,0,d,0,0);c.translate(W/2,(H+T-B)/2);c.scale(s,s);c.translate(-cam.x,-cam.y)
+ c.fillStyle='#d6e5ee';c.fillRect(0,N,MW,MH)
+ if(land.naturalWidth)c.drawImage(land,0,N,MW,MH)
  drawTracks();drawTerrainOrders();drawWorkOrders()
- const visible=units.filter(u=>Math.abs(u.x-cam.x)<W/(2*s)+330&&Math.abs(u.y-cam.y)<(H-T-B)/(2*s)+330)
+ const visible=units.filter(u=>Math.abs(u.x-cam.x)<W/(2*s)+350&&Math.abs(u.y-cam.y)<(H-T-B)/(2*s)+350)
  for(let u of visible)terrainShadow(u)
- const airborne=landing&&(t-landing.since<4||t-landing.since>landing.close+.85)
- let shipDrawn=false
- const foreground=[]
- const freighters=[]
- for(const route of routes){
+ const foreground=[],freighters=[]
+ for(const route of activeRoutesAll()){
   const p=tradePosition(route)
   if(p)(route.path?visible:freighters).push({...p,route})
  }
  const drawObject=u=>u.route?drawTrader(u.route,u):terrainSprite(u)
- for(let u of visible.sort((a,b)=>Number(a.k===5)-Number(b.k===5)||a.y-b.y)){
-  if(landing&&!airborne&&!shipDrawn&&u.y>=landing.y-18){drawLanding();shipDrawn=true}
+ const sorted=visible.sort((a,b)=>Number(a.k===5)-Number(b.k===5)||a.y-b.y)
+ const groundDrops=landings.filter(L=>t-L.since>=4)
+ const drawnDrops=new Set()
+ for(let u of sorted){
+  for(const L of groundDrops){
+   if(!drawnDrops.has(L)&&u.y>=L.y-18){drawLandingOne(L);drawnDrops.add(L)}
+  }
   if(shieldLevel&&inFrontOfShield(u))foreground.push(u)
   else drawObject(u)
  }
@@ -118,24 +469,39 @@ function draw(){landingCamera();followTrade();view();let d=field.width/W;c.setTr
  for(const u of foreground)drawObject(u)
  drawDrones();drawSalvage()
  for(const ship of freighters)drawObject(ship)
- if(!shipDrawn)drawLanding();drawShots();drawAir()
- if(mark&&t-mark.t<.8)ellipse(mark.x,mark.y,19,9,'transparent','#00aad5')
+ for(const L of landings)if(!drawnDrops.has(L))drawLandingOne(L)
+ drawShots()
+ if(typeof drawHeroFX==='function')drawHeroFX()
+ drawAir()
+ if(mark&&t-mark.t<.8)ellipse(mark.x,mark.y,19,9,'transparent',activeSide==='empire'?'#ff6b5c':'#00aad5')
  if(buildingMode()){
   const k=+mode
-  sprite({...mouse,k,h:D[k][2],build:D[k][8]})
+  sprite({...mouse,k,h:D[k][2],build:D[k][8],enemy:EMPIRE_TYPES.has(k)})
   ellipse(mouse.x,mouse.y,D[k][1]*.49,D[k][1]*.22,'transparent',validSite(mouse,k)?'#00bd8a':'#dc3b32')
  }
+ if(carrierDropMode()){
+  const ok=validCarrierSite(mouse)
+  c.save();c.globalAlpha=.55
+  if(art[14].naturalWidth){
+   const w=310,h=w*art[14].height/art[14].width
+   paintSprite(c,art[14],mouse.x-w/2,mouse.y-h*.72,w,h)
+  }
+  c.restore()
+  ellipse(mouse.x,mouse.y,170,76,ok?'#ff983818':'#dc3b3222',ok?'#ffbb55':'#dc3b32')
+ }
+ if(powerMode()&&typeof drawPowerPreview==='function')drawPowerPreview()
  if(drag?.moved&&drag.box){
   const w=mouse.x-drag.x,h=mouse.y-drag.y
   c.save()
-  c.fillStyle='#00bfff26';c.fillRect(drag.x,drag.y,w,h)
-  c.strokeStyle='#083951';c.lineWidth=3/s;c.strokeRect(drag.x,drag.y,w,h)
-  c.strokeStyle='#66f6ff';c.lineWidth=1.5/s;c.strokeRect(drag.x,drag.y,w,h)
-  for(const u of boxedUnits(drag,mouse))ellipse(u.x,u.y+terrainOffset(u),7/s,4/s,'#15cdff88','#006080')
+  c.fillStyle=activeSide==='empire'?'#ff524424':'#00bfff26';c.fillRect(drag.x,drag.y,w,h)
+  c.strokeStyle=activeSide==='empire'?'#4a1418':'#083951';c.lineWidth=3/s;c.strokeRect(drag.x,drag.y,w,h)
+  c.strokeStyle=activeSide==='empire'?'#ff8678':'#66f6ff';c.lineWidth=1.5/s;c.strokeRect(drag.x,drag.y,w,h)
+  for(const u of boxedUnits(drag,mouse))ellipse(u.x,u.y+terrainOffset(u),7/s,4/s,activeSide==='empire'?'#ff756688':'#15cdff88','#006080')
   c.restore()
  }
  snowfall(d)
- minimap();hud()}
+ minimap();hud()
+}
 const miniLand=document.createElement('canvas')
 function minimap(){
  if(!miniLand.ready&&land.naturalWidth){
@@ -144,15 +510,14 @@ function minimap(){
  }
  m.drawImage(miniLand,0,0)
  for(let u of units){
-  m.fillStyle=u.enemy?'#ff4935':u.k===9?'#ffca52':'#00e6ff'
-  let r=D[u.k][1]>70?5:3,x=u.x*mx-r,y=(u.y-N)*my-r
+  m.fillStyle=isHero(u)?'#ffe04d':u.enemy?'#ff4935':u.k===9?'#ffca52':'#00e6ff'
+  let r=isHero(u)?4.5:D[u.k][1]>70?5:3,x=u.x*mx-r,y=(u.y-N)*my-r
   m.lineWidth=1;m.strokeStyle='#142333';m.fillRect(x,y,2*r,2*r);m.strokeRect(x,y,2*r,2*r)
  }
  tradeMarkers();beacon();m.strokeStyle='white';m.lineWidth=2;m.strokeRect((cam.x-W/2/s)*mx,(cam.y-N-(H-T-B)/2/s)*my,W/s*mx,(H-T-B)/s*my)
 }
 const icons=['<circle cx="12" cy="12" r="10" fill="#e6b958"/><circle cx="12" cy="12" r="8" fill="none" stroke="#926326"/><path d="M15 7H9v10h6M6 11h10M6 14h10" fill="none" stroke="#785119" stroke-width="1.6"/>','<path fill="#87acbf" d="M1 16 6 7l10-4 7 7-4 7-12 5Z"/><path fill="#dfecf5" d="m6 7 10-4 5 5-11 4Z"/><path fill="#567891" d="m10 12 11-4-3 8-11 5Z"/>','<g fill="#b3d5ea"><circle cx="12" cy="7" r="4"/><path d="M5 21v-4a7 7 0 0 1 14 0v4Z"/><circle cx="21" cy="10" r="2.6"/><path d="M20 14q4-1 4 6h-4Z"/></g>']
-$('stock').innerHTML=icons.map((v,i)=>'<b title="'+['Credits · +2 per second','Alloy · assign engineers to striped caches for more','Population · generators add 8 capacity'][i]+'"><svg width="26" height="26" viewBox="0 0 24 24">'+v+'</svg><span id="r'+i+'"></span></b>').join('')
-// Use the same ingot in the resource counter and the engineer's lift field.
+$('stock').innerHTML=icons.map((v,i)=>'<b title="'+['Credits · click for logistics routes','Alloy · assign engineers to striped caches for more','Population · build generators, barracks, factories or reactors'][i]+'"><svg width="26" height="26" viewBox="0 0 24 24">'+v+'</svg><span id="r'+i+'"></span></b>').join('')
 window.addEventListener('load',()=>{
  const swap=()=>{
   const slot=$('r1').previousElementSibling
@@ -164,60 +529,325 @@ window.addEventListener('load',()=>{
  swap();ingotArt.addEventListener('load',swap,{once:true})
 })
 let cache=''
-function put(id,v){if($(id).textContent!==String(v))$(id).textContent=v}
-function choosePass(){tracking=null;
+function put(id,v){const el=$(id);if(el&&el.textContent!==String(v))el.textContent=v}
+function choosePass(){
+ tracking=null
  if(paused)return
- const reason=airReady();if(reason)return say(reason)
+ const reason=airReady(activeSide);if(reason)return say(reason)
  tour=null;setBox(false);mode=mode==='strafe'?'':'strafe'
- if(mode)say('Choose the centre of the X-wing pass')
+ if(mode)say(activeSide==='empire'?'Choose target zone for TIE Bomber strike':'Choose the centre of the X-wing pass')
 }
 $('support').onclick=choosePass
-function hud(){cursor();landingUI();tradeHUD();
- const hangar=units.some(u=>u.k===13&&!u.build&&u.h>0)
+for(const mId of ['rebel','empire','versus']){
+ const b=$('m-'+mId)
+ if(b)b.onclick=()=>startMatch(mId)
+}
+if($('v-rebel'))$('v-rebel').onclick=()=>switchCommander('rebel')
+if($('v-empire'))$('v-empire').onclick=()=>switchCommander('empire')
+if($('swapTab'))$('swapTab').onclick=()=>switchCommander(activeSide==='rebel'?'empire':'rebel')
+if($('swapPause'))$('swapPause').onclick=()=>{
+ pauseOnSwitch=!pauseOnSwitch
+ $('swapPause').setAttribute('aria-pressed',String(pauseOnSwitch))
+}
+const UNIT_DESC=[
+ 'Command centre · upgrades unlock Heroes',
+ 'Powers Echo Base shield · +8 cap',
+ 'Automated Rebel defence turret',
+ 'Heavy Imperial assault walker',
+ 'Fast Imperial scout walker',
+ 'Fast Rebel attack aircraft',
+ 'Rebel infantry',
+ 'Imperial snowtrooper infantry',
+ 'Construction, repair & alloy salvage',
+ 'Salvage alloy supply cache',
+ 'Fast Imperial repulsor scout',
+ 'Long-range Rebel sniper',
+ 'Long-range Imperial sniper',
+ 'Unlocks X-wing strikes & ship smugglers',
+ 'Landed Carrier · transform with Imperial Engineers',
+ 'Imperial HQ · calls Carriers & unlocks Heroes',
+ 'Imperial Hangar · TIE strikes & supply ships',
+ 'Imperial Barracks · trains infantry & +10 cap',
+ 'Walker Foundry · builds AT-ST & AT-AT walkers',
+ 'Transforms Carriers, salvages alloy & builds',
+ 'Automated Imperial twin-laser turret',
+ 'Deflector relay · -50% Imperial Base dmg & +8 cap',
+ 'Rebel Hero · Bowcaster Overload [Q]',
+ 'Rebel Hero · Force Push & Saber Surge [Q]',
+ 'Empire Hero · Jetpack Rocket Salvo [Q]',
+ 'Empire Hero · Force Choke Crush [Q]'
+]
+function hud(){
+ cursor();landingUI();tradeHUD()
+ const side=activeSide,emp=side==='empire'
+ const hangarK=emp?16:13
+ const hangar=units.some(u=>u.k===hangarK&&!u.build&&u.h>0)
  $('support').hidden=!hangar
  if(!hangar&&mode==='strafe')mode=''
- if(hangar)put('support',mode==='strafe'?'Cancel pass':airCooldown()?'X-wing · '+airCooldown()+'s':'X-wing · 250 credits / 100 alloy')
+ if(hangar){
+  const cd=airCooldown(side),craft=emp?'TIE strike':'X-wing'
+  put('support',mode==='strafe'?'Cancel strike':cd?craft+' · '+cd+'s':craft+' · 250 credits / 100 alloy')
+ }
 
- const count=generators().length
- put('shieldStatus',count?'◈  Shield online · '+count+' generator'+(count===1?'':'s'):'◇  Shield offline')
- $('shieldStatus').style.color=count?'#89eaff':'#ff947f'
+ if(matchMode==='versus'){
+  $('v-rebel').classList.toggle('active',side==='rebel')
+  $('v-empire').classList.toggle('active',side==='empire')
+  put('vs-rebel','Lv'+eco.rebel.baseLevel+' · ◉'+Math.floor(eco.rebel.cash)+' ◈'+Math.floor(eco.rebel.metal))
+  put('vs-empire','Lv'+eco.empire.baseLevel+' · ◉'+Math.floor(eco.empire.cash)+' ◈'+Math.floor(eco.empire.metal))
+ }
 
- put('r0',Math.floor(cash));put('r1',Math.floor(metal));put('r2',pop()+'/'+cap());put('time',clock(t));put('pause',paused?'▶':'Ⅱ')
- if(!started&&!$('launch'))$('wave').innerHTML='Prepare your defences &nbsp; <button id="launch">Begin battle</button>'
- if(!started){if(!$('launch').onclick)$('launch').onclick=()=>{if(!paused)start()}}
- else put('wave','Wave '+wave+' / 3   ·   '+(wave<3?'Next landing in '+clock(Math.ceil(next-t)):'Eliminate remaining Imperials'))
- let u=sel[0],k=u?.k,total=sel.reduce((a,v)=>a+D[v.k][2],0),hp=Math.ceil(sel.reduce((a,v)=>a+v.h,0))
- put('name',sel.length>1?sel.length+' units':u?D[k][0]:'No selection');put('side',u?.enemy?'Galactic Empire':k===9?'Resources':'Rebel Alliance')
- $('hp').style.width=(total?100*hp/total:0)+'%';put('health',total&&k!==9?hp+' / '+total+' HP':'')
- put('details',u?.build?siteStatus(u):u?.jobs?.length?engineerStatus(u):u?.target?.k===9?(collecting(u)?'Collecting +'+yieldRate(u.target)+' alloy/s':'Walking to salvage cache'):u?['Command centre','Powers Echo Base shield','Automated defence','Heavy walker','Scout walker','Fast attack aircraft','Rebel infantry','Imperial infantry','Construction and salvage','+'+yieldRate(u)+' alloy/s per engineer','Fast Imperial scout','Long-range infantry','Long-range infantry',airCooldown()?'Next pass in '+airCooldown()+'s':'X-wing support'][k]+(inTrench(u)?' · In cover':''):'Select a unit or building')
- put('queue',k===0&&queue.length?D[queue[0].k][0]+' · '+Math.ceil(queue[0].left)+'s · '+queue.length+' queued':'')
- let key=sel.map(v=>v.id).join(',')+'-'+mode+'-'+!!u?.build;if(cache===key)return;cache=key
+ put('objLabel',matchMode==='versus'?'◆  2-Player Human Battle':emp?'◆  Imperial Operation':'◆  Mission objective')
+ put('objTitle',matchMode==='versus'?(emp?'P2 · Crush Echo Base':'P1 · Hold Echo Base'):emp?'Destroy Echo Base':'Defend Echo Base')
+ if(emp){
+  const rCount=imperialReactors().length
+  const chainDone=CARRIER_CHAIN.filter(k=>units.some(u=>u.k===k&&!u.build&&u.h>0)).length
+  put('shieldStatus',rCount?'◈  Imperial Reactor online · '+rCount+' · Chain '+chainDone+'/4':'◇  Carrier chain '+chainDone+'/4 · '+(nextCarrierLabel()||'Complete'))
+  $('shieldStatus').style.color=rCount?'#ff988a':'#ffd496'
+ }else{
+  const count=generators().length
+  put('shieldStatus',count?'◈  Shield online · '+count+' generator'+(count===1?'':'s'):'◇  Shield offline')
+  $('shieldStatus').style.color=count?'#89eaff':'#ff947f'
+ }
+ const upg=eco[side].upgrade
+ put('baseTierStatus','Base Level '+eco[side].baseLevel+' / 3'+(upg?' · Upgrading ('+Math.ceil(upg.left)+'s)':eco[side].baseLevel===1?' · Upgrade to unlock Heroes':eco[side].baseLevel===2?' · Lv 3 unlocks '+(emp?'Darth Vader':'Luke Skywalker'):' · All Heroes unlocked'))
+
+ put('r0',Math.floor(eco[side].cash));put('r1',Math.floor(eco[side].metal));put('r2',pop(side)+'/'+cap(side));put('time',clock(t));put('pause',paused?'▶':'Ⅱ')
+ if(matchMode==='rebel'){
+  if(!started&&!$('launch'))$('wave').innerHTML='Prepare your defences &nbsp; <button id="launch">Begin battle</button>'
+  if(!started){if(!$('launch').onclick)$('launch').onclick=()=>{if(!paused)start()}}
+  else put('wave','Carrier '+Math.min(wave,4)+' / 4   ·   '+(wave<4?'Next carrier in '+clock(Math.ceil(next-t)):'Eliminate the Imperial beachhead'))
+ }else if(matchMode==='empire'){
+  const eb=empireBase()
+  put('wave',eb?'Echo Base Shield: '+(generators().length?'Online ('+generators().length+')':'Offline · Base exposed!'):'Transform Carrier #1 into Imperial Base with Engineers')
+ }else{
+  put('wave','Active: '+(emp?'P2 Galactic Empire':'P1 Rebel Alliance')+' · Press Tab to switch')
+ }
+
+ let u=sel[0],k=u?.k,total=sel.reduce((a,v)=>a+maxHp(v),0),hp=Math.ceil(sel.reduce((a,v)=>a+v.h,0))
+ put('name',sel.length>1?sel.length+' units':u?D[k][0]:'No selection')
+ put('side',u?.enemy?'Galactic Empire':k===9?'Resources':'Rebel Alliance')
+ $('hp').style.width=(total?100*hp/total:0)+'%'
+ put('health',total&&k!==9?hp+' / '+total+' HP':'')
+ let det='Select a unit or building'
+ if(u){
+  if(u.k===14&&u.transform)det=transformStatus(u)
+  else if(u.build)det=siteStatus(u)
+  else if(u.jobs?.length)det=engineerStatus(u)
+  else if(u.target?.k===9)det=collecting(u)?'Collecting +'+yieldRate(u.target,unitSide(u))+' alloy/s':'Walking to salvage cache'
+  else if(u.k===9)det='+'+yieldRate(u,activeSide)+' alloy/s per engineer'
+  else if(u.k===13||u.k===16)det=airCooldown(unitSide(u))?'Next strike in '+airCooldown(unitSide(u))+'s':UNIT_DESC[k]
+  else if(u.k===0||u.k===15)det='Level '+eco[unitSide(u)].baseLevel+' HQ · '+UNIT_DESC[k]
+  else det=UNIT_DESC[k]+(inTrench(u)?' · In cover':'')+(u.stun>0?' · Stunned':'')
+ }
+ put('details',det)
+ const activeQ=u?.k===0?eco.rebel.queue:u?.queue
+ const upgText=(u&&(u.k===0||u.k===15)&&eco[unitSide(u)].upgrade)?'Upgrading → Lv '+eco[unitSide(u)].upgrade.target+' · '+Math.ceil(eco[unitSide(u)].upgrade.left)+'s':''
+ const qText=activeQ?.length?D[activeQ[0].k][0]+' · '+Math.ceil(activeQ[0].left)+'s · '+activeQ.length+' queued':''
+ put('queue',[upgText,qText].filter(Boolean).join('  |  '))
+
+ const owned=u&&isOwned(u,side)
+ const chainSig=CARRIER_CHAIN.map(ck=>units.some(v=>v.k===ck&&!v.build&&v.h>0)?1:0).join('')
+ const heroSig=[22,23,24,25].map(hk=>units.some(v=>v.k===hk&&v.h>0)?1:0).join('')
+ const pCd=u&&isHero(u)?heroReady(u):0
+ let key=[sel.map(v=>v.id).join(','),mode,!!u?.build,u?.transform?.targetK||0,side,matchMode,eco[side].baseLevel,!!eco[side].upgrade,chainSig,heroSig,pCd>0?pCd:0,airCooldown(side)>0?1:0].join('-')
+ if(cache===key)return;cache=key
+
  $('portrait').style.visibility=u?'visible':'hidden';if(u)$('portrait').src=art[k].src
- put('heading',u?.build?'Construction':k===0?'Echo Base orders':k===8?'Construction & orders':k===13?'Hangar orders':'Commands')
+ put('heading',!owned&&u?'Enemy intel':u?.transform?'Carrier transformation':u?.build?'Construction':k===0?'Echo Base orders':k===15?'Imperial Base orders':k===14?'Carrier transformation':isEngineer(u)?'Construction & orders':k===13||k===16?'Hangar orders':k===17?'Barracks orders':k===18?'Walker Factory orders':isHero(u)?'Hero abilities & orders':'Commands')
  let box=$('actions');box.replaceChildren()
- function btn(html,fn,title,cls=''){let b=document.createElement('button');b.innerHTML=html;b.title=title;b.className=cls;b.onclick=()=>{if(!paused){setBox(false);fn()}};box.append(b)}
- for(let i of k===0?[6,8,5,11]:k===8?[2,1,13]:[])btn('<img alt="" src="'+art[i].src+'">'+(i===1?'Generator':D[i][0])+'<span>◉ '+D[i][6]+(D[i][7]?' &nbsp; ◈ '+D[i][7]:'')+'</span>',()=>{if(k===0)train(i);else{mode=String(i);say('Build near your engineer or Echo Base')}},D[i][0]+' · '+D[i][8]+(k===8?' seconds after one engineer arrives':' seconds'),'card'+(mode==i?' active':''))
- if(k===13&&!u.build)btn('<img alt="" src="'+xwingArt.src+'">X-wing strafe<span>◉ 250 &nbsp; ◈ 100</span>',choosePass,'250 credits and 100 alloy per pass · 35 second cooldown','card'+(mode==='strafe'?' active':''))
- if((k===0||k===13)&&!u.build)btn('<img alt="" src="'+courierArt.src+'">Smugglers<span>Earn credits</span>',openTrade,'Hire smugglers for recurring credit deliveries','card')
- if(u&&!u.enemy&&D[k][3]){btn(k===8?'Assign':'Move',()=>{mode='go';say('Choose a destination or target')},'Issue an order');btn('Stop',()=>{for(let v of sel){v.goal=v.target=null;clearWork(v)};mode=''},'Clear orders')}
- if(u?.build)btn('Select crew',()=>{const staff=units.filter(v=>v.k===8&&v.jobs?.some(j=>j.site===u));if(staff.length)sel=staff;else say('Select an engineer and assign them to this site')},'Select assigned engineers')
- if(k!==0)btn('Echo Base',home,'Return to base')
+ function btn(html,fn,title,cls='',disabled=false){
+  let b=document.createElement('button');b.innerHTML=html;b.title=title;b.className=cls;b.disabled=disabled
+  b.onclick=()=>{if(!paused&&!disabled){setBox(false);fn()}};box.append(b)
+ }
+
+ if(owned){
+  // Echo Base (k=0)
+  if(k===0&&!u.build){
+   for(let i of [6,8,5,11]){
+    btn('<img alt="" src="'+art[i].src+'">'+D[i][0]+'<span>◉ '+D[i][6]+(D[i][7]?' &nbsp; ◈ '+D[i][7]:'')+'</span>',()=>train(i,u,'rebel'),D[i][0]+' · '+D[i][8]+' seconds','card')
+   }
+   btn('<img alt="" src="'+courierArt.src+'">Smugglers<span>Earn credits</span>',openTrade,'Hire smugglers for recurring credit deliveries','card')
+   addUpgradeAndHeroCards(btn,u,'rebel')
+  }
+  // Rebel Engineer (k=8)
+  if(k===8){
+   for(let i of [2,1,13]){
+    btn('<img alt="" src="'+art[i].src+'">'+(i===1?'Generator':D[i][0])+'<span>◉ '+D[i][6]+(D[i][7]?' &nbsp; ◈ '+D[i][7]:'')+'</span>',()=>{mode=String(i);say('Build near your engineer or Echo Base')},D[i][0]+' · '+D[i][8]+' seconds after one engineer arrives','card'+(mode==i?' active':''))
+   }
+  }
+  // Rebel Hangar (k=13)
+  if(k===13&&!u.build){
+   btn('<img alt="" src="'+xwingArt.src+'">X-wing strafe<span>◉ 250 &nbsp; ◈ 100</span>',choosePass,'250 credits and 100 alloy per pass · 35 second cooldown','card'+(mode==='strafe'?' active':''))
+   btn('<img alt="" src="'+courierArt.src+'">Smugglers<span>Earn credits</span>',openTrade,'Hire smugglers for recurring credit deliveries','card')
+  }
+  // Landed Imperial Carrier (k=14): Sequential Transformation Chain!
+  if(k===14&&!u.transform){
+   const opts=carrierTransformOptions()
+   for(const opt of opts){
+    const costTxt=opt.credits||opt.alloy?('◉ '+opt.credits+(opt.alloy?' &nbsp; ◈ '+opt.alloy:'')):'Free · Step 1'
+    btn('<span class="badge">Step '+opt.step+'</span><img alt="" src="'+art[opt.k].src+'">'+D[opt.k][0]+'<span>'+(opt.unlocked?costTxt:opt.lockReason)+'</span>',()=>{
+     if(startTransform(u,opt.k))cache=''
+    },opt.unlocked?'Transform Carrier into '+D[opt.k][0]+' ('+D[opt.k][8]+'s with Imperial Engineers)':opt.lockReason,'card'+(opt.unlocked?(opt.recommended?' active':''):' locked'),!opt.unlocked)
+   }
+  }
+  // Imperial Base (k=15)
+  if(k===15&&!u.build){
+   btn('<img alt="" src="'+art[19].src+'">Imp. Engineer<span>◉ '+D[19][6]+'</span>',()=>train(19,u,'empire'),'Imperial Engineer · transforms Carriers & gathers alloy','card')
+   const cCd=carrierCooldown()
+   btn('<span class="badge">Drop</span><img alt="" src="'+art[14].src+'">Call Carrier<span>'+(cCd?cCd+'s cooldown':'◉ 150 &nbsp; ◈ 75')+'</span>',()=>{
+    if(cCd)return say('Next Carrier ready in '+cCd+'s')
+    mode=mode==='carrier'?'':'carrier'
+    if(mode)say('Click open snow to land an Imperial Carrier Ship')
+   },'Land a new Imperial Carrier Ship (drops 1 Engineer + 2 Snowtroopers, ready to transform into Hangar, Barracks, or Walker Factory)','card'+(mode==='carrier'?' active':''),cCd>0)
+   btn('<img alt="" src="'+courierArt.src+'">Logistics<span>Earn credits</span>',openTrade,'Hire Imperial supply convoys for recurring credits','card')
+   addUpgradeAndHeroCards(btn,u,'empire')
+  }
+  // Imperial Hangar (k=16)
+  if(k===16&&!u.build){
+   btn('<img alt="" src="'+tieArt.src+'">TIE strike<span>◉ 250 &nbsp; ◈ 100</span>',choosePass,'TIE Bomber air strike · 250 credits & 100 alloy · 35s cooldown','card'+(mode==='strafe'?' active':''))
+   btn('<img alt="" src="'+art[10].src+'">Speeder bike<span>◉ '+D[10][6]+' &nbsp; ◈ '+D[10][7]+'</span>',()=>train(10,u,'empire'),'Fast Imperial snow speeder bike','card')
+   btn('<img alt="" src="'+courierArt.src+'">Logistics<span>Earn credits</span>',openTrade,'Hire Imperial supply convoys','card')
+  }
+  // Imperial Troop Barracks (k=17)
+  if(k===17&&!u.build){
+   for(let i of [7,12,10]){
+    btn('<img alt="" src="'+art[i].src+'">'+(i===10?'Speeder bike':D[i][0])+'<span>◉ '+D[i][6]+(D[i][7]?' &nbsp; ◈ '+D[i][7]:'')+'</span>',()=>train(i,u,'empire'),D[i][0]+' · '+D[i][8]+' seconds','card')
+   }
+  }
+  // Imperial Walker Factory (k=18)
+  if(k===18&&!u.build){
+   for(let i of [4,3]){
+    btn('<img alt="" src="'+art[i].src+'">'+D[i][0]+'<span>◉ '+D[i][6]+' &nbsp; ◈ '+D[i][7]+'</span>',()=>train(i,u,'empire'),D[i][0]+' · '+D[i][8]+' seconds','card')
+   }
+  }
+  // Imperial Engineer (k=19)
+  if(k===19){
+   const freeCarrier=units.find(v=>v.k===14&&v.h>0&&!v.transform)
+   const nextK=nextCarrierTarget()
+   if(freeCarrier&&nextK){
+    btn('<span class="badge">Carrier</span><img alt="" src="'+art[nextK].src+'">Make '+D[nextK][0].replace('Imperial ','')+'<span>Transform</span>',()=>{
+     if(startTransform(freeCarrier,nextK,u))sel=[freeCarrier]
+    },'Send engineers to transform landed Carrier into '+D[nextK][0],'card active')
+   }
+   for(let i of [20,21]){
+    btn('<img alt="" src="'+art[i].src+'">'+D[i][0].replace('Imperial ','Imp. ')+'<span>◉ '+D[i][6]+' &nbsp; ◈ '+D[i][7]+'</span>',()=>{mode=String(i);say('Build near your Imperial Engineer or Base')},D[i][0]+' · '+D[i][8]+' seconds','card'+(mode==i?' active':''))
+   }
+  }
+  // Classic Hero Special Power card!
+  if(isHero(u)&&typeof HERO_INFO!=='undefined'){
+   const info=HERO_INFO[k],cd=heroReady(u)
+   btn('<span class="badge">[Q] Power</span><img alt="" src="'+art[k].src+'">'+info.powerName+'<span>'+(cd?'Ready in '+cd+'s':'READY · Click / Q')+'</span>',()=>triggerHeroPowerMode(u),info.powerDesc,'card power'+(mode==='power'?' active':''),cd>0)
+  }
+  // Mobile unit commands
+  if(D[k][3]){
+   btn(isEngineer(u)?'Assign':'Move',()=>{mode='go';say('Choose a destination or target')},'Issue an order')
+   btn('Stop',()=>{for(let v of sel){v.goal=v.target=null;clearWork(v)};mode=''},'Clear orders')
+  }
+  // Construction / Transformation crew button
+  if(u.build||u.transform){
+   btn('Select crew',()=>{
+    const staff=units.filter(v=>isEngineer(v)&&unitSide(v)===side&&v.jobs?.some(j=>j.site===u))
+    if(staff.length)sel=staff;else say('Select an engineer and right-click this site')
+   },'Select assigned engineers')
+  }
+ }
+ const homeK=side==='empire'?15:0
+ if(k!==homeK)btn(side==='empire'?'Imperial HQ':'Echo Base',home,'Return to Command Base')
 }
-function panel(){board.close();paused=true;$('panel').innerHTML='<small>Rebel command</small><h2>'+ (end||'Battle of Hoth')+'</h2><p>'+(end?(base.h>0?'All three Imperial waves defeated. The transports escaped.':'The Imperial assault overwhelmed the base.'):'Keep Echo Base standing through three waves. Train units and position your forces, then choose Begin battle. Imperial dropships deliver each wave. The camera shows the first landing and returns automatically. Pan to take control or use View landing during later waves. Defenders fire automatically.')+'</p><p>Drag the battlefield to pan. Click a unit to select it. Shift-drag to select a group, or tap the dotted square and drag around your units. Right-click to move or target. On touch, tap Move or Assign first.</p><p>Click your credits or choose Smugglers at Echo Base. Hire snow bikes immediately or finish a hangar for ship routes. Gold diamonds mark travelling smugglers. Pan to stop following.</p><p>Engineers walk to each new site and direct their construction drones. Select several engineers before placing a building to speed up construction. Work pauses if everyone leaves. Right-click an unfinished site with an engineer to resume. Additional buildings placed by a busy crew are queued.</p><p>Send engineers to supply caches for alloy or damaged structures for repairs. A completed generator protects Echo Base from all damage and reduces damage to other Rebels by 25%. The Empire must knock out every working generator before it can attack the base.</p><p>Right-click a highlighted trench to enter it. Click Move first on touchscreens. Order infantry along the trench or onto open snow to climb out. Cover reduces damage by 35% and extends sniper range from 345 to 420. Train Rebel snipers at Echo Base.</p><p>Select an orange engineer to build a hangar for 180 credits and 110 alloy. Select the completed hangar during battle, choose X-wing strafe and mark the pass on the map. Each pass costs 250 credits and 100 alloy, with 35 seconds between passes.</p><p>You can also pan with WASD, arrow keys, middle drag or the minimap. Scroll to zoom. Home returns to Echo Base. Distant gold caches yield more alloy. Engineers can build forward defences within 260 metres. Space pauses. F toggles fullscreen. Esc cancels an order.</p>'+(end?'':'<button id="resume">Resume</button>')+'<button id="reset">Restart mission</button>';$('panel').showModal();if(!end)$('resume').onclick=closePanel;$('reset').onclick=()=>location.reload()}
+function addUpgradeAndHeroCards(btn,hq,side){
+ const lvl=eco[side].baseLevel,upg=eco[side].upgrade
+ if(lvl<3&&typeof BASE_UPGRADES!=='undefined'){
+  const nxt=lvl+1,cfg=BASE_UPGRADES[nxt],unlockHero=D[side==='rebel'?cfg.rebelHero:cfg.empireHero][0]
+  btn('<span class="badge">Lv '+nxt+'</span><img alt="" src="'+art[hq.k].src+'">'+(upg?'Upgrading...':'Upgrade Lv '+nxt)+'<span>'+(upg?Math.ceil(upg.left)+'s left':'◉ '+cfg.credits+' &nbsp; ◈ '+cfg.alloy)+'</span>',()=>startBaseUpgrade(side),'Upgrade to Level '+nxt+': +'+cfg.hpBonus+' HP, faster income & unlocks '+unlockHero,'card upgrade',!!upg)
+ }
+ const heroKs=side==='rebel'?[22,23]:[24,25]
+ for(const hk of heroKs){
+  const info=typeof HERO_INFO!=='undefined'?HERO_INFO[hk]:null
+  if(!info)continue
+  const alive=units.find(v=>v.k===hk&&v.h>0)
+  const inQ=(side==='rebel'?eco.rebel.queue:hq.queue||[]).some(q=>q.k===hk)
+  const unlocked=lvl>=info.reqLevel
+  const status=!unlocked?'Needs Lv '+info.reqLevel:alive?'Active · Locate':inQ?'Training...':'◉ '+D[hk][6]+' &nbsp; ◈ '+D[hk][7]
+  btn('<span class="badge">Hero Lv'+info.reqLevel+'</span><img alt="" src="'+art[hk].src+'">'+D[hk][0]+'<span>'+status+'</span>',()=>{
+   if(alive){cam={x:alive.x,y:alive.y};sel=[alive];view()}
+   else train(hk,hq,side)
+  },D[hk][0]+' · '+info.powerName+' ('+info.passive+')','card hero'+(!unlocked?' locked':''),!unlocked||inQ)
+ }
+}
+function panel(){
+ if(typeof board!=='undefined'&&board.open)board.close()
+ paused=true
+ const modes=[
+  ['rebel','1P Rebel Alliance','Defend Echo Base vs Imperial Carrier landings & base build-up'],
+  ['empire','1P Galactic Empire','Land Carriers → Base, Hangar, Barracks, Walker Factory & crush Echo Base'],
+  ['versus','2P Human Battle','Two players: Rebels vs Empire · Press Tab to switch commander']
+ ]
+ $('panel').innerHTML='<small>Battle of Hoth · Command & Modes</small><h2>'+(end||'Battle of Hoth')+'</h2>'
+  +'<p>'+(end?(end.includes('Rebel')||end.includes('Evacuation')?'The Rebel Alliance holds the ice plains of Hoth.':'The Galactic Empire dominates the Hoth battlefield.'):'Choose a faction or 2-Player Human Battle below. Imperial Carrier Ships land on Hoth and are transformed by Imperial Engineers in order: <b>Imperial Base → Imperial Hangar → Troop Barracks → Walker Factory</b>. Upgrade either Command Base to Level 2 & Level 3 to summon classic Heroes (<b>Chewbacca, Luke Skywalker, Boba Fett, Darth Vader</b>) with special powers [Q]!')+'</p>'
+  +'<div class="modeGrid">'+modes.map(([id,title,desc])=>'<button data-mode="'+id+'" class="'+(matchMode===id?'active':'')+'"><strong>'+title+'</strong>'+desc+'</button>').join('')+'</div>'
+  +'<p><b>Controls:</b> Drag to pan · Click to select · Shift-drag or box icon for groups · Right-click to move, attack, harvest, or transform Carriers · <b>[Q]</b> Hero Special Power · <b>[Tab]</b> Switch commander (2P) · <b>[Home]</b> Base · <b>[Space]</b> Pause · <b>[Esc]</b> Cancel.</p>'
+  +(end?'':'<button id="resume">Resume</button>')+'<button id="reset">Restart current mode</button>'
+ $('panel').showModal()
+ for(const b of $('panel').querySelectorAll('[data-mode]'))b.onclick=()=>startMatch(b.dataset.mode)
+ if(!end)$('resume').onclick=closePanel
+ $('reset').onclick=()=>startMatch(matchMode)
+}
 function closePanel(){if(!end){$('panel').close();paused=false}}
 $('panel').oncancel=e=>{e.preventDefault();closePanel()};$('menu').onclick=panel;$('pause').onclick=()=>paused=!paused
 function hit(p){return [...units].reverse().sort((a,b)=>Number(!!D[b.k][3])-Number(!!D[a.k][3])).find(u=>{let w=D[u.k][1],a=art[u.k],h=a?.naturalWidth?w*a.height/a.width:40;let y=u.y+terrainOffset(u);return Math.abs(p.x-u.x)<Math.max(17/s,w*.49)&&p.y>y-h*.75-15/s&&p.y<y+h*.3+12/s})}
 function validSite(p,k){
- return sel[0]?.k===8&&(dist(base,p)<=540||dist(sel[0],p)<=260)
+ const side=EMPIRE_TYPES.has(k)?'empire':'rebel'
+ const hq=factionBase(side)
+ return isEngineer(sel[0])&&unitSide(sel[0])===side&&((hq&&dist(hq,p)<=560)||dist(sel[0],p)<=280)
   &&!units.some(v=>dist(p,v)<(D[k][1]+D[v.k][1])*.44)
   &&!trenchAt(p,22)&&openGround[tile(p)]&&p.y>=N+70&&p.y<=S-70&&p.x>=70&&p.x<=MW-70
 }
-function order(p,v){if(mode==='strafe'){requestStrafe(p);return}if(buildingMode()){if(sel[0]?.k!==8){mode='';return}let k=+mode;if(!validSite(p,k))return say('Choose clear ground near your engineer or base');if(pay(k)){let b=add(k,p.x,p.y);b.build=D[k][8];for(const worker of sel.filter(v=>v.k===8))assignBuild(worker,b,true);sel=[b];mode=''}return}
- let group=sel.filter(u=>!u.enemy&&D[u.k][3]);group.forEach((u,i)=>{if(u.k===8){if(v?.build&&!v.enemy){assignBuild(u,v,false);return}clearWork(u)}u.target=u.k===8?(v&&!v.enemy&&v!==u?v:null):(v?.enemy?v:null);u.goal=u.target?null:terrainOrder(u,p,i,group.length)});if(group.length)mark={...p,t};mode=''}
+function validCarrierSite(p){
+ if(p.x<180||p.x>MW-180||p.y<N+130||p.y>S-130)return false
+ if(!openGround[tile(p)]||trenchAt(p,42))return false
+ if(units.some(v=>!D[v.k][3]&&dist(p,v)<(310+D[v.k][1])*.46))return false
+ if(landings.some(L=>dist(p,L)<300))return false
+ return true
+}
+function order(p,v){
+ if(mode==='strafe'){requestStrafe(p,activeSide);return}
+ if(mode==='carrier'){if(callCarrier(activeSide,p))mode='';return}
+ if(mode==='power'){
+  const hero=sel.find(u=>isHero(u)&&isOwned(u,activeSide))
+  if(hero&&castHeroPower(hero,v||p))mode=''
+  return
+ }
+ if(buildingMode()){
+  if(!isEngineer(sel[0])||!isOwned(sel[0],activeSide)){mode='';return}
+  let k=+mode
+  if(!validSite(p,k))return say('Choose clear ground near your engineer or base')
+  if(pay(k,activeSide)){
+   let b=add(k,p.x,p.y);b.build=D[k][8]
+   for(const worker of sel.filter(w=>isEngineer(w)&&isOwned(w,activeSide)))assignBuild(worker,b,true)
+   sel=[b];mode=''
+  }
+  return
+ }
+ let group=sel.filter(u=>isOwned(u,activeSide)&&D[u.k][3])
+ group.forEach((u,i)=>{
+  if(isEngineer(u)){
+   if(v&&isOwned(v,activeSide)&&(v.build||v.transform)){assignBuild(u,v,false);return}
+   if(u.k===19&&v&&v.k===14&&isOwned(v,'empire')&&!v.transform){
+    const nextK=nextCarrierTarget()
+    if(nextK&&startTransform(v,nextK,u))return
+   }
+   clearWork(u)
+  }
+  u.target=isEngineer(u)?(v&&(v.k===9||isOwned(v,activeSide))&&v!==u?v:null):(isHostile(u,v)?v:null)
+  u.goal=u.target?null:terrainOrder(u,p,i,group.length)
+ })
+ if(group.length)mark={...p,t}
+ mode=''
+}
 field.oncontextmenu=e=>e.preventDefault()
 function boxedUnits(a,b){
  return units.filter(u=>{
-  if(u.enemy||!D[u.k][3])return false
+  if(!isOwned(u,activeSide)||!D[u.k][3])return false
   const h=D[u.k][1]*art[u.k].height/(art[u.k].width||1)
   const centre=u.y+(u.k===5?-28-flightLift(u):terrainOffset(u)-.22*h)
   return (u.x-a.x)*(u.x-b.x)<=0&&Math.min(centre,u.y)<=Math.max(a.y,b.y)&&Math.max(centre,u.y)>=Math.min(a.y,b.y)
@@ -234,14 +864,15 @@ function setBox(active){
 }
 $('boxSelect').onclick=()=>{mode='';setBox(!boxMode)}
 function cancelDrag(){drag=null;cursor()}
-field.onpointerdown=e=>{tracking=null;
+field.onpointerdown=e=>{
+ tracking=null
  if(drag||!e.isPrimary)return
  e.preventDefault()
  tour=null
  field.setPointerCapture(e.pointerId)
  mouse=world(e)
  drag={...mouse,id:e.pointerId,button:e.button,box:e.button===0&&(boxMode||e.shiftKey),
-       lastX:e.clientX,lastY:e.clientY,threshold:e.pointerType==='touch'?9:5,moved:false}
+  lastX:e.clientX,lastY:e.clientY,threshold:e.pointerType==='touch'?9:5,moved:false}
  cursor()
 }
 field.onpointermove=e=>{
@@ -252,9 +883,7 @@ field.onpointermove=e=>{
  if(!drag.moved&&drag.button===0&&e.shiftKey)drag.box=true
  drag.moved=true
  drag.lastX=e.clientX;drag.lastY=e.clientY
- if(!drag.box&&drag.button!==2){
-  cam.x-=dx/s;cam.y-=dy/s;view()
- }
+ if(!drag.box&&drag.button!==2){cam.x-=dx/s;cam.y-=dy/s;view()}
  mouse=world(e);cursor()
 }
 field.onpointercancel=field.onlostpointercapture=e=>{if(drag?.id===e.pointerId)cancelDrag()}
@@ -264,25 +893,74 @@ field.onpointerup=e=>{
  const a=drag,p=world(e)
  cancelDrag()
  if(a.button===1)return
- if(a.moved&&a.box){
-  sel=boxedUnits(a,p)
-  mode='';setBox(false);return
- }
+ if(a.moved&&a.box){sel=boxedUnits(a,p);mode='';setBox(false);return}
  if(paused||a.moved&&a.button!==2)return
  const v=hit(p)
  if(a.button===2||mode)return order(p,v)
- if(e.shiftKey&&v&&!v.enemy&&D[v.k][3])sel=sel.includes(v)?sel.filter(u=>u!==v):[...sel.filter(q=>!q.enemy&&D[q.k][3]),v]
+ if(e.shiftKey&&v&&isOwned(v,activeSide)&&D[v.k][3])sel=sel.includes(v)?sel.filter(u=>u!==v):[...sel.filter(q=>isOwned(q,activeSide)&&D[q.k][3]),v]
  else sel=v?[v]:[]
 }
 function mapPan(e){tracking=null;tour=null;let r=$('map').getBoundingClientRect();cam={x:(e.clientX-r.left)*MW/r.width,y:N+(e.clientY-r.top)*MH/r.height};view()}
 $('map').onpointerdown=e=>{$('map').setPointerCapture(e.pointerId);mapPan(e)}
 $('map').onpointermove=e=>{if($('map').hasPointerCapture(e.pointerId))mapPan(e)}
 function scale(f,e){tour=null;let p=e&&world(e);zoom=clamp(zoom*f,.05,5);view();if(p){let q=world(e);cam.x+=p.x-q.x;cam.y+=p.y-q.y;view()}}
-function home(){tracking=null;cancelDrag();setBox(false);tour=null;zoom=1;cam={x:W<720?510:800,y:500};sel=[base];mode='';view()}
+function home(){
+ tracking=null;cancelDrag();setBox(false);tour=null;zoom=1;mode=''
+ if(activeSide==='empire'){
+  const hq=empireHQ()
+  cam=hq?{x:hq.x-80,y:hq.y}:{x:3380,y:400}
+  sel=hq?[hq]:[]
+ }else{
+  cam={x:W<720?510:800,y:500}
+  sel=base&&base.h>0?[base]:[]
+ }
+ view()
+}
 $('home').onclick=home
 $('in').onclick=()=>scale(1.25);$('out').onclick=()=>scale(.8);field.onwheel=e=>{e.preventDefault();scale(e.deltaY<0?1.12:1/1.12,e)}
-onkeydown=e=>{if($('panel').open||board.open)return;keys[e.code]=true;if(/^(Arrow|Key[WASD])/.test(e.code)){tour=null;tracking=null}if(e.code==='Home')home();if(e.code==='Space'){e.preventDefault();if(!e.repeat)paused=!paused}if(e.code==='Escape'){mode='';cancelDrag();setBox(false)};if(e.code==='KeyF')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.()}
-onkeyup=e=>keys[e.code]=false;onblur=()=>{keys={};cancelDrag()};onresize=resize;resize()
+onkeydown=e=>{
+ if($('panel').open||(typeof board!=='undefined'&&board.open))return
+ keys[e.code]=true
+ if(/^(Arrow|Key[WASD])/.test(e.code)){tour=null;tracking=null}
+ if(e.code==='Tab'&&matchMode==='versus'){e.preventDefault();if(!e.repeat)switchCommander(activeSide==='rebel'?'empire':'rebel')}
+ if(e.code==='KeyQ'&&!e.repeat&&!paused){
+  const hero=sel.find(u=>isHero(u)&&isOwned(u,activeSide))
+  if(hero){
+   if(mode==='power'){
+    const enemies=units.filter(v=>isHostile(hero,v)&&v.h>0)
+    const tgt=hero.target||nearest(hero,enemies,HERO_INFO[hero.k].range+80)||hero
+    if(castHeroPower(hero,tgt))mode=''
+   }else triggerHeroPowerMode(hero)
+  }
+ }
+ if(e.code==='Home')home()
+ if(e.code==='Space'){e.preventDefault();if(!e.repeat)paused=!paused}
+ if(e.code==='Escape'){mode='';cancelDrag();setBox(false)}
+ if(e.code==='KeyF')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.()
+}
+onkeyup=e=>keys[e.code]=false;onblur=()=>{keys={};cancelDrag()};onresize=resize
+
+setupBattlefield('rebel')
+resize()
 function advance(ms){while(ms>0){let dt=Math.min(1/30,ms/1000);tick(dt);ms-=dt*1000}draw()}
-window.advanceTime=advance;window.render_game_to_text=()=>JSON.stringify({coordinates:'4800x2667, upper left (0,-850), +x right +y down',t,wave,next,shield:generators().length,air:airState(),trade:tradeState(),landing:landing&&{x:landing.x,y:landing.y,phase:landingPhase(),remaining:landing.cargo.filter(q=>!q.released).length},paused,end,cash,metal,queue,cam,zoom,mode,selected:sel.map(u=>u.id),units:units.map(u=>({id:u.id,type:D[u.k][0],x:u.x,y:u.y,h:u.h,goal:u.goal,target:u.target?.id,build:u.build,gathering:collecting(u)?u.target.id:null,workSite:u.workSite?.id,jobs:u.jobs?.map(j=>j.site.id),cover:inTrench(u)}))})
-let last=performance.now();function frame(now){let dt=Math.min(100,now-last);last=now;let v=dt*.55/s;cam.x+=v*((keys.KeyD||keys.ArrowRight||0)-(keys.KeyA||keys.ArrowLeft||0));cam.y+=v*((keys.KeyS||keys.ArrowDown||0)-(keys.KeyW||keys.ArrowUp||0));advance(dt);requestAnimationFrame(frame)}window.addEventListener('load',()=>requestAnimationFrame(frame))
+window.advanceTime=advance
+window.render_game_to_text=()=>JSON.stringify({
+ coordinates:'4800x2667, upper left (0,-850), +x right +y down',
+ matchMode,activeSide,t,wave,next,
+ shield:generators().length,imperialReactors:imperialReactors().length,
+ baseLevels:{rebel:eco.rebel.baseLevel,empire:eco.empire.baseLevel},
+ air:airState(),trade:tradeState(),
+ landing:landing&&{x:landing.x,y:landing.y,phase:landingPhase(),remaining:landing.cargo.filter(q=>!q.released).length},
+ paused,end,cash,metal,eco:{rebel:{cash:eco.rebel.cash,metal:eco.rebel.metal},empire:{cash:eco.empire.cash,metal:eco.empire.metal}},
+ queue,cam,zoom,mode,selected:sel.map(u=>u.id),
+ units:units.map(u=>({id:u.id,k:u.k,side:unitSide(u),type:D[u.k][0],x:u.x,y:u.y,h:u.h,goal:u.goal,target:u.target?.id,build:u.build,transform:u.transform?{target:D[u.transform.targetK][0],left:u.transform.left}:null,gathering:collecting(u)?u.target.id:null,workSite:u.workSite?.id,jobs:u.jobs?.map(j=>j.site.id),cover:inTrench(u),powerCd:u.powerCd||0}))
+})
+let last=performance.now()
+function frame(now){
+ let dt=Math.min(100,now-last);last=now
+ let v=dt*.55/s
+ cam.x+=v*((keys.KeyD||keys.ArrowRight||0)-(keys.KeyA||keys.ArrowLeft||0))
+ cam.y+=v*((keys.KeyS||keys.ArrowDown||0)-(keys.KeyW||keys.ArrowUp||0))
+ advance(dt);requestAnimationFrame(frame)
+}
+window.addEventListener('load',()=>requestAnimationFrame(frame))

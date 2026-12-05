@@ -1,12 +1,38 @@
-// Completed generators share a single shield. Its visual fade never delays the rules.
+// Completed generators share Echo Base's shield; Imperial Reactors fortify Imperial Base.
 const generators=()=>units.filter(u=>u.k===1&&u.h>0&&!u.build)
+const imperialReactors=()=>units.filter(u=>u.k===21&&u.h>0&&!u.build)
 let shieldLevel=1,shieldOnline=true,shieldHit=-100
 function dealDamage(attacker,target,amount){
- if(target.h<=0)return
- const powered=attacker.enemy&&generators().length>0
+ if(!target||target.h<=0)return
+ const powered=attacker?.enemy&&generators().length>0
  if(powered&&target===base)return
  if(powered&&target.k===1)shieldHit=t
- target.h-=amount*(powered?.75:1)*trenchDefence(target)
+ let dmg=amount*(powered&&!target.enemy ? .75 : 1)*trenchDefence(target)
+ // Imperial Reactor deflector armor reduces damage on Imperial Base & units
+ if(target.enemy&&attacker&&!attacker.enemy&&imperialReactors().length>0){
+  dmg*=target.k===15?.5:.85
+ }
+ // Boba Fett passive: +35% vs Snipers and Heroes
+ if(attacker?.k===24&&(target.k===11||target.k===12||isHero(target)))dmg*=1.35
+ // Luke Force Surge damage resistance
+ if(target.surge>0)dmg*=.32
+ // Luke Skywalker (23) & Darth Vader (25) lightsaber blaster deflection
+ if((target.k===23||target.k===25)&&attacker&&attacker.h>0&&D[attacker.k]?.[4]>0&&dist(attacker,target)>55){
+  dmg*=.55
+  if((target.deflectCd||0)<=t){
+   target.deflectCd=t+.85
+   const col=target.k===23?'#46ebff':'#ff3248'
+   shots.push({a:{x:target.x,y:target.y-18},b:{x:attacker.x,y:attacker.y-12},red:target.enemy,color:col,life:.26})
+   if(typeof heroFX!=='undefined')heroFX.push({type:'spark',x:target.x,y:target.y-18,color:col,start:t,dur:.32,r:24})
+   attacker.h-=24
+   if(attacker.h<=0)shots.push({b:{x:attacker.x,y:attacker.y},life:1.45,size:clamp(D[attacker.k][1]*.58,17,115)})
+  }
+ }
+ target.h-=dmg
+ // Darth Vader life drain on defeating an enemy
+ if(attacker?.k===25&&target.h<=0&&attacker.h>0){
+  attacker.h=Math.min(D[25][2],attacker.h+20)
+ }
 }
 function updateShield(dt){
  const online=generators().length>0

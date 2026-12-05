@@ -1,16 +1,16 @@
 // All animation runs on the simulation clock, including trails and transient light.
-let tracks=[]
-function yieldRate(u){return 3+Math.floor(dist(base,u)/1150)*2}
+function yieldRate(u,side=activeSide){
+ const hq=(typeof factionBase==='function'&&factionBase(side))||base
+ return 3+Math.floor((hq?dist(hq,u):0)/1150)*2
+}
 function turn(u,p,dt){
  const angle=Math.atan2(p.y-u.y,p.x-u.x)-u.facing
  const limit=dt*(u.k===3?1.4:u.k===5?4:8)
  u.facing+=clamp(Math.atan2(Math.sin(angle),Math.cos(angle)),-limit,limit)
 }
-// Match the gait clock in mobile.js. Record the crossing within the current
-// movement step, so track spacing is independent of frame rate.
 function stepTrail(u,v){
- const rig=mobileRigs[u.k],air=u.k===5||u.k===10,heavy=u.k===3,walker=heavy||u.k===4
- const period=air?11:rig.period,count=air?1:heavy?4:2
+ const rig=mobileRigs[u.k],air=u.k===5||u.k===10||u.k===24,heavy=u.k===3,walker=heavy||u.k===4
+ const period=air?11:rig?rig.period:30,count=air?1:heavy?4:2
  const phase=air?0:u.id*.87/(2*Math.PI)-.25
  const before=(u.stride/period+phase)*count
  u.stride+=v
@@ -20,19 +20,16 @@ function stepTrail(u,v){
   const seed=Math.sin(i*57.71+u.id*113.29)*13531.133,noise=seed-Math.floor(seed)
   const side=heavy?[-1,1,1,-1][n]:n?1:-1
   const dx=Math.cos(u.facing),dy=Math.sin(u.facing)
-  const w=D[u.k][1],a=art[u.k],h=a.naturalWidth?w*a.naturalHeight/a.naturalWidth:w*1.5
-  const ahead=v*(i-before)/(after-before)+(air?-22:heavy?(n<2?43:-39):walker?6:3)
+  const w=D[u.k][1],a=art[u.k],h=a?.naturalWidth?w*a.naturalHeight/a.naturalWidth:w*1.5
+  const ahead=v*(i-before)/(after-before)+(air?-18:heavy?(n<2?43:-39):walker?6:3)
   const lateral=side*(air?0:heavy?16:walker?13:3.3)+(noise-.5)*(walker?3:.9)
   const x=u.x+ahead*dx-lateral*dy
   const y=u.y+h*(air?.18:walker?.21:.25)+ahead*dy+lateral*dx*.65
   const angle=Math.atan2(dy/.69,dx)+side*.084+(noise-.5)*.19
-  const r=(air?12:heavy?15:walker?8:3.45)*(.92+.16*noise)
+  const r=(air?(u.k===24?7:12):heavy?15:walker?8:u.k===22?4.5:3.45)*(.92+.16*noise)
   tracks.push({x,y,r,time:t,life:air?.95:(walker?72:48)+noise*11,air,walker,angle,side,noise})
  }
 }
-
-// Cache projected impressions. The sunlit lip and shaded inner wall stay
-// aligned to the terrain lighting even as the toe rotates.
 const snowStamps=new Map()
 function snowStamp(q){
  const bearing=(Math.round(q.angle*16/Math.PI)+32)%32
@@ -47,7 +44,6 @@ function snowStamp(q){
   }
   shape.closePath()
  }else{
-  // Separate heel and toe with a narrow, asymmetrical arch.
   shape.addPath(new Path2D('M-10 -11 L-11 10 Q-13 13 -26 12 Q-36 11 -35 0 Q-35 -11 -28 -12 Z M-6 -10 Q2 -9 9 -14 Q27 -19 35 -6 Q40 7 29 13 Q16 18 5 12 L-7 9 Z'))
  }
  function project(x,y,scale){
@@ -72,12 +68,10 @@ function snowStamp(q){
   }
  }
  g.restore()
- // Small clumps lifted around the rim.
  for(let i=0;i<38;i++){
   let a=i*2.4,r=1.13+.22*Math.sin(i*19.1),x=Math.cos(a)*39*r,y=Math.sin(a)*(q.walker?38:17)*r
   g.fillStyle=i%3?'#f9fcffcd':'#637d9844';g.fillRect(x,y,2+i%4,2+i%3)
  }
- // Break up the edges with loose grains, then soften to match the snow surface.
  g.resetTransform()
  for(let i=0;i<260;i++){
   const x=56+48*Math.sin(i*27.16),y=56+32*Math.sin(i*17.24)
@@ -117,17 +111,18 @@ function drawTracks(){
  }
  c.restore()
 }
-function impact(u,v){
+function impact(u,v,color=null){
  u.flash=1
  let w=D[u.k][1],x=u.x+Math.cos(u.facing)*w*.42,y=u.y-w*.18+Math.sin(u.facing)*w*.15-(u.k===5?16:0)
  if(u.k===5){
-  const v=motion.get(u),nose=flightProjection(v?.angle??u.facing).transformPoint({x:w*.46,y:0})
+  const m=motion.get(u),nose=flightProjection(m?.angle??u.facing).transformPoint({x:w*.46,y:0})
   x=u.x+nose.x;y=u.y-28-flightLift(u)+nose.y
  }
  if(u.k===2){x=u.x+.49*w;y=u.y-.637*w*art[2].height/art[2].width}
+ if(u.k===20){x=u.x-.46*w;y=u.y-.38*w*art[20].height/(art[20].width||1)}
  y+=terrainOffset(u)
  let b={x:v.x,y:v.y+terrainOffset(v)-D[v.k][1]*.1}
- shots.push({a:{x,y},b,red:u.enemy,life:.26})
+ shots.push({a:{x,y},b,red:u.enemy,color,life:.26})
  if(v.h<=0)shots.push({b,life:1.45,size:clamp(D[v.k][1]*.58,17,115)})
 }
 function smoke(x,y,id){
@@ -143,15 +138,15 @@ function drawShots(){
  for(let q of shots){
   let {a,b}=q
   if(a){
-   let f=1-q.life/.26,dx=b.x-a.x,dy=b.y-a.y,color=q.red?'#ff3922':'#28caff'
+   let f=1-q.life/.26,dx=b.x-a.x,dy=b.y-a.y,color=q.color||(q.red?'#ff3922':'#28caff')
    if(f<.65){
     let p=f/.65,l=Math.max(0,p-(q.repeat?.12:.21))
     c.beginPath();c.moveTo(a.x+dx*l,a.y+dy*l);c.lineTo(a.x+dx*p,a.y+dy*p)
-    c.strokeStyle=color;c.lineWidth=q.repeat?2.2:4;c.shadowColor=color;c.shadowBlur=9;c.stroke();c.shadowBlur=0;c.strokeStyle='white';c.lineWidth=q.repeat?.85:1.4;c.stroke()
+    c.strokeStyle=color;c.lineWidth=q.repeat?2.2:q.heavy?5.5:4;c.shadowColor=color;c.shadowBlur=10;c.stroke();c.shadowBlur=0;c.strokeStyle='white';c.lineWidth=q.repeat?.85:q.heavy?2:1.4;c.stroke()
     if(!q.repeat)glow(a.x,a.y,13*(1-p)+1,color)
    }else{
     const z=(f-.65)/.35
-    glow(b.x,b.y,(q.repeat?13:22)*(1-z),'#ff9c32')
+    glow(b.x,b.y,(q.repeat?13:q.heavy?30:22)*(1-z),q.color||'#ff9c32')
     if(q.repeat)for(let i=0;i<6;i++){
      let angle=i*2.4+b.x,r=(7+i*2)*z
      ellipse(b.x+Math.cos(angle)*r,b.y+Math.sin(angle)*r+z*z*5,.8*(1-z),.8*(1-z),'#ffce72')
@@ -162,7 +157,7 @@ function drawShots(){
    for(let i=0;i<19;i++){
     let theta=i*7.4,d=r*(.2+i%4*.22)*Math.sqrt(f),x=b.x+Math.cos(theta)*d,y=b.y+Math.sin(theta)*d*.7-f*r*.57
     c.globalAlpha=.6*(1-f);ellipse(x,y,r*(.13+f*.21),r*(.13+f*.21),'#384453')
-    if(f<.48)glow(x,y,r*(.52-f),'#ff7421')
+    if(f<.48)glow(x,y,r*(.52-f),q.color||'#ff7421')
     c.globalAlpha=1
     if(f<.62)ellipse(2*x-b.x,2*y-b.y+f*f*r,1.5,1.5,'#ffce65')
    }

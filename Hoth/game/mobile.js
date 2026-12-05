@@ -1,5 +1,4 @@
-// Articulated cutouts. Rig coordinates use a 400-unit-wide reference frame.
-// Pieces are cut once, then rotated at the hip and knee independently.
+// Articulated cutouts for classic units + dynamic smooth poses for Imperial Engineer & Heroes.
 const mobileParts=new Map(), motion=new WeakMap()
 function makeRig(a,rig){
  const W=a.naturalWidth,H=a.naturalHeight,S=W/400
@@ -22,7 +21,6 @@ function makeRig(a,rig){
  let head=rig.head?cut(rig.head):null
  if(rig.arms){g.clearRect(326*S,278*S,W,H);g.clearRect(0,365*S,74*S,H)}
  if(rig.trim)g.clearRect(0,rig.trim*S,W,H)
- // Retain a small socket beneath each rotating joint.
  g.globalCompositeOperation='source-over'
  for(let p of [...legs,...arms]){
   let r=rig.socket||19
@@ -42,8 +40,49 @@ function drawMobile(c,u,x,y,w,h,t){
  v.last=t;v.angle+=delta*(1-Math.exp(-dt*(k===5?6:10)));v.bank+=(Math.max(-1,Math.min(1,delta))-v.bank)*(1-Math.exp(-dt*5));v.walk+=((u.moving?1:0)-v.walk)*(1-Math.exp(-dt*12))
  c.save();c.translate(x+w/2,y+h/2)
  if(k===10){drawBike(c,u,w,h,t);c.restore();return}
- if(k===5){
-  drawSpeeder(c,u,a,w,h,t,v);c.restore();return
+ if(k===5){drawSpeeder(c,u,a,w,h,t,v);c.restore();return}
+ // Full-sprite animated characters: Imperial Engineer (19) & Classic Heroes (22-25)
+ if(k===19||isHero(u)){
+  const flip=Math.cos(face)<0?-1:1
+  const cycle=(u.stride||0)*Math.PI*2/28+u.id*.87
+  const bob=v.walk*Math.abs(Math.sin(cycle))*-2.6+Math.sin(t*2.4+u.id)*.65
+  const lean=v.walk*.065+(u.flash||0)*.11
+  c.scale(flip,1)
+  c.translate(0,bob)
+  c.rotate(lean)
+  // Boba Fett jetpack exhaust flame behind sprite
+  if(k===24){
+   const flame=.85+v.walk*.9+.2*Math.sin(t*37+u.id)
+   mobileGlow(c,-w*.28,h*.04,w*.26*flame,'#ff7428')
+   mobileGlow(c,-w*.28,h*.11,w*.17*flame,'#6ce8ff')
+  }
+  paintSprite(c,a,-w/2,-h/2,w,h)
+  // Imperial Engineer holopad glow when transforming / building / salvaging
+  if(k===19&&(u.workSite||collecting(u))){
+   const px=w*.34,py=-h*.03+Math.sin(t*5+u.id)*1.5
+   c.fillStyle='#1b222e';c.strokeStyle='#a8b5bf';c.lineWidth=1.1
+   c.beginPath();c.roundRect(px-6,py-4.5,12,9,1.5);c.fill();c.stroke()
+   c.fillStyle='#cc2b2b';c.fillRect(px-4.5,py-3,9,6)
+   mobileGlow(c,px,py,w*.32,'#ff5944')
+  }
+  // Animated humming Lightsaber bloom on Luke (23) and Darth Vader (25)
+  if(k===23||k===25){
+   const blue=k===23
+   const bx0=blue?w*.06:w*.24,by0=blue?-h*.04:h*.01
+   const bx1=blue?w*.48:w*.49,by1=blue?-h*.44:-h*.46
+   const hum=.85+.15*Math.sin(t*31+u.id)+(u.flash||0)*.5
+   c.save();c.lineCap='round'
+   c.strokeStyle=blue?'#24c6ff':'#ff2230';c.lineWidth=Math.max(3.2,w*.12)*hum
+   c.shadowColor=blue?'#38e0ff':'#ff1f2d';c.shadowBlur=12*hum
+   c.globalAlpha=.72
+   c.beginPath();c.moveTo(bx0,by0);c.lineTo(bx1,by1);c.stroke()
+   c.shadowBlur=0;c.strokeStyle='#ffffff';c.lineWidth=Math.max(1.2,w*.042);c.globalAlpha=.95
+   c.beginPath();c.moveTo(bx0,by0);c.lineTo(bx1,by1);c.stroke()
+   c.restore()
+  }
+  if(k===22&&u.flash>.1)mobileGlow(c,w*.45,-h*.04,w*.42*u.flash,'#46ff8a')
+  if(k===24&&u.flash>.1)mobileGlow(c,w*.44,-h*.06,w*.38*u.flash,'#ff472b')
+  c.restore();return
  }
  let rig=mobileRigs[k],H=400*h/w
  if(!rig){paintSprite(c,a,-w/2,-h/2,w,h);c.restore();return}
@@ -79,8 +118,6 @@ function drawMobile(c,u,x,y,w,h,t){
  if(u.flash&&rig.light){c.globalAlpha*=u.flash;mobileGlow(c,...rig.light,walker?19:45,'#ffbc54')}
  c.restore()
 }
-// Rotate on the snow plane first, then project the whole plane towards
-// the camera. The nose still follows the screen-space direction of travel.
 const flightDepth=.55,enginePoints=[[.06,.25],[.06,.75]]
 function flightProjection(angle,bank=0){
  const yaw=Math.atan2(Math.sin(angle)/flightDepth,Math.cos(angle))
@@ -93,7 +130,6 @@ function drawSpeeder(c,u,a,w,h,t,v){
  let hull
  try{hull=hullView(a,v.angle,u.moving?v.bank:0)}
  catch(error){
-  // Some browsers restrict texture reads when running the separate source files locally.
   if(error.name!=='SecurityError')throw error
   drawSpeeder.fallback=true;return flatSpeeder(c,u,a,w,h,t,v)
  }
@@ -108,7 +144,6 @@ function drawSpeeder(c,u,a,w,h,t,v){
 }
 function flatSpeeder(c,u,a,w,h,t,v){
  const plane=flightProjection(v.angle,u.moving?v.bank:0)
- // A shallow shaded edge gives the near side of the hull visible depth.
  if(!drawSpeeder.edge){
   const edge=document.createElement('canvas');edge.width=a.width;edge.height=a.height
   const g=edge.getContext('2d');g.drawImage(a,0,0)
@@ -117,7 +152,6 @@ function flatSpeeder(c,u,a,w,h,t,v){
  }
  for(let i=5;i>0;i--){
   c.save();c.translate(0,i*w*.009);applyPose(c,plane);c.translate(-i*w*.004,0);c.scale(1-i*.009,1-i*.006)
-  // Taper the underside and keep the thin projecting details on the top layer.
   c.beginPath();c.moveTo(-w*.5,-h*.5);c.lineTo(-w*.29,-h*.5)
   c.lineTo(w*.5,-h*.022);c.lineTo(w*.5,h*.022);c.lineTo(-w*.29,h*.5);c.lineTo(-w*.5,h*.5);c.closePath();c.clip()
   paintSprite(c,drawSpeeder.edge,-w/2,-h/2,w,h);c.restore()

@@ -1,10 +1,12 @@
 // Income remains continuous. A completed two-second trip reports the alloy
 // already earned during that trip, without crediting it a second time.
+// Credits alloy to the harvesting engineer's faction (Rebel or Empire).
 const haulSeconds=2
 function collecting(u){
  return u.h>0&&u.salvage&&u.target===u.salvage.site&&!u.workSite&&!u.moving
 }
 function collectAlloy(u,site,dt){
+ const side=unitSide(u)
  if(u.salvage?.site!==site){
   const occupied=new Set(units.filter(v=>v!==u&&collecting(v)&&v.target===site).map(v=>v.salvage.slot))
   let slot=0
@@ -12,11 +14,12 @@ function collectAlloy(u,site,dt){
   u.salvage={site,slot,elapsed:0,total:0,receipt:null}
   constructionDrones.delete(u)
  }
- const job=u.salvage,amount=dt*yieldRate(site)
- metal+=amount;job.total+=amount;job.elapsed+=dt;job.tick=t
+ const rate=yieldRate(site,side)
+ const job=u.salvage,amount=dt*rate
+ eco[side].metal+=amount;job.total+=amount;job.elapsed+=dt;job.tick=t
  if(job.elapsed+1e-9>=haulSeconds){
   job.elapsed=Math.max(0,job.elapsed-haulSeconds)
-  const delivered=haulSeconds*yieldRate(site)
+  const delivered=haulSeconds*rate
   job.total-=delivered
   job.receipt={time:t,amount:delivered}
  }
@@ -34,8 +37,6 @@ function alloyIngot(x,y,scale,roll=0){
  paintSprite(c,ingotArt,-w/2,-h/2,w,h)
  c.restore()
 }
-// A narrow magnetic lift field fans out to the upper face of the cargo.
-// Keep the light behind the metal so its bevel stays visible at low zoom.
 function liftField(x,y,bx,by,strength,phase){
  c.save();c.globalAlpha*=strength
  const top=y+5,end=by-1
@@ -88,7 +89,7 @@ function drawSalvage(){
    }
   }
   droneBody({owner:u,x,y,scale:.85,tilt:(outbound*(1-outbound)-back*(1-back))*.75*sign,point:{x:px}})
-  if(receipt&&t-receipt.time<1.05){
+  if(receipt&&t-receipt.time<1.05&&unitSide(u)===activeSide){
    const age=t-receipt.time
    c.translate(u.x,u.y+terrainOffset(u)-50-age*18);c.scale(1/s,1/s)
    c.globalAlpha=Math.min(1,(1.05-age)*3)

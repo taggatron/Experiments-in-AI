@@ -45,7 +45,7 @@ function clearLine(a,b){
  return false
 }
 function route(u,p){
- if(u.k===5||clearLine(u,p))return p
+ if(isFlying(u)||clearLine(u,p))return p
  let goal=tile(accessible(p)),flow=flows.get(goal)
  if(!flow){
   flow=new Int32Array(openGround.length).fill(-1)
@@ -102,7 +102,7 @@ function trenchAt(p,r=36,only=-1){
  }
  return best
 }
-const onFoot=u=>[6,7,8,11,12].includes(u.k)
+const onFoot=u=>[6,7,8,11,12,19,22,23,25].includes(u.k)
 const trenchAnchor=u=>({x:u.x,y:u.y+9})
 function trenchGoal(id,at){
  const p=alongTrench(id,at)
@@ -116,7 +116,7 @@ function terrainOrder(u,p,i=0,total=1){
   return trenchGoal(q.line,start+i*28)
  }
  const goal={x:clamp(p.x+(i%5)*26,20,MW-20),y:clamp(p.y+Math.floor(i/5)*30,N+20,S-20)}
- return u.k===5?goal:accessible(goal)
+ return isFlying(u)?goal:accessible(goal)
 }
 function imperialTrench(u,objective){
  if(!objective)return null
@@ -178,7 +178,7 @@ function terrainMove(u,dest,speed,dt,tracking){
  if(d<.0001)return
  const dx=(p.x-u.x)/d,dy=(p.y-u.y)/d
  let factor=1
- if(u.k!==5){
+ if(!isFlying(u)){
   const h=groundHeight(u.x,u.y)
   const grade=(groundHeight(u.x+dx*18,u.y+dy*18)-h)/18
   factor=clamp(1-grade*.76-h*.001,.46,1.19)
@@ -196,7 +196,7 @@ function terrainMove(u,dest,speed,dt,tracking){
  if(dest===u.goal&&dist(u,dest)<2)u.goal=null
 }
 function terrainUpdate(u,dt){
- if(u.k===5)return
+ if(isFlying(u))return
  if(!openGround[tile(u)]){
   // Separation can nudge units into an adjacent blocked cell.
   const p=accessible(u);u.x=p.x;u.y=p.y

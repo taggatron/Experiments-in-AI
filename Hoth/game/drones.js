@@ -1,10 +1,8 @@
-// One service droid travels with each active builder. All motion, including
-// docking and sparks, runs on the simulation clock.
+// One service droid travels with each active builder (Rebel or Imperial).
+// Works for both normal building construction and Imperial Carrier transformation.
 const constructionDrones = new Map()
 const workSurfaces = new Map()
 
-// Sample the actual artwork so a droid works on exposed panels, even on the
-// generator's separated fins or the narrow top of a turret.
 function workSurface(k) {
   if (workSurfaces.has(k)) return workSurfaces.get(k)
   const image = art[k]
@@ -22,22 +20,23 @@ function workSurface(k) {
       return row
     })
   } catch {
-    // A browser may restrict pixel reads from separate local source images.
   }
   workSurfaces.set(k,rows)
   return rows
 }
 
 function droneJoint(site,slot,total) {
-  const w=D[site.k][1],a=art[site.k],h=a.naturalWidth?w*a.height/a.width:w
-  const progress=clamp(1-site.build/D[site.k][8],0,1)
+  const sampleK = site.k===14&&site.transform ? site.transform.targetK : site.k
+  const w=D[sampleK][1],a=art[sampleK],h=a?.naturalWidth?w*a.height/a.width:w
+  const progress=site.k===14&&site.transform
+    ? clamp(1-site.transform.left/site.transform.total,0,1)
+    : clamp(1-site.build/D[site.k][8],0,1)
   const phase=t*2.5+slot*1.4+site.id
   const lane=(slot+.5+.37*Math.sin(phase))/total
   let fx=.18+lane*.64,fy=.97-progress*.89
-  const rows=workSurface(site.k)
+  const rows=workSurface(sampleK)
   if(rows){
     let y=clamp(Math.ceil((1-progress)*95)+1,0,95)
-    // Skip single-pixel antenna tips when a larger surface is nearby.
     while(y<94&&rows[y].length<7)y++
     while(y>0&&!rows[y].length)y--
     const row=rows[y]
@@ -53,7 +52,7 @@ function updateDrones(dt) {
   const crews=new Map()
   for(const u of units){
     const b=u.workSite
-    if(u.k!==8||u.h<=0||!b?.build||b.h<=0)continue
+    if(!isEngineer(u)||u.h<=0||!siteActive(b))continue
     if(!crews.has(b))crews.set(b,[])
     crews.get(b).push(u)
   }
@@ -72,12 +71,11 @@ function updateDrones(dt) {
   }
   for(const [u,d] of constructionDrones){
     if(u.h<=0||!units.includes(u)){constructionDrones.delete(u);continue}
-    const active=d.site&&u.workSite===d.site&&d.site.build>0&&d.site.h>0
+    const active=d.site&&u.workSite===d.site&&siteActive(d.site)
     const phase=t*3.2+u.id
     let x=u.x-5*Math.cos(u.facing),y=u.y+terrainOffset(u)-14
     if(active){
       const point=droneJoint(d.site,d.slot,d.total)
-      // Share the work front, leaving a free lane above each neighbouring droid.
       const side=d.total===1?Math.cos(t*.91+u.id):d.slot<(d.total/2)?-1:1
       d.point=point
       const spread=side*(16+3*Math.cos(phase))+(d.slot-(d.total-1)/2)*7
@@ -93,7 +91,7 @@ function updateDrones(dt) {
     const f=Math.min(1-Math.exp(-dt*10),dt*235/Math.max(.01,distance))
     d.x+=dx*f;d.y+=dy*f
     d.tilt+=(clamp(dx*.012,-.25,.25)-d.tilt)*(1-Math.exp(-dt*9))
-    const close=active&&t-d.start>.38&&Math.hypot(d.point.x-d.x,d.point.y-d.y)<58
+    const close=active&&t-d.start>.38&&Math.hypot(d.point.x-d.x,d.point.y-d.y)<62
     d.reach+=((close?1:0)-d.reach)*(1-Math.exp(-dt*14))
     const size=active?1:clamp(distance/22,0,1)
     d.scale+=(size-d.scale)*(1-Math.exp(-dt*12))
@@ -112,7 +110,6 @@ function droneShadow(x,y,scale){
   c.fillStyle=g;c.fillRect(-1,-1,2,2)
   c.restore()
 }
-// Layer a dark sleeve, steel piston and a narrow sunlit edge on each linkage.
 function serviceLink(ax,ay,bx,by,width){
   droneLine(ax,ay,bx,by,width,'#222934')
   droneLine(ax,ay,bx,by,width*.7,'#647381')
@@ -124,11 +121,10 @@ function serviceLink(ax,ay,bx,by,width){
 }
 function droneBody(d){
   if(!serviceArt.naturalWidth||d.scale<=0)return
-  const id=d.owner.id,phase=t*5+id,pulse=.5+.5*Math.sin(t*19+id)
+  const id=d.owner.id,emp=d.owner.enemy,phase=t*5+id,pulse=.5+.5*Math.sin(t*19+id)
   const w=29,h=w*serviceArt.naturalHeight/serviceArt.naturalWidth
   c.save();c.translate(d.x,d.y);c.scale(d.scale,d.scale);c.rotate(d.tilt)
   paintSprite(c,serviceArt,-w/2,-h/2,w,h)
-  // Spin fine highlights inside each fan well, keeping the rims stationary.
   for(const side of [-1,1]){
     const x=side*11.18
     c.save();c.translate(x,-.78);c.scale(1,.37);c.rotate(side*t*28+id)
@@ -139,10 +135,10 @@ function droneBody(d){
     }
     c.restore()
     c.save();c.translate(x,3.57);c.scale(1,.45+.13*pulse)
-    c.globalAlpha*=.65;glow(0,0,2.5+pulse*.35,'#43e8ff');c.restore()
+    c.globalAlpha*=.65;glow(0,0,2.5+pulse*.35,emp?'#ff6e54':'#43e8ff');c.restore()
   }
   const eye=d.point?clamp((d.point.x-d.x)*.012,-.28,.28):0
-  glow(eye,2.48,1.12+.2*pulse,'#36f3ff')
+  glow(eye,2.48,1.12+.2*pulse,emp?'#ff503b':'#36f3ff')
   if(Math.cos(phase)>.48)glow(4.46,-5.88,1.62,'#ff4a14')
   c.restore()
 }
@@ -150,7 +146,7 @@ function drawDrones(){
   for(const d of constructionDrones.values()){
     if(Math.abs(d.x-cam.x)>W/(2*s)+100||Math.abs(d.y-cam.y)>H/(2*s)+100)continue
     c.save();c.lineCap='round'
-    const id=d.owner.id,phase=t*4+id*1.7
+    const id=d.owner.id,emp=d.owner.enemy,phase=t*4+id*1.7
     const p=d.point
     if(p){
       const dx=p.x-d.x,dy=p.y-d.y,r=Math.max(1,Math.hypot(dx,dy))
@@ -159,16 +155,17 @@ function drawDrones(){
       serviceLink(d.x,d.y,elbowX,elbowY,2.7)
       serviceLink(elbowX,elbowY,tipX,tipY,2.3)
       ellipse(elbowX,elbowY,1.85,1.85,'#252b31')
-      ellipse(elbowX-.14,elbowY-.18,1.44,1.44,'#c67334')
+      ellipse(elbowX-.14,elbowY-.18,1.44,1.44,emp?'#994136':'#c67334')
       ellipse(elbowX-.22,elbowY-.26,.76,.76,'#505963')
       ellipse(elbowX-.45,elbowY-.51,.29,.29,'#f6f5ec')
       if(d.reach>.82&&Math.sin(phase*2.1)>-.67){
         const intensity=.78+.22*Math.sin(t*85+id)
+        const beamCol=emp?'#ff7038':'#21caff',coreCol=emp?'#fff0d1':'#d9ffff'
         c.globalAlpha=.43*intensity
-        droneLine(tipX,tipY,p.x,p.y,2.7,'#21caff')
+        droneLine(tipX,tipY,p.x,p.y,2.7,beamCol)
         c.globalAlpha=intensity
-        droneLine(tipX,tipY,p.x,p.y,.75,'#d9ffff')
-        glow(tipX,tipY,3,'#6ceaff');glow(p.x,p.y,9,'#4acfff')
+        droneLine(tipX,tipY,p.x,p.y,.75,coreCol)
+        glow(tipX,tipY,3,beamCol);glow(p.x,p.y,9,beamCol)
         for(let i=0;i<11;i++){
           const f=(t*2.8+i*.193+id*.137)%1,a=i*2.4+id
           const x=Math.cos(a)*(8+i%5*2),y=-5-Math.abs(Math.sin(a))*12
