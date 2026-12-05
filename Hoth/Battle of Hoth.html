@@ -4711,10 +4711,10 @@ function rearWinchPoint(u){
 // Compute exact live animated outer-leg points on an AT-AT in 400-wide rig coordinates.
 // Leg 0: Far-Front (x~76..106), Leg 1: Far-Rear (x~272..286), Leg 2: Near-Front (x~196..206), Leg 3: Near-Rear (x~356..384)
 const ATAT_SHINS=[
- {kx:111,ky:204,ax:86,ay:274,outX:-17,outY:0},  // Leg 0: Far-Front outer left edge
- {kx:273,ky:204,ax:276,ay:264,outX:14,outY:-5}, // Leg 1: Far-Rear outer back edge
- {kx:201,ky:213,ax:198,ay:282,outX:0,outY:8},   // Leg 2: Near-Front front face
- {kx:354,ky:203,ax:368,ay:270,outX:18,outY:0}   // Leg 3: Near-Rear outer right edge
+ {kx:111,ky:204,ax:86,ay:274,outX:-13,outY:0},  // Leg 0: Far-Front outer left armor edge
+ {kx:273,ky:204,ax:276,ay:264,outX:11,outY:-4}, // Leg 1: Far-Rear outer back armor edge
+ {kx:201,ky:213,ax:198,ay:282,outX:0,outY:6},   // Leg 2: Near-Front front armor face
+ {kx:354,ky:203,ax:368,ay:270,outX:14,outY:0}   // Leg 3: Near-Rear outer right armor edge
 ]
 function rotPt(px,py,cx,cy,a){
  const co=Math.cos(a),si=Math.sin(a),dx=px-cx,dy=py-cy
@@ -4727,20 +4727,31 @@ function atatLegPointRig(legIdx,p,hipR,kneeR,sFrac){
  const q=rotPt(bx,by,p.kx,p.ky,kneeR)
  return rotPt(q.x,q.y,p.hx,p.hy,hipR)
 }
-function strokeBlackBlueCable(ctx,drawPath,width,highlightOffset=-.85){
+function strokeRealisticCable(ctx,drawPath,width,braidStep=4){
  ctx.save()
  ctx.lineCap='round';ctx.lineJoin='round'
- // Deep obsidian black armored steel cable body
- ctx.strokeStyle='#05080c';ctx.lineWidth=width
+ // 1. Subtle contact shadow beneath cable against snow/armor
+ ctx.save()
+ ctx.translate(width*.22,width*.42)
+ ctx.strokeStyle='rgba(14,22,34,.36)';ctx.lineWidth=width*1.12
  drawPath();ctx.stroke()
- ctx.strokeStyle='#101822';ctx.lineWidth=width*.62
+ ctx.restore()
+ // 2. Dark weathered gunmetal-black steel wire body
+ ctx.strokeStyle='#14181e';ctx.lineWidth=width
  drawPath();ctx.stroke()
- // Sleek directional blue metallic highlight along sunlit upper edge
- ctx.translate(highlightOffset*.5,highlightOffset)
- ctx.strokeStyle='#2ea8ff';ctx.lineWidth=Math.max(.7,width*.22)
+ // 3. Braided gunmetal core
+ ctx.strokeStyle='#2a313a';ctx.lineWidth=width*.58
  drawPath();ctx.stroke()
- ctx.strokeStyle='#8ce4ff';ctx.lineWidth=Math.max(.35,width*.09)
+ // 4. Fine broken sunlit steel-wire braid glints (no glowing/blue outline)
+ ctx.save()
+ ctx.translate(-width*.16,-width*.22)
+ ctx.setLineDash([braidStep,braidStep*.85])
+ ctx.strokeStyle='#9ea9b5';ctx.lineWidth=Math.max(.42,width*.22)
  drawPath();ctx.stroke()
+ ctx.setLineDash([braidStep*.45,braidStep*1.4])
+ ctx.strokeStyle='#dce3ea';ctx.lineWidth=Math.max(.28,width*.11)
+ drawPath();ctx.stroke()
+ ctx.restore()
  ctx.restore()
 }
 function drawATATCableLayer(ctx,at,legs,legAngles,pass){
@@ -4750,30 +4761,32 @@ function drawATATCableLayer(ctx,at,legs,legAngles,pass){
  const angs=legs.map(p=>legAngles(p))
  ctx.save()
  for(let i=0;i<wraps;i++){
-  const baseS=clamp(.78-i*.105,.10,.84)
-  const tilt=((i%2?1:-1)*.055)
+  const baseS=clamp(.78-i*.102,.10,.84)
+  const tilt=((i%2?1:-1)*.052)+(Math.sin(i*2.3)*.02)
   const p0=atatLegPointRig(0,legs[0],angs[0][0],angs[0][1],clamp(baseS+tilt,.08,.86))
   const p1=atatLegPointRig(1,legs[1],angs[1][0],angs[1][1],clamp(baseS-.04-tilt*.5,.08,.86))
   const p2=atatLegPointRig(2,legs[2],angs[2][0],angs[2][1],clamp(baseS+.04+tilt*.5,.08,.86))
   const p3=atatLegPointRig(3,legs[3],angs[3][0],angs[3][1],clamp(baseS-tilt,.08,.86))
   if(pass==='back'){
-   // Back side of each taut cable loop: passes genuinely BEHIND all 4 legs!
-   strokeBlackBlueCable(ctx,()=>{
+   // Back side passing behind all four legs (slightly darker in shadow)
+   ctx.save();ctx.globalAlpha=.88
+   strokeRealisticCable(ctx,()=>{
     ctx.beginPath()
     ctx.moveTo(p0.x,p0.y)
     ctx.lineTo(p1.x,p1.y)
     ctx.lineTo(p3.x,p3.y)
-   },6.0,-.9)
+   },3.1,5)
+   ctx.restore()
   }else{
-   // Front side of each taut cable loop: hugs cleanly AROUND THE OUTSIDE of Leg 0, across the front of Leg 2, and AROUND THE OUTSIDE of Leg 3!
-   strokeBlackBlueCable(ctx,()=>{
+   // Front side pulled tight around the outside of Leg 0, across Leg 2, and snugly around the outside of Leg 3
+   strokeRealisticCable(ctx,()=>{
     ctx.beginPath()
-    ctx.moveTo(p0.x-2,p0.y-1)
-    ctx.quadraticCurveTo(p0.x-7,p0.y+3,p0.x+6,p0.y+7)
-    ctx.lineTo(p2.x,p2.y+4)
-    ctx.lineTo(p3.x-4,p3.y+5)
-    ctx.quadraticCurveTo(p3.x+6,p3.y+2,p3.x+1,p3.y-2)
-   },6.4,-1.0)
+    ctx.moveTo(p0.x-1,p0.y-1)
+    ctx.quadraticCurveTo(p0.x-4,p0.y+2.5,p0.x+4,p0.y+5)
+    ctx.lineTo(p2.x,p2.y+3)
+    ctx.lineTo(p3.x-3,p3.y+4)
+    ctx.quadraticCurveTo(p3.x+4,p3.y+1.5,p3.x+1,p3.y-1.5)
+   },3.4,5)
   }
  }
  ctx.restore()
@@ -4854,7 +4867,7 @@ function tickTow(dt){
     tw.lapsChecked=0
     tw.harpoonedAt=t
     const anchor=walkerLegAnchor(at,u),winch=rearWinchPoint(u)
-    shots.push({a:winch,b:anchor,red:false,color:'#4cc6ff',life:.26})
+    shots.push({a:winch,b:anchor,red:false,color:'#d8dfe6',life:.22})
     for(let i=0;i<10;i++){
      const a=i*2.4
      towSparks.push({x:anchor.x,y:anchor.y,vx:Math.cos(a)*55,vy:Math.sin(a)*35-25,start:t,dur:.45,snow:false})
@@ -4986,27 +4999,29 @@ function drawTowEffects(){
   }
  }
 
- // 2. Live taut BLACK tow cable with crisp BLUE metallic highlight between Snowspeeder rear winch & outer AT-AT leg!
+ // 2. Live taut braided steel Tow Cable between Snowspeeder rear winch & outer AT-AT leg
  for(const u of units){
   if(u.k!==5||u.h<=0||u.tow?.state!=='orbit')continue
   const at=u.tow.target
   if(!at||at.h<=0)continue
   const a=rearWinchPoint(u),b=walkerLegAnchor(at,u)
-  const mx=(a.x+b.x)/2,my=(a.y+b.y)/2+9
+  const mx=(a.x+b.x)/2,my=(a.y+b.y)/2+7
   c.save()
-  // Soft snow shadow beneath cable
-  c.strokeStyle='#15273a3d';c.lineWidth=3.2
-  c.beginPath();c.moveTo(a.x+8,a.y+22);c.quadraticCurveTo(mx+6,my+20,b.x+4,b.y+8);c.stroke()
-  // Black braided cable with cold blue sunlight highlight
-  strokeBlackBlueCable(c,()=>{
+  // Soft snow shadow cast beneath the airborne cable
+  c.strokeStyle='rgba(20,38,58,.24)';c.lineWidth=2.0
+  c.beginPath();c.moveTo(a.x+10,a.y+22);c.quadraticCurveTo(mx+8,my+19,b.x+4,b.y+8);c.stroke()
+  // Photorealistic thin braided dark-steel tow cable (no blue glow/outline)
+  strokeRealisticCable(c,()=>{
    c.beginPath();c.moveTo(a.x,a.y);c.quadraticCurveTo(mx,my,b.x,b.y)
-  },3.5,-.9)
-  glow(b.x,b.y,9,'#3ebcff')
+  },1.9,3.2)
+  // Small physical metallic harpoon clamp biting into the leg armor
+  c.fillStyle='#1f262e';c.beginPath();c.arc(b.x,b.y,2.6,0,Math.PI*2);c.fill()
+  c.fillStyle='#bcc6d0';c.beginPath();c.arc(b.x-.6,b.y-.6,1.0,0,Math.PI*2);c.fill()
   // Compact live lap counter above the orbiting Snowspeeder
   const lap=Math.min(TOW_LAPS,Math.floor(u.tow.totalAngle/(Math.PI*2))+1)
   c.font='bold '+(12/s)+'px Arial';c.textAlign='center'
   c.fillStyle='#0d1d2be0';c.beginPath();c.roundRect(u.x-44/s,u.y-92/s,88/s,18/s,4/s);c.fill()
-  c.fillStyle='#8ef7ff';c.fillText('LAP '+lap+' / '+TOW_LAPS,u.x,u.y-79/s)
+  c.fillStyle='#e8f0f7';c.fillText('LAP '+lap+' / '+TOW_LAPS,u.x,u.y-79/s)
   c.restore()
  }
 
