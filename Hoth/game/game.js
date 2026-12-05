@@ -29,7 +29,7 @@ const D=[
  ['Chewbacca',36,440,48,235,42,240,100,10],
  ['Luke Skywalker',33,540,64,155,62,350,150,12],
  ['Boba Fett',33,420,64,245,38,240,100,10],
- ['Darth Vader',37,640,46,165,72,360,150,12]
+ ['Darth Vader',60,640,46,165,72,360,150,12]
 ]
 const EMPIRE_TYPES=new Set([3,4,7,10,12,14,15,16,17,18,19,20,21,24,25])
 const HERO_TYPES=new Set([22,23,24,25])
@@ -51,7 +51,7 @@ const isAISide=side=>!isHumanSide(side)
 function makeEco(){
  return {
   rebel:{cash:400,metal:220,queue:[],baseLevel:1,upgrade:null,airAvailableAt:0,cam:{x:innerWidth<720?510:800,y:500},zoom:1,sel:[]},
-  empire:{cash:420,metal:240,queue:[],baseLevel:1,upgrade:null,airAvailableAt:0,carrierCooldownAt:0,cam:{x:3380,y:400},zoom:1,sel:[]}
+  empire:{cash:420,metal:240,queue:[],baseLevel:1,upgrade:null,airAvailableAt:0,carrierCooldownAt:0,cam:{x:3920,y:790},zoom:1,sel:[]}
  }
 }
 let eco=makeEco()
@@ -107,9 +107,9 @@ function setupBattlefield(newMode='rebel'){
   cam={x:innerWidth<720?510:800,y:500};zoom=1;sel=[base]
  }else{
   started=true
-  // Land Carrier #1 on the eastern snowfield for Empire player (1P Empire or 2P Battle)
-  const drop={x:3520,y:380}
-  eco.empire.cam={x:drop.x-110,y:drop.y-20};eco.empire.zoom=1
+  // Land Carrier #1 in the bottom-right corner plateau for Empire player (1P Empire or 2P Battle)
+  const drop={x:4020,y:840}
+  eco.empire.cam={x:drop.x-100,y:drop.y-40};eco.empire.zoom=1
   eco.rebel.cam={x:innerWidth<720?510:800,y:500};eco.rebel.zoom=1;eco.rebel.sel=[base]
   if(newMode==='empire'){
    cam={...eco.empire.cam};zoom=1;sel=[]
@@ -330,7 +330,19 @@ function tick(dt){
     }else dest=target
    }else if(range&&d<=range+(target.k===0||target.k===15||target.k===14?68:0)){
     if(isHero(u)){
-     if(started&&u.cd<=0)heroAttack(u,target,friends,enemies)
+     const jedi=u.k===23||u.k===25
+     const meleeReach=58+(D[target.k][1]>80?D[target.k][1]*.34:0)
+     const airTarget=isFlying(target)
+     if(jedi&&!airTarget&&d>meleeReach){
+      // Jedi & Sith keep charging into melee lightsaber range, hurling a spinning saber throw while closing!
+      dest=target
+      if(started&&(u.throwCd||0)<=t&&u.cd<=0){
+       u.throwCd=t+2.6
+       heroAttack(u,target,friends,enemies,true)
+      }
+     }else if(started&&u.cd<=0){
+      heroAttack(u,target,friends,enemies,airTarget)
+     }
     }else if(!specialFire(u.k)&&started&&u.cd<=0){
      u.cd=u.k===3?1.65:.95
      const dmgMult=typeof heroAuraDamage==='function'?heroAuraDamage(u,friends):1
@@ -386,6 +398,7 @@ const shadows=[]
 function shadow(u){
  let k=u.k,a=art[k],w=D[k][1];if(!a?.naturalWidth)return
  if([6,7,11,12].includes(k))return trooperShadow(u)
+ if(typeof heroRigDefs!=='undefined'&&heroRigDefs[k])return heroShadow(u)
  if(k===10)return bikeShadow(u)
  if(!shadows[k]){let b=document.createElement('canvas');b.width=a.width;b.height=a.height;let g=b.getContext('2d');g.drawImage(a,0,0);g.globalCompositeOperation='source-in';g.fillStyle='#17345c';g.fillRect(0,0,b.width,b.height);shadows[k]=b}
  let h=w*a.height/a.width
@@ -402,11 +415,13 @@ function shadow(u){
 function sprite(u){
  let k=u.k,w=D[k][1],a=art[k],h=w*(a.naturalHeight||1)/(a.naturalWidth||1)
  const chokeLift=u.choked>0?(10+3*Math.sin(t*14+u.id)):0
- const jetLift=k===24?(10+2.5*Math.sin(t*5+u.id)):0
+ const bm=k===24?motion.get(u):null
+ const jetHover=k===24?clamp((bm?.walk||0)*1.3+((t-(u.powerTime??-10))<1.2?1:0),0,1):0
+ const jetLift=k===24?(jetHover*(11+2.5*Math.sin(t*5+u.id))):0
  let y=k===5?u.y+h*.5-28-flightLift(u):u.y+h*.28-chokeLift-jetLift
- if(k!==5)ellipse(u.x,u.y+h*.235,w*.41,w*.072,'#19335426')
+ if(k!==5)ellipse(u.x,u.y+h*.235,(k===25?38:w)*.41,(k===25?38:w)*.072,'#19335426')
  if(isHero(u)&&typeof drawHeroUnderlay==='function')drawHeroUnderlay(u,w,h)
- if(sel.includes(u))ellipse(u.x,u.y+h*.15,w*.59,w*.26,u.enemy?'#ff4a3d14':'#38dfff0c',u.enemy?'#ff6557':'#00b9de')
+ if(sel.includes(u))ellipse(u.x,u.y+h*.15,(k===25?38:w)*.59,(k===25?38:w)*.26,u.enemy?'#ff4a3d14':'#38dfff0c',u.enemy?'#ff6557':'#00b9de')
  if(a.naturalWidth){
   c.save()
   if(u.k===14&&u.transform){
@@ -912,7 +927,7 @@ function home(){
  tracking=null;cancelDrag();setBox(false);tour=null;zoom=1;mode=''
  if(activeSide==='empire'){
   const hq=empireHQ()
-  cam=hq?{x:hq.x-80,y:hq.y}:{x:3380,y:400}
+  cam=hq?{x:hq.x-80,y:hq.y}:{x:3920,y:790}
   sel=hq?[hq]:[]
  }else{
   cam={x:W<720?510:800,y:500}

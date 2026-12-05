@@ -2,7 +2,7 @@
 // and remain landed on the snow as permanent Imperial Carrier units ready to transform
 // into Imperial Base → Imperial Hangar → Troop Barracks → Walker Factory.
 const transport=img('lander.png')
-const sites=[{x:2350,y:480},{x:2560,y:150},{x:2450,y:790},{x:3120,y:240}]
+const sites=[{x:4020,y:840},{x:4320,y:520},{x:3560,y:1070},{x:3920,y:440}]
 let landings=[],tour=null
 Object.defineProperty(window,'landing',{
  get(){return landings[0]||null},

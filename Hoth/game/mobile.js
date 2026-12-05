@@ -1,5 +1,6 @@
-// Articulated cutouts for classic units + dynamic smooth poses for Imperial Engineer & Heroes.
-const mobileParts=new Map(), motion=new WeakMap()
+// Articulated cutouts and full skeletal hero/unit animations.
+// Rig coordinates use a 400-unit-wide reference frame.
+const mobileParts=new Map(), motion=new WeakMap(), heroRigsCache=new Map()
 function makeRig(a,rig){
  const W=a.naturalWidth,H=a.naturalHeight,S=W/400
  function layer(){let b=document.createElement('canvas');b.width=W;b.height=H;return b}
@@ -32,58 +33,486 @@ function mobileGlow(c,x,y,r,colour){
  let g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,'#fff');g.addColorStop(.21,colour);g.addColorStop(1,'rgba(255,140,44,0)')
  c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2)
 }
-function drawMobile(c,u,x,y,w,h,t){
+
+// ============================================================================
+// ARTICULATED HERO & IMPERIAL ENGINEER SKELETAL RIGS (19, 22, 23, 24, 25)
+// ============================================================================
+const heroRigDefs={
+ // Imperial Engineer (19): 400 x 746
+ 19:{
+  period:30,arc:.42,bend:.44,waist:[205,405],socket:26,
+  legs:[
+   [[0,746,0,635,92,528,108,408,212,410,196,535,115,660,115,746],162,425,134,552,.5,false,-.26],
+   [[208,412,296,404,328,518,328,648,388,712,388,744,238,744,232,542,198,452],248,424,286,530,0,true,.18]
+  ],
+  farArm:{outline:[292,155,342,198,400,340,400,412,346,412,292,285],hx:302,hy:185},
+  nearArm:{outline:[32,448,32,218,106,144,180,175,126,306,108,442],hx:128,hy:182}
+ },
+ // Chewbacca (22): 400 x 640
+ 22:{
+  period:38,arc:.44,bend:.44,waist:[188,348],socket:28,
+  legs:[
+   [[0,640,0,510,78,412,124,382,132,346,178,354,178,412,146,496,110,640],148,366,115,472,.5,false,-.28],
+   [[178,354,236,332,292,442,292,556,334,608,334,640,198,640,202,472,175,396],212,364,256,468,0,true,.18]
+  ],
+  head:{outline:[134,0,248,0,252,118,128,118],hx:190,hy:112}
+ },
+ // Luke Skywalker (23): 400 x 660 — clean articulated running legs + healed chest + swinging saber arm!
+ 23:{
+  period:28,arc:.56,bend:.58,waist:[192,378],socket:26,legsBehindTorso:true,
+  cleanBlueBlade:{ax:162,ay:274,bx:396,by:44,halfW:22},
+  legs:[
+   [[0,660,0,552,66,456,94,382,194,385,194,432,148,505,94,660],148,394,104,500,.5,false,-.30],
+   [[188,388,278,370,308,458,302,558,348,618,348,654,212,654,222,502,186,426],228,392,266,490,0,true,.22]
+  ],
+  farArm:{outline:[266,196,318,218,354,322,332,356,282,350,264,276],hx:270,hy:212},
+  saberArm:{outline:[36,240,86,120,136,122,156,225,172,276,162,315,104,352,68,312],hx:106,hy:154,hand:[132,298],hiltAngle:-.78,bladeLen:318,color:'#3ae4ff'}
+ },
+ // Boba Fett (24): 400 x 634 — walking legs + jetpack hover tuck + aiming EE-3 carbine!
+ 24:{
+  period:32,arc:.44,bend:.46,waist:[178,318],socket:24,
+  legs:[
+   [[0,634,0,535,96,442,98,318,186,318,186,422,148,496,106,634],146,338,125,462,.5,false,-.26],
+   [[182,322,228,315,268,445,278,548,332,598,332,626,204,626,204,465,180,398],202,336,236,452,0,true,.18]
+  ],
+  gunArm:{outline:[138,142,248,162,400,162,400,248,255,256,178,242,138,205],hx:154,hy:178,muzzle:[394,185]}
+ },
+ // Darth Vader (25): 400 x 372 — commanding stride + billowing cape + swinging crimson saber + Force Choke hand!
+ 25:{
+  period:34,arc:.38,bend:.36,waist:[198,210],socket:18,
+  legs:[
+   [[112,358,116,288,150,222,198,222,196,286,178,358],176,225,158,284,.5,false,-.20],
+   [[194,218,248,208,258,280,278,370,210,370,206,285],216,222,232,280,0,true,.16]
+  ],
+  cape:{outline:[0,264,0,158,128,80,166,92,136,242,134,308,82,312,24,264],hx:156,hy:88},
+  chokeArm:{outline:[118,228,120,128,146,90,182,98,172,226],hx:162,hy:102},
+  saberArm:{outline:[234,122,262,118,400,0,400,214,248,214,230,164],hx:242,hy:128,hand:[282,168],hiltAngle:-.98,bladeLen:212,color:'#ff243a',stripRedBlade:true}
+ }
+}
+
+function cleanBlueBladeOnCanvas(canvas,W,H,S,cfg){
+ const g=canvas.getContext('2d',{willReadFrequently:true})
+ let imgData
+ try{imgData=g.getImageData(0,0,W,H)}catch{return}
+ const d=imgData.data
+ const ax=cfg.ax*S,ay=cfg.ay*S,bx=cfg.bx*S,by=cfg.by*S
+ const dx=bx-ax,dy=by-ay,len2=dx*dx+dy*dy,hw=cfg.halfW*S
+ const isBlade=new Uint8Array(W*H)
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  const idx=(y*W+x)*4
+  if(d[idx+3]<12)continue
+  const tProj=((x-ax)*dx+(y-ay)*dy)/len2
+  if(tProj<-.04||tProj>1.08)continue
+  const px=ax+tProj*dx,py=ay+tProj*dy
+  if(Math.hypot(x-px,y-py)>hw)continue
+  const r=d[idx],gr=d[idx+1],b=d[idx+2]
+  // Detect glowing cyan/blue blade + white-blue core
+  if((b>120&&b-r>26)||(b>195&&gr>195&&r<230&&b>=r+10))isBlade[y*W+x]=1
+ }
+ // Dilate blade mask by 2px so cyan glow halo is cleanly healed too
+ const mask=new Uint8Array(isBlade)
+ for(let y=2;y<H-2;y++)for(let x=2;x<W-2;x++){
+  if(isBlade[y*W+x])continue
+  const idx=(y*W+x)*4
+  if(d[idx+3]<12)continue
+  if(isBlade[y*W+x-1]||isBlade[y*W+x+1]||isBlade[(y-1)*W+x]||isBlade[(y+1)*W+x]||isBlade[y*W+x-2]||isBlade[y*W+x+2]){
+   if(d[idx+2]>d[idx]+12)mask[y*W+x]=1
+  }
+ }
+ // Erase open-air blade, heal torso pixels from nearest clean vest pixel horizontally
+ for(let y=0;y<H;y++){
+  for(let x=0;x<W;x++){
+   if(!mask[y*W+x])continue
+   const idx=(y*W+x)*4
+   if(x>262*S||y<132*S){d[idx+3]=0;continue}
+   let lx=-1,rx=-1
+   for(let s=1;s<36*S;s++){
+    if(lx<0&&x-s>=0&&!mask[y*W+x-s]&&d[(y*W+x-s)*4+3]>160)lx=x-s
+    if(rx<0&&x+s<W&&!mask[y*W+x+s]&&d[(y*W+x+s)*4+3]>160)rx=x+s
+    if(lx>=0&&rx>=0)break
+   }
+   if(lx>=0&&rx>=0){
+    const f=(x-lx)/(rx-lx),li=(y*W+lx)*4,ri=(y*W+rx)*4
+    d[idx]=d[li]+(d[ri]-d[li])*f
+    d[idx+1]=d[li+1]+(d[ri+1]-d[li+1])*f
+    d[idx+2]=d[li+2]+(d[ri+2]-d[li+2])*f
+   }else if(lx>=0){
+    const li=(y*W+lx)*4;d[idx]=d[li];d[idx+1]=d[li+1];d[idx+2]=d[li+2]
+   }else if(rx>=0){
+    const ri=(y*W+rx)*4;d[idx]=d[ri];d[idx+1]=d[ri+1];d[idx+2]=d[ri+2]
+   }else{
+    d[idx+3]=0
+   }
+  }
+ }
+ g.putImageData(imgData,0,0)
+}
+
+function stripRedBladeFromArm(canvas,W,H,S){
+ const g=canvas.getContext('2d',{willReadFrequently:true})
+ let imgData
+ try{imgData=g.getImageData(0,0,W,H)}catch{return}
+ const d=imgData.data
+ // Blade extends upward-right from hilt emitter around (286, 152) to (398, 4)
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  if(x<278*S&&y>144*S)continue
+  if(y>152*S)continue
+  const idx=(y*W+x)*4
+  if(d[idx+3]<8)continue
+  if(x>284*S||y<142*S)d[idx+3]=0
+ }
+ g.putImageData(imgData,0,0)
+}
+
+function makeHeroRig(k,a){
+ const def=heroRigDefs[k],W=a.naturalWidth,H=a.naturalHeight,S=W/400
+ function layer(){let b=document.createElement('canvas');b.width=W;b.height=H;return b}
+ const body=layer(),g=body.getContext('2d');g.drawImage(a,0,0)
+ if(def.cleanBlueBlade)cleanBlueBladeOnCanvas(body,W,H,S,def.cleanBlueBlade)
+ function cutFrom(srcCanvas,outline,eraseSrc=true){
+  let b=layer(),f=b.getContext('2d'),path=new Path2D()
+  for(let j=0;j<outline.length;j+=2)path.lineTo(outline[j]*S,outline[j+1]*S)
+  path.closePath();f.clip(path);f.drawImage(srcCanvas,0,0)
+  if(eraseSrc){
+   const sg=srcCanvas.getContext('2d')
+   sg.save();sg.globalCompositeOperation='destination-out';sg.fill(path);sg.restore()
+  }
+  return b
+ }
+ // Cut cape, arms, head, legs cleanly
+ const cape=def.cape?{part:cutFrom(body,def.cape.outline),hx:def.cape.hx,hy:def.cape.hy}:null
+ const farArm=def.farArm?{part:cutFrom(body,def.farArm.outline),hx:def.farArm.hx,hy:def.farArm.hy}:null
+ const nearArm=def.nearArm?{part:cutFrom(body,def.nearArm.outline),hx:def.nearArm.hx,hy:def.nearArm.hy}:null
+ const chokeArm=def.chokeArm?{part:cutFrom(body,def.chokeArm.outline),hx:def.chokeArm.hx,hy:def.chokeArm.hy}:null
+ const gunArm=def.gunArm?{part:cutFrom(body,def.gunArm.outline),hx:def.gunArm.hx,hy:def.gunArm.hy,muzzle:def.gunArm.muzzle}:null
+ let saberArm=null
+ if(def.saberArm){
+  const part=cutFrom(body,def.saberArm.outline)
+  if(def.saberArm.stripRedBlade)stripRedBladeFromArm(part,W,H,S)
+  saberArm={part,hx:def.saberArm.hx,hy:def.saberArm.hy,hand:def.saberArm.hand,hiltAngle:def.saberArm.hiltAngle,bladeLen:def.saberArm.bladeLen,color:def.saberArm.color}
+ }
+ const head=def.head?{part:cutFrom(body,def.head.outline),hx:def.head.hx,hy:def.head.hy}:null
+ const legs=def.legs.map(([outline,hx,hy,kx,ky,phase,front,neutral=0])=>{
+  const whole=cutFrom(body,outline),top=layer(),bottom=layer()
+  const tg=top.getContext('2d'),bg=bottom.getContext('2d')
+  tg.drawImage(whole,0,0);tg.clearRect(0,(ky+8)*S,W,H)
+  bg.drawImage(whole,0,0);bg.clearRect(0,0,W,(ky-8)*S)
+  return {top,bottom,hx,hy,kx,ky,phase,front,neutral}
+ })
+ // Retain small round sockets beneath joints so extreme strides/swings never gap!
+ g.save();g.globalCompositeOperation='source-over'
+ const sockets=[...legs,...[farArm,nearArm,chokeArm,gunArm,saberArm].filter(Boolean)]
+ for(const p of sockets){
+  const r=def.socket||22
+  g.save();g.beginPath();g.arc(p.hx*S,p.hy*S,r*S,0,Math.PI*2);g.clip();g.drawImage(a,0,0);g.restore()
+ }
+ g.restore()
+ return {def,body,legs,cape,farArm,nearArm,chokeArm,gunArm,saberArm,head}
+}
+
+function drawLightsaberBlade(c,x,y,angle,len,color,swingVel,isShadow){
+ c.save()
+ c.translate(x,y);c.rotate(angle)
+ // Metallic hilt
+ if(!isShadow){
+  c.fillStyle='#2a333d';c.fillRect(-36,-7,40,14)
+  c.fillStyle='#aeb9c4';c.fillRect(-30,-6,12,12);c.fillRect(-6,-7,8,14)
+  c.fillStyle='#14191f';c.fillRect(-20,-6,6,12)
+ }else{
+  c.fillStyle='#17345c';c.fillRect(-34,-6,len+34,12);c.restore();return
+ }
+ // Motion-blur plasma swing ribbon when slashing fast!
+ if(Math.abs(swingVel)>.15){
+  const span=clamp(swingVel*1.35,-1.55,1.55)
+  const g=c.createRadialGradient(0,0,28,0,0,len*1.08)
+  g.addColorStop(0,color+'00')
+  g.addColorStop(.28,color+'38')
+  g.addColorStop(.86,color+'b8')
+  g.addColorStop(1,'#ffffff00')
+  c.save();c.fillStyle=g;c.globalAlpha=Math.min(.78,Math.abs(swingVel)*.82)
+  c.beginPath();c.moveTo(0,0)
+  c.arc(0,0,len*1.04,span<0?span:0,span<0?0:span)
+  c.closePath();c.fill();c.restore()
+ }
+ // Blazing glowing plasma blade with crisp white core
+ const hum=.9+.1*Math.sin(t*42+x)
+ c.lineCap='round'
+ c.shadowColor=color;c.shadowBlur=18*hum
+ c.strokeStyle=color;c.lineWidth=14*hum
+ c.beginPath();c.moveTo(4,0);c.lineTo(len,0);c.stroke()
+ c.shadowBlur=0;c.strokeStyle='#ffffff';c.lineWidth=5.5
+ c.beginPath();c.moveTo(6,0);c.lineTo(len-4,0);c.stroke()
+ mobileGlow(c,6,0,28,color)
+ c.restore()
+}
+
+function drawArticulatedHero(c,u,a,w,h,t,v,isShadow=false){
+ const k=u.k
+ if(!heroRigsCache.has(k))heroRigsCache.set(k,makeHeroRig(k,a))
+ const rig=heroRigsCache.get(k),def=rig.def,H=400*h/w
+ const face=Number.isFinite(u.facing)?u.facing:(u.enemy?Math.PI:0)
+ const flip=Math.cos(face)<0?-1:1
+ const amp=v.walk
+ const cycle=(u.stride||0)*Math.PI*2/def.period+u.id*.87
+ const breath=Math.sin(t*2.8+u.id)
+
+ // Combat swing & special power animation phases
+ const swingAge=t-(u.swingTime??-10),swingDur=.44
+ const swinging=swingAge>=0&&swingAge<swingDur
+ const sf=swinging?swingAge/swingDur:0
+ const combo=(u.swingCombo||0)%3
+ const deflectAge=t-(u.deflectTime??-10),deflecting=deflectAge>=0&&deflectAge<.34
+ const powerAge=t-(u.powerTime??-10),powering=powerAge>=0&&powerAge<1.5
+ const saberThrown=t<(u.throwEnd??-1)
+ const hovering=k===24&&(amp>.25||powering)
+
+ c.scale(flip*w/400,w/400)
+ c.translate(-200,-H/2)
+
+ // Athletic stride bounce & run lean
+ const runBounce=hovering?(Math.sin(t*6+u.id)*7):(amp*Math.abs(Math.sin(cycle))*(k===23?-16:-10)+breath*2.2)
+ const runLean=hovering?.16*amp:amp*(k===23?.14:k===22?.07:.05)
+ const lungeX=swinging?Math.sin(sf*Math.PI)*(k===23?26:k===25?22:k===22?-10:-8):0
+ c.translate(lungeX,runBounce)
+
+ function drawLeg(p){
+  const ph=cycle+p.phase*Math.PI*2
+  let swing=Math.sin(ph)*amp,lift=Math.max(0,Math.cos(ph))*amp
+  let hipRot,kneeRot
+  if(hovering){
+   // Boba Fett aerodynamic jetpack flight leg tuck!
+   const tuck=clamp(amp*1.15+(powering?.8:0),0,1)
+   hipRot=p.neutral*(1-tuck*.5)+tuck*(p.front?-.32:.14)+.06*Math.sin(t*5+p.phase*6)
+   kneeRot=tuck*(p.front?.52:.34)
+  }else{
+   // Wide planted combat stance during lightsaber swings / bowcaster shots
+   const plant=swinging?Math.sin(sf*Math.PI)*.25:0
+   hipRot=p.neutral*(1-.55*amp)+(p.front?plant:-plant)-(swing*def.arc+lift*def.bend*.42)
+   kneeRot=lift*def.bend
+  }
+  c.save()
+  c.translate(p.hx,p.hy);c.rotate(hipRot);c.translate(-p.hx,-p.hy)
+  paintSprite(c,p.top,0,0,400,H)
+  c.translate(p.kx,p.ky);c.rotate(kneeRot);c.translate(-p.kx,-p.ky)
+  paintSprite(c,p.bottom,0,0,400,H)
+  c.restore()
+ }
+
+ // 1. Billowing Sith Cape (Darth Vader) behind legs & torso
+ if(rig.cape){
+  const wind=.08*Math.sin(t*3.1+u.id)+.04*Math.sin(t*6.4+u.id)
+  const billow=amp*(.24+.09*Math.sin(cycle*2))+(swinging?.18*Math.sin(sf*Math.PI):0)+(powering?.22:0)
+  c.save()
+  c.translate(rig.cape.hx,rig.cape.hy)
+  c.rotate(wind+billow)
+  c.scale(1+billow*.35,1-billow*.08)
+  c.translate(-rig.cape.hx,-rig.cape.hy)
+  paintSprite(c,rig.cape.part,0,0,400,H)
+  c.restore()
+ }
+
+ // 2. Back leg (or both legs behind Luke's overhanging flight jacket hem!)
+ rig.legs.filter(p=>!p.front).forEach(drawLeg)
+ if(def.legsBehindTorso)rig.legs.filter(p=>p.front).forEach(drawLeg)
+
+ // 3. Torso pivot (breathing, forward sprint lean, saber twist, Wookiee roar!)
+ const [wx,wy]=def.waist
+ const torsoRot=runLean+(swinging?(k===23||k===25?(sf<.32?-.18:.24*Math.sin((sf-.32)/.68*Math.PI)):k===22?-.11*Math.sin(sf*Math.PI):-.05*Math.sin(sf*Math.PI)):0)+(k===22&&powering?-.14*Math.sin(Math.min(1,powerAge/.5)*Math.PI):0)
+ c.save()
+ c.translate(wx,wy);c.rotate(torsoRot);c.translate(-wx,-wy)
+
+ // Boba Fett twin jetpack rocket flames (drawn behind torso/pack!)
+ if(k===24&&!isShadow){
+  const thrust=.45+(hovering?1.15:0)+(powering?1.2:0)+.22*Math.sin(t*34+u.id)
+  for(const [jx,jy] of [[62,262],[90,256]]){
+   c.save();c.translate(jx,jy);c.rotate(.18);c.scale(.9,1.25*thrust)
+   mobileGlow(c,0,28,36,'#ff7e28')
+   mobileGlow(c,0,10,18,'#7aeaff')
+   c.restore()
+  }
+  if(powering&&powerAge<.45){
+   mobileGlow(c,86,74,64*(1-powerAge/.45),'#ffaa38')
+  }
+ }
+
+ // Far arm behind torso (Luke's left arm / Imperial Engineer's far arm)
+ if(rig.farArm){
+  let rot=Math.sin(cycle)*amp*.65
+  if(k===23){
+   if(powering&&powerAge<.9)rot=-1.15*Math.sin(Math.min(1,powerAge/.9)*Math.PI) // Force Push hand thrust!
+   else if(swinging)rot=combo===1?.45*Math.sin(sf*Math.PI):-.38*Math.sin(sf*Math.PI)
+   else rot=.18+Math.sin(cycle)*amp*.68
+  }else if(k===19&&(u.workSite||collecting(u))){
+   rot=-.55+.12*Math.sin(t*5+u.id)
+  }
+  c.save();c.translate(rig.farArm.hx,rig.farArm.hy);c.rotate(rot);c.translate(-rig.farArm.hx,-rig.farArm.hy)
+  paintSprite(c,rig.farArm.part,0,0,400,H);c.restore()
+ }
+
+ // Darth Vader's Saber Arm (far side, behind/beside chest, wielding crimson saber!)
+ if(k===25&&rig.saberArm){
+  const sa=rig.saberArm
+  let armRot=Math.sin(cycle)*amp*.28+.05*breath
+  let wristRot=0,swingVel=0
+  if(deflecting){
+   const df=Math.sin(deflectAge/.34*Math.PI)
+   armRot=-.72*df;wristRot=.55*df;swingVel=.85*df
+  }else if(swinging){
+   if(combo===0){
+    // Heavy overhead Sith cleave!
+    if(sf<.32){const q=ease(sf/.32);armRot=-1.35*q;wristRot=-.55*q;swingVel=-.2}
+    else{const q=ease((sf-.32)/.68);armRot=mix(-1.35,.92,q);wristRot=mix(-.55,.88,q);swingVel=1.45*(1-q*.4)}
+   }else if(combo===1){
+    // Rising brutal underhand slash!
+    if(sf<.28){const q=ease(sf/.28);armRot=.85*q;wristRot=.75*q}
+    else{const q=ease((sf-.28)/.72);armRot=mix(.85,-1.18,q);wristRot=mix(.75,-.55,q);swingVel=-1.35*(1-q*.4)}
+   }else{
+    // Forward saber lunge / throw release
+    const q=Math.sin(sf*Math.PI);armRot=-.52*q;wristRot=.95*q;swingVel=saberThrown?0:1.1*q
+   }
+  }else if(saberThrown){
+   armRot=-.45;wristRot=.3
+  }
+  c.save();c.translate(sa.hx,sa.hy);c.rotate(armRot);c.translate(-sa.hx,-sa.hy)
+  paintSprite(c,sa.part,0,0,400,H)
+  if(!saberThrown)drawLightsaberBlade(c,sa.hand[0],sa.hand[1],sa.hiltAngle+wristRot,sa.bladeLen,sa.color,swingVel,isShadow)
+  c.restore()
+ }
+
+ // Main torso sprite
+ paintSprite(c,rig.body,0,0,400,H)
+
+ // Chewbacca's head (nods on stride, tilts back in Wookiee Roar during Bowcaster Overload!)
+ if(rig.head){
+  const hRot=amp*.05*Math.sin(cycle*2)+(powering&&powerAge<.85?-.24*Math.sin(powerAge/.85*Math.PI):0)+.02*breath
+  c.save();c.translate(rig.head.hx,rig.head.hy);c.rotate(hRot);c.translate(-rig.head.hx,-rig.head.hy)
+  paintSprite(c,rig.head.part,0,0,400,H);c.restore()
+ }
+
+ // Chewbacca Bowcaster emerald muzzle flash & charge glow
+ if(k===22&&!isShadow&&(u.flash>.08||powering)){
+  const str=Math.max(u.flash||0,powering?clamp(1-powerAge/.6,0,1):0)
+  c.save();c.globalAlpha=str
+  mobileGlow(c,390,278,76,'#42ff82')
+  c.restore()
+ }
+
+ // Boba Fett aiming EE-3 carbine arm (recoil kick + target elevation!)
+ if(rig.gunArm){
+  const aim=clamp(Math.sin(face)*.32,-.32,.32)
+  const kick=swinging?-.22*Math.sin(sf*Math.PI):0
+  const bobA=amp*.09*Math.sin(cycle)
+  c.save();c.translate(rig.gunArm.hx,rig.gunArm.hy);c.rotate(aim+kick+bobA);c.translate(-rig.gunArm.hx,-rig.gunArm.hy)
+  paintSprite(c,rig.gunArm.part,0,0,400,H)
+  if(!isShadow&&u.flash>.1){
+   c.save();c.globalAlpha=u.flash;mobileGlow(c,rig.gunArm.muzzle[0],rig.gunArm.muzzle[1],58,'#ff4430');c.restore()
+  }
+  c.restore()
+ }
+
+ // Darth Vader's near armored arm (marches deliberately; RAISES FORWARD for Force Choke!)
+ if(rig.chokeArm){
+  let rot=-Math.sin(cycle)*amp*.42
+  if(powering){
+   const hold=powerAge<.25?ease(powerAge/.25):powerAge<1.15?1:1-ease((powerAge-1.15)/.35)
+   rot=-1.32*hold+.05*Math.sin(t*18)
+  }else if(swinging){
+   rot=.28*Math.sin(sf*Math.PI)
+  }
+  c.save();c.translate(rig.chokeArm.hx,rig.chokeArm.hy);c.rotate(rot);c.translate(-rig.chokeArm.hx,-rig.chokeArm.hy)
+  paintSprite(c,rig.chokeArm.part,0,0,400,H)
+  if(powering&&!isShadow){
+   mobileGlow(c,142,212,48,'#ff2442')
+  }
+  c.restore()
+ }
+
+ // Luke Skywalker's Lightsaber Arm (front side — dynamic running carry + 3-hit Jedi saber combat + blaster parry!)
+ if(k===23&&rig.saberArm){
+  const sa=rig.saberArm
+  let armRot=amp*(.24-.32*Math.sin(cycle))+.03*breath
+  let wristRot=amp*.38,swingVel=0
+  if(deflecting){
+   const df=Math.sin(deflectAge/.34*Math.PI)
+   armRot=-.95*df;wristRot=.62*df;swingVel=.9*df
+  }else if(swinging){
+   if(combo===0){
+    // High Jedi Overhead Strike!
+    if(sf<.30){const q=ease(sf/.30);armRot=-1.65*q;wristRot=-.65*q;swingVel=-.25}
+    else{const q=ease((sf-.30)/.70);armRot=mix(-1.65,.78,q);wristRot=mix(-.65,1.05,q);swingVel=1.55*(1-q*.35)}
+   }else if(combo===1){
+    // Sweeping Low-to-High Jedi Slash!
+    if(sf<.26){const q=ease(sf/.26);armRot=.68*q;wristRot=.88*q}
+    else{const q=ease((sf-.26)/.74);armRot=mix(.68,-1.42,q);wristRot=mix(.88,-.55,q);swingVel=-1.45*(1-q*.35)}
+   }else{
+    // Rapid Spinning Flourish / Forward Thrust!
+    const q=Math.sin(sf*Math.PI);armRot=-.75*q;wristRot=saberThrown?.3:sf*Math.PI*2;swingVel=saberThrown?0:1.25*q
+   }
+  }else if(powering&&powerAge<.8){
+   const q=Math.sin(powerAge/.8*Math.PI);armRot=.55*q;wristRot=.75*q
+  }else if(saberThrown){
+   armRot=-.65;wristRot=.2
+  }
+  c.save();c.translate(sa.hx,sa.hy);c.rotate(armRot);c.translate(-sa.hx,-sa.hy)
+  paintSprite(c,sa.part,0,0,400,H)
+  if(!saberThrown)drawLightsaberBlade(c,sa.hand[0],sa.hand[1],sa.hiltAngle+wristRot,sa.bladeLen,sa.color,swingVel,isShadow)
+  c.restore()
+ }
+
+ // Imperial Engineer's near arm + illuminated crimson holopad when working!
+ if(rig.nearArm){
+  const working=k===19&&(u.workSite||collecting(u))
+  const rot=working?(-.82+.24*Math.sin(t*4+u.id)):(-Math.sin(cycle)*amp*.58)
+  c.save();c.translate(rig.nearArm.hx,rig.nearArm.hy);c.rotate(rot);c.translate(-rig.nearArm.hx,-rig.nearArm.hy)
+  paintSprite(c,rig.nearArm.part,0,0,400,H);c.restore()
+  if(working&&!isShadow){
+   c.save();c.translate(310,330+6*Math.sin(t*4+u.id));c.rotate(-.22)
+   c.fillStyle='#19212c';c.strokeStyle='#9eaab5';c.lineWidth=4
+   c.beginPath();c.roundRect(-48,-32,96,64,7);c.fill();c.stroke()
+   c.fillStyle='#a8222a';c.fillRect(-39,-23,78,46)
+   c.fillStyle='#ffcdc4';c.fillRect(-31,-14,44,5);c.fillRect(-31,-2,62,4)
+   const prog=collecting(u)?haulPhase(u):u.workSite?.transform?1-u.workSite.transform.left/u.workSite.transform.total:u.workSite?1-u.workSite.build/D[u.workSite.k][8]:0
+   c.fillRect(-31,11,62*clamp(prog,0,1),7)
+   mobileGlow(c,0,0,58,'#ff5944');c.restore()
+  }
+ }
+
+ c.restore() // end torso pivot
+
+ // 4. Front leg (drawn over lower torso/hip except where jacket hem overhangs)
+ if(!def.legsBehindTorso)rig.legs.filter(p=>p.front).forEach(drawLeg)
+}
+
+// Live pose-matched shadow renderer for all articulated Heroes & Imperial Engineer
+const heroShadeCanvas=document.createElement('canvas')
+heroShadeCanvas.width=heroShadeCanvas.height=160
+const heroShadeCtx=heroShadeCanvas.getContext('2d')
+function heroShadow(u){
+ const a=art[u.k],w=D[u.k][1];if(!a?.naturalWidth)return
+ const h=w*a.height/a.width,g=heroShadeCtx
+ g.clearRect(0,0,160,160)
+ g.save();g.translate(80,132);g.scale(2,2)
+ drawMobile(g,u,-w/2,-h,w,h,t,true)
+ g.restore()
+ g.globalCompositeOperation='source-in';g.fillStyle='#17345c'
+ g.fillRect(0,0,160,160);g.globalCompositeOperation='source-over'
+ const jetOff=u.k===24?10:0
+ c.save();c.translate(u.x+jetOff,u.y+h*.27+jetOff*.7);c.transform(1,0,-.52,-.35,0,0)
+ c.globalAlpha=.26;c.drawImage(heroShadeCanvas,-40,-66,80,80);c.restore()
+}
+
+function drawMobile(c,u,x,y,w,h,t,isShadow=false){
  const k=u.k,a=art[k===11?6:k===12?7:k],infantry=k===6||k===7||k===11||k===12;if(!a?.naturalWidth)return
  let face=Number.isFinite(u.facing)?u.facing:(u.enemy?Math.PI:0),v=motion.get(u)
  if(!v){v={angle:face,bank:0,walk:0,last:t};motion.set(u,v)}
  let dt=Math.max(0,Math.min(.15,t-v.last)),delta=Math.atan2(Math.sin(face-v.angle),Math.cos(face-v.angle))
- v.last=t;v.angle+=delta*(1-Math.exp(-dt*(k===5?6:10)));v.bank+=(Math.max(-1,Math.min(1,delta))-v.bank)*(1-Math.exp(-dt*5));v.walk+=((u.moving?1:0)-v.walk)*(1-Math.exp(-dt*12))
+ if(!isShadow){
+  v.last=t;v.angle+=delta*(1-Math.exp(-dt*(k===5?6:10)));v.bank+=(Math.max(-1,Math.min(1,delta))-v.bank)*(1-Math.exp(-dt*5));v.walk+=((u.moving?1:0)-v.walk)*(1-Math.exp(-dt*12))
+ }
  c.save();c.translate(x+w/2,y+h/2)
  if(k===10){drawBike(c,u,w,h,t);c.restore();return}
  if(k===5){drawSpeeder(c,u,a,w,h,t,v);c.restore();return}
- // Full-sprite animated characters: Imperial Engineer (19) & Classic Heroes (22-25)
- if(k===19||isHero(u)){
-  const flip=Math.cos(face)<0?-1:1
-  const cycle=(u.stride||0)*Math.PI*2/28+u.id*.87
-  const bob=v.walk*Math.abs(Math.sin(cycle))*-2.6+Math.sin(t*2.4+u.id)*.65
-  const lean=v.walk*.065+(u.flash||0)*.11
-  c.scale(flip,1)
-  c.translate(0,bob)
-  c.rotate(lean)
-  // Boba Fett jetpack exhaust flame behind sprite
-  if(k===24){
-   const flame=.85+v.walk*.9+.2*Math.sin(t*37+u.id)
-   mobileGlow(c,-w*.28,h*.04,w*.26*flame,'#ff7428')
-   mobileGlow(c,-w*.28,h*.11,w*.17*flame,'#6ce8ff')
-  }
-  paintSprite(c,a,-w/2,-h/2,w,h)
-  // Imperial Engineer holopad glow when transforming / building / salvaging
-  if(k===19&&(u.workSite||collecting(u))){
-   const px=w*.34,py=-h*.03+Math.sin(t*5+u.id)*1.5
-   c.fillStyle='#1b222e';c.strokeStyle='#a8b5bf';c.lineWidth=1.1
-   c.beginPath();c.roundRect(px-6,py-4.5,12,9,1.5);c.fill();c.stroke()
-   c.fillStyle='#cc2b2b';c.fillRect(px-4.5,py-3,9,6)
-   mobileGlow(c,px,py,w*.32,'#ff5944')
-  }
-  // Animated humming Lightsaber bloom on Luke (23) and Darth Vader (25)
-  if(k===23||k===25){
-   const blue=k===23
-   const bx0=blue?w*.06:w*.24,by0=blue?-h*.04:h*.01
-   const bx1=blue?w*.48:w*.49,by1=blue?-h*.44:-h*.46
-   const hum=.85+.15*Math.sin(t*31+u.id)+(u.flash||0)*.5
-   c.save();c.lineCap='round'
-   c.strokeStyle=blue?'#24c6ff':'#ff2230';c.lineWidth=Math.max(3.2,w*.12)*hum
-   c.shadowColor=blue?'#38e0ff':'#ff1f2d';c.shadowBlur=12*hum
-   c.globalAlpha=.72
-   c.beginPath();c.moveTo(bx0,by0);c.lineTo(bx1,by1);c.stroke()
-   c.shadowBlur=0;c.strokeStyle='#ffffff';c.lineWidth=Math.max(1.2,w*.042);c.globalAlpha=.95
-   c.beginPath();c.moveTo(bx0,by0);c.lineTo(bx1,by1);c.stroke()
-   c.restore()
-  }
-  if(k===22&&u.flash>.1)mobileGlow(c,w*.45,-h*.04,w*.42*u.flash,'#46ff8a')
-  if(k===24&&u.flash>.1)mobileGlow(c,w*.44,-h*.06,w*.38*u.flash,'#ff472b')
-  c.restore();return
- }
+ if(heroRigDefs[k]){drawArticulatedHero(c,u,a,w,h,t,v,isShadow);c.restore();return}
  let rig=mobileRigs[k],H=400*h/w
  if(!rig){paintSprite(c,a,-w/2,-h/2,w,h);c.restore();return}
  if(!mobileParts.has(k))mobileParts.set(k,makeRig(a,rig))

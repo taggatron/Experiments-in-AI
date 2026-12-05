@@ -85,8 +85,10 @@ function tickHeroPassive(u,dt,friends){
   u.h=Math.min(D[u.k][2],u.h+dt*2.5)
  }
 }
-function heroAttack(u,target,friends,enemies){
+function heroAttack(u,target,friends,enemies,forceThrow=false){
  u.flash=1
+ u.swingTime=t
+ u.swingCombo=((u.swingCombo??-1)+1)%3
  const k=u.k,dmg=D[k][5]
  if(k===22){
   // Chewbacca: heavy emerald Bowcaster bolt + micro-splash
@@ -98,19 +100,19 @@ function heroAttack(u,target,friends,enemies){
   }
   if(target.h<=0)shots.push({b:{x:target.x,y:target.y},life:1.45,size:clamp(D[target.k][1]*.58,17,115),color:'#42ff82'})
  }else if(k===23||k===25){
-  // Luke Skywalker / Darth Vader: lightsaber cleave at close range or spinning lightsaber throw at mid-range!
+  // Luke Skywalker / Darth Vader: dynamic 3-hit lightsaber melee combos, or spinning lightsaber throw while closing / vs air!
   const col=k===23?'#3ce8ff':'#ff283c'
-  u.cd=k===23?.78:.88
-  const d=dist(u,target)
+  u.cd=k===23?.72:.82
   const bonus=(target.k===3||target.k===4)?1.35:1
   dealDamage(u,target,dmg*bonus)
-  if(d>68){
+  if(forceThrow){
+   u.throwEnd=t+.42
    heroFX.push({type:'saberThrow',ax:u.x,ay:u.y-18,bx:target.x,by:target.y-14,color:col,start:t,dur:.42})
   }else{
-   heroFX.push({type:'slash',x:target.x,y:target.y-12,angle:u.facing,color:col,start:t,dur:.30,r:34})
-   // Lightsaber cleave hits adjacent enemies within 48px
+   heroFX.push({type:'slash',x:target.x,y:target.y-12,angle:u.facing,color:col,start:t,dur:.34,r:38})
+   // Lightsaber cleave hits adjacent enemies within 54px
    for(const e of enemies){
-    if(e!==target&&e.h>0&&dist(e,target)<=48)dealDamage(u,e,dmg*.5)
+    if(e!==target&&e.h>0&&dist(e,target)<=54)dealDamage(u,e,dmg*.55)
    }
   }
   if(target.h<=0)shots.push({b:{x:target.x,y:target.y},life:1.45,size:clamp(D[target.k][1]*.58,17,115),color:col})
@@ -133,6 +135,7 @@ function castHeroPower(u,rawTarget){
  if(d>info.range&&d>1){tx=u.x+(tx-u.x)*info.range/d;ty=u.y+(ty-u.y)*info.range/d}
  tx=clamp(tx,40,MW-40);ty=clamp(ty,N+40,S-40)
  u.powerCd=info.cooldown
+ u.powerTime=t
  u.flash=1
  turn(u,{x:tx,y:ty},1)
  const foes=units.filter(v=>isHostile(u,v)&&v.h>0)
@@ -226,15 +229,15 @@ function tickHeroFX(dt){
 function drawHeroUnderlay(u,w,h){
  const info=HERO_INFO[u.k]
  if(!info)return
- const pulse=.72+.28*Math.sin(t*4+u.id)
+ const pulse=.72+.28*Math.sin(t*4+u.id),rw=u.k===25?38:w
  c.save()
  // Distinct Heroic golden-faction star halo beneath feet
- ellipse(u.x,u.y+h*.19,w*.72,w*.31,info.color+'1e',info.color)
+ ellipse(u.x,u.y+h*.19,rw*.72,rw*.31,info.color+'1e',info.color)
  c.strokeStyle='#ffe27a';c.lineWidth=1.5/Math.max(1,s);c.globalAlpha=.7*pulse
- c.beginPath();c.ellipse(u.x,u.y+h*.19,w*.86,w*.38,0,0,Math.PI*2);c.stroke()
+ c.beginPath();c.ellipse(u.x,u.y+h*.19,rw*.86,rw*.38,0,0,Math.PI*2);c.stroke()
  if(u.surge>0){
   c.globalAlpha=.45*pulse
-  glow(u.x,u.y-h*.1,w*1.3,'#4ceaff')
+  glow(u.x,u.y-h*.1,rw*1.3,'#4ceaff')
  }
  c.restore()
 }

@@ -9,9 +9,9 @@ const routes=[
 ]
 const empireRoutes=[
  {id:'emp-north',side:'empire',name:'East Glacier',craft:'Imperial scout bike',cost:90,alloy:0,pay:75,period:30,leg:7,
-  path:[[3520,380],[3690,260],[3920,110],[4180,-80],[4460,-280],[4880,-490]]},
- {id:'emp-south',side:'empire',name:'Ice Ridge Run',craft:'Imperial supply bike',cost:145,alloy:0,pay:175,period:60,leg:16,
-  path:[[3520,380],[3620,620],[3780,820],[4040,940],[4360,820],[4740,560],[4930,420]]},
+  path:[[4020,840],[4180,620],[4360,360],[4520,80],[4680,-220],[4920,-460]]},
+ {id:'emp-south',side:'empire',name:'Ice Ridge Run',craft:'Imperial supply bike',cost:145,alloy:0,pay:175,period:60,leg:14,
+  path:[[4020,840],[4260,710],[4500,560],[4740,390],[4930,260]]},
  {id:'emp-shuttle',side:'empire',name:'Orbital Shuttle',craft:'Imperial freighter',cost:220,alloy:45,pay:250,period:45,leg:8,ship:'freighter'},
  {id:'emp-destroyer',side:'empire',name:'Star Destroyer Drop',craft:'Heavy supply ship',cost:400,alloy:100,pay:500,period:60,leg:7,ship:'falcon'}
 ]

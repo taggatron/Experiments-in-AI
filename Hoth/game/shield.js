@@ -21,6 +21,7 @@ function dealDamage(attacker,target,amount){
   dmg*=.55
   if((target.deflectCd||0)<=t){
    target.deflectCd=t+.85
+   target.deflectTime=t
    const col=target.k===23?'#46ebff':'#ff3248'
    shots.push({a:{x:target.x,y:target.y-18},b:{x:attacker.x,y:attacker.y-12},red:target.enemy,color:col,life:.26})
    if(typeof heroFX!=='undefined')heroFX.push({type:'spark',x:target.x,y:target.y-18,color:col,start:t,dur:.32,r:24})
