@@ -28,7 +28,7 @@ function triggerTowMode(){
 function cancelTow(u){
  if(!u?.tow)return
  const at=u.tow.target
- if(at&&at.towedBy===u.id)at.towedBy=null
+ if(at&&at.towedBy===u.id){at.towedBy=null;if(!at.topple)at.towLockFacing=null}
  u.tow=null
 }
 function startTowRun(speeder,walker,silent=false){
@@ -45,8 +45,11 @@ function startTowRun(speeder,walker,silent=false){
  }
  speeder.goal=null;speeder.target=null
  walker.towedBy=speeder.id
+ const curVisAngle=motion.get(walker)?.angle
+ walker.towLockFacing=Number.isFinite(curVisAngle)?curVisAngle:(Number.isFinite(walker.facing)?walker.facing:Math.PI)
+ walker.facing=walker.towLockFacing
  const ang=Math.atan2((speeder.y-walker.y)/TOW_RY,(speeder.x-walker.x)/TOW_RX)
- speeder.tow={target:walker,state:'approach',angle:ang,totalAngle:0,lapsChecked:0,dir:1,harpoonedAt:0}
+ speeder.tow={target:walker,state:'approach',angle:ang,totalAngle:0,lapsChecked:0,dir:1,harpoonedAt:0,firstFrontOffset:Math.PI}
  if(!silent&&unitSide(speeder)===activeSide){say('Snowspeeder locking tow-cable approach on AT-AT!');if(typeof SFX!=='undefined')SFX.ui('attack',{side:unitSide(speeder)})}
  cache=''
  return true
@@ -282,8 +285,11 @@ function tickTow(dt){
    continue
   }
   const activeSpeeder=u.towedBy&&units.find(v=>v.id===u.towedBy&&v.h>0&&v.tow?.target===u)
-  if(!activeSpeeder){
+  if(activeSpeeder){
+   if(Number.isFinite(u.towLockFacing))u.facing=u.towLockFacing
+  }else{
    u.towedBy=null
+   u.towLockFacing=null
    if(u.bound>0)u.bound=Math.max(0,u.bound-dt*.45)
   }
  }
@@ -311,6 +317,14 @@ function tickTow(dt){
     tw.totalAngle=0
     tw.lapsChecked=0
     tw.harpoonedAt=t
+    if(!Number.isFinite(at.towLockFacing))at.towLockFacing=Number.isFinite(at.facing)?at.facing:Math.PI
+    at.facing=at.towLockFacing
+    // Compute exact angular offset to the AT-AT's frontal cockpit firing arc so it can ONLY shoot when the Snowspeeder passes in front of its head!
+    const headSign=Math.cos(at.facing)>=0?1:-1
+    const frontAngle=headSign>0?0:Math.PI
+    let frontDelta=((frontAngle-tw.angle)*tw.dir%(Math.PI*2)+Math.PI*2)%(Math.PI*2)
+    if(frontDelta<.08)frontDelta=.08
+    tw.firstFrontOffset=frontDelta
     const anchor=walkerLegAnchor(at,u),winch=rearWinchPoint(u)
     shots.push({a:winch,b:anchor,red:false,color:'#d8dfe6',life:.22})
     if(typeof SFX!=='undefined')SFX.tow('harpoon',anchor.x,anchor.y)
@@ -336,12 +350,15 @@ function tickTow(dt){
    stepTrail(u,stepDist)
    at.bound=clamp(tw.totalAngle/(TOW_LAPS*Math.PI*2),0,1)
 
-   // Once per circuit: exact 1-in-5 (20%) chance of AT-AT destroying the Snowspeeder in one shot!
-   const currentCheck=Math.floor(tw.totalAngle/(Math.PI*2)+0.4)
-   if(currentCheck>tw.lapsChecked&&tw.lapsChecked<TOW_LAPS){
+   // Once per circuit — ONLY as the Snowspeeder passes directly in front of the AT-AT's head/cockpit:
+   // exact 1-in-5 (20%) chance of the AT-AT destroying the Snowspeeder in one shot!
+   if(Number.isFinite(at.towLockFacing))at.facing=at.towLockFacing
+   const nextShotAngle=(tw.firstFrontOffset??Math.PI)+tw.lapsChecked*Math.PI*2
+   if(tw.lapsChecked<TOW_LAPS&&tw.totalAngle>=nextShotAngle){
     tw.lapsChecked++
     at.flash=1
-    const headX=at.x+Math.cos(at.facing)*82,headY=at.y-30
+    const headSign=Math.cos(at.facing)>=0?1:-1
+    const headX=at.x+headSign*88,headY=at.y-26
     if(typeof SFX!=='undefined')SFX.blaster(at,headX,headY)
     const hit=Math.random()<TOW_HIT_CHANCE
     if(hit){
@@ -350,13 +367,14 @@ function tickTow(dt){
      if(typeof spawnExplosion==='function')spawnExplosion(u.x,u.y-20,86,{vehicle:true,secondary:true})
      u.h=0
      at.towedBy=null
+     at.towLockFacing=null
      u.tow=null
-     if(unitSide(u)===activeSide||activeSide==='empire')say('AT-AT one-shotted the Snowspeeder on circuit '+tw.lapsChecked+'!')
+     if(unitSide(u)===activeSide||activeSide==='empire')say('AT-AT one-shotted the Snowspeeder passing its cockpit on circuit '+tw.lapsChecked+'!')
      cache=''
      continue
     }else{
-     const missX=u.x-Math.cos(u.facing)*36+(Math.sin(t*19)*18)
-     const missY=u.y-12-Math.sin(u.facing)*22
+     const missX=at.x+headSign*(TOW_RX+26)+(Math.sin(t*19)*16)
+     const missY=u.y-10-Math.sin(u.facing)*24
      shots.push({a:{x:headX,y:headY},b:{x:missX,y:missY},red:true,heavy:true,life:.26})
      if(typeof SFX!=='undefined')SFX.tow('lap',at.x,at.y)
      if(typeof spawnExplosion==='function')spawnExplosion(missX,missY,26,{quick:true})

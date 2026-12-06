@@ -1190,6 +1190,71 @@
   }
  }
 
+ function playIonCannon(x,y){
+  logEvent('ion_cannon')
+  if(!canPlay('ion_cannon',400))return
+  const sp=spatial(x,y,3800)
+  const effSp={gain:Math.max(.38,sp.gain),pan:sp.pan,lp:Math.max(4800,sp.lp)}
+  const ctx=state.ctx,now=ctx.currentTime
+  const out=makeOut(state.sfxBus,effSp,.58,now,2.35)
+
+  // 1. High-voltage planetary capacitor whine building up (0..0.42s)
+  const chg=ctx.createOscillator();chg.type='sawtooth'
+  chg.frequency.setValueAtTime(115,now);chg.frequency.exponentialRampToValueAtTime(560,now+.42)
+  const cf=ctx.createBiquadFilter();cf.type='bandpass';cf.frequency.setValueAtTime(340,now)
+  cf.frequency.exponentialRampToValueAtTime(1650,now+.42);cf.Q.value=3.6
+  const cg=ctx.createGain();cg.gain.setValueAtTime(.01,now);cg.gain.linearRampToValueAtTime(.46,now+.38)
+  cg.gain.exponentialRampToValueAtTime(.001,now+.48)
+  chg.connect(cf);cf.connect(cg);cg.connect(out);chg.start(now);chg.stop(now+.50)
+
+  // 2. Iconic twin Empire Strikes Back Ion Cannon blasts ("BWOOM! ... BWOOM!") at +0.42s and +0.84s!
+  for(const off of [.42,.84]){
+   const t0=now+off
+   // Deep resonant hollow plasma thump
+   const sub=ctx.createOscillator();sub.type='sine'
+   sub.frequency.setValueAtTime(155,t0);sub.frequency.exponentialRampToValueAtTime(24,t0+.92)
+   const sg=ctx.createGain();sg.gain.setValueAtTime(1.0,t0);sg.gain.exponentialRampToValueAtTime(.001,t0+.98)
+   sub.connect(sg);sg.connect(out);sub.start(t0);sub.stop(t0+1.0)
+
+   // Sweeping hollow electric-blue plasma discharge
+   const pl=ctx.createOscillator();pl.type='sawtooth'
+   pl.frequency.setValueAtTime(520,t0);pl.frequency.exponentialRampToValueAtTime(68,t0+.75)
+   const pl2=ctx.createOscillator();pl2.type='triangle'
+   pl2.frequency.setValueAtTime(1045,t0);pl2.frequency.exponentialRampToValueAtTime(132,t0+.65)
+   const pf=ctx.createBiquadFilter();pf.type='bandpass'
+   pf.frequency.setValueAtTime(1750,t0);pf.frequency.exponentialRampToValueAtTime(170,t0+.82);pf.Q.value=2.8
+   const pg=ctx.createGain();pg.gain.setValueAtTime(.85,t0);pg.gain.exponentialRampToValueAtTime(.001,t0+.88)
+   pl.connect(pf);pl2.connect(pf);pf.connect(pg);pg.connect(out)
+   pl.start(t0);pl2.start(t0);pl.stop(t0+.90);pl2.stop(t0+.70)
+
+   // High-voltage ion crackle & skyward roar tail
+   const sizz=noiseSrc(state.pinkBuf,t0,.95,1.25)
+   const sf=ctx.createBiquadFilter();sf.type='bandpass'
+   sf.frequency.setValueAtTime(2600,t0);sf.frequency.exponentialRampToValueAtTime(320,t0+.90);sf.Q.value=1.4
+   const szg=ctx.createGain();szg.gain.setValueAtTime(.55,t0);szg.gain.exponentialRampToValueAtTime(.001,t0+.92)
+   sizz.connect(sf);sf.connect(szg);szg.connect(out)
+  }
+ }
+
+ function playIonAbort(x,y,delay=0){
+  logEvent('ion_abort')
+  if(!canPlay('ion_abort',250))return
+  const sp=spatial(x,y,3600)
+  const effSp={gain:Math.max(.34,sp.gain),pan:sp.pan,lp:Math.max(4200,sp.lp)}
+  const ctx=state.ctx,now=ctx.currentTime+Math.max(0,delay)
+  const out=makeOut(state.sfxBus,effSp,.48,now,1.35)
+  const emp=ctx.createOscillator();emp.type='sawtooth'
+  emp.frequency.setValueAtTime(840,now);emp.frequency.exponentialRampToValueAtTime(52,now+1.15)
+  const ef=ctx.createBiquadFilter();ef.type='bandpass';ef.frequency.setValueAtTime(1800,now)
+  ef.frequency.exponentialRampToValueAtTime(220,now+1.15);ef.Q.value=3.2
+  const eg=ctx.createGain();eg.gain.setValueAtTime(.72,now);eg.gain.exponentialRampToValueAtTime(.001,now+1.22)
+  emp.connect(ef);ef.connect(eg);eg.connect(out);emp.start(now);emp.stop(now+1.25)
+  const crk=noiseSrc(state.whiteBuf,now,.65,1.9)
+  const cf=ctx.createBiquadFilter();cf.type='highpass';cf.frequency.value=2200
+  const cg=ctx.createGain();cg.gain.setValueAtTime(.42,now);cg.gain.exponentialRampToValueAtTime(.001,now+.62)
+  crk.connect(cf);cf.connect(cg);cg.connect(out)
+ }
+
  function setMuted(m){
   state.muted=!!m
   if(state.master&&state.ctx){
@@ -1230,6 +1295,8 @@
   awingShot:playAwingShot,
   carrier:playCarrier,
   shield:playShield,
+  ionCannon:playIonCannon,
+  ionAbort:playIonAbort,
   weld:playWeldSpark,
   economy:playEconomy,
   ui:playUI,

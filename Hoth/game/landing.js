@@ -136,6 +136,10 @@ function dispatch(n){
 
 function callCarrier(side,p,silent=false){
  if(side!=='empire')return false
+ if(typeof isOrbitalBlocked==='function'&&isOrbitalBlocked()){
+  if(!silent&&side===activeSide){say('Orbital Ion Blockade active ('+ionBlockRemaining()+'s) · Drop ships cannot land!');if(typeof SFX!=='undefined')SFX.ui('error',{side})}
+  return false
+ }
  if(carrierCooldown()){if(!silent&&side===activeSide)say('Next Carrier ready in '+carrierCooldown()+'s');return false}
  if(!validCarrierSite(p)){if(!silent&&side===activeSide)say('Choose open snow away from ridges, trenches and buildings');return false}
  if(!paySide('empire',150,75,silent))return false

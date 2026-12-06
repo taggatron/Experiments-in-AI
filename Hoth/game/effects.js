@@ -5,6 +5,7 @@ function yieldRate(u,side=activeSide){
  return 3+Math.floor((hq?dist(hq,u):0)/1150)*2
 }
 function turn(u,p,dt){
+ if(u.k===3&&(u.towedBy||u.topple))return
  const angle=Math.atan2(p.y-u.y,p.x-u.x)-u.facing
  const limit=dt*(u.k===3?1.4:u.k===5?4:8)
  u.facing+=clamp(Math.atan2(Math.sin(angle),Math.cos(angle)),-limit,limit)
@@ -404,7 +405,7 @@ function impact(u,v,color=null){
  if(typeof SFX!=='undefined')SFX.blaster(u,x,y)
  if(v.h<=0){
   const sz=clamp(D[v.k][1]*.64,20,125)
-  const isVeh=[0,1,2,3,4,5,10,13,14,15,16,17,18,20,21].includes(v.k)
+  const isVeh=[0,1,2,3,4,5,10,13,14,15,16,17,18,20,21,26].includes(v.k)
   spawnExplosion(b.x,b.y,sz,{vehicle:isVeh,secondary:isVeh&&D[v.k][1]>=85})
  }
 }

@@ -535,10 +535,14 @@ function heroShadow(u){
 function drawMobile(c,u,x,y,w,h,t,isShadow=false){
  const k=u.k,a=art[k===11?6:k===12?7:k],infantry=k===6||k===7||k===11||k===12;if(!a?.naturalWidth)return
  let face=Number.isFinite(u.facing)?u.facing:(u.enemy?Math.PI:0),v=motion.get(u)
+ if(k===3&&(u.towedBy||u.topple)&&Number.isFinite(u.towLockFacing))face=u.towLockFacing
  if(!v){v={angle:face,bank:0,walk:0,last:t};motion.set(u,v)}
  let dt=Math.max(0,Math.min(.15,t-v.last)),delta=Math.atan2(Math.sin(face-v.angle),Math.cos(face-v.angle))
  if(!isShadow){
-  v.last=t;v.angle+=delta*(1-Math.exp(-dt*(k===5?6:10)));v.bank+=(Math.max(-1,Math.min(1,delta))-v.bank)*(1-Math.exp(-dt*5));v.walk+=((u.moving?1:0)-v.walk)*(1-Math.exp(-dt*12))
+  v.last=t
+  if(k===3&&(u.towedBy||u.topple)&&Number.isFinite(u.towLockFacing))v.angle=u.towLockFacing
+  else v.angle+=delta*(1-Math.exp(-dt*(k===5?6:10)))
+  v.bank+=(Math.max(-1,Math.min(1,delta))-v.bank)*(1-Math.exp(-dt*5));v.walk+=((u.moving?1:0)-v.walk)*(1-Math.exp(-dt*12))
  }
  c.save();c.translate(x+w/2,y+h/2)
  if(k===10){drawBike(c,u,w,h,t);c.restore();return}

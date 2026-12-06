@@ -141,6 +141,7 @@ function tickRebelAI(){
  if(engs.length){
   const wantK=!rebUnits.some(u=>u.k===13)&&eco.rebel.cash>=220&&eco.rebel.metal>=120?13
    :gens.length<2&&eco.rebel.cash>=190&&eco.rebel.metal>=100?1
+   :!rebUnits.some(u=>u.k===26)&&eco.rebel.cash>=320&&eco.rebel.metal>=160?26
    :turrets.length<4&&eco.rebel.cash>=140&&eco.rebel.metal>=80?2:0
   if(wantK){
    const spot=findClearBuildSpot(rb,wantK,180,420)
@@ -187,6 +188,10 @@ function tickRebelAI(){
   const freeAt=foes.find(u=>u.k===3&&!u.topple&&!u.towedBy&&dist(rb,u)<1500)
   const sp=freeAt&&rebUnits.find(u=>u.k===5&&!u.tow&&!towReady(u))
   if(freeAt&&sp&&Math.random()<.22)startTowRun(sp,freeAt,true)
+ }
+ if(typeof fireIonCannon==='function'&&!ionReady()){
+  const incoming=landings.some(L=>t-L.since<3.2)
+  if(incoming||(t>45&&Math.random()<.16))fireIonCannon(null,false)
  }
  tickHeroAI('rebel')
 }
