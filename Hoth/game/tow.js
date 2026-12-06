@@ -384,22 +384,19 @@ function drawTopplingWalker(c,u,x,y,w,h){
  // Draw the articulated kneeling AT-AT (legs genuinely bend onto their knees in drawMobile!)
  drawMobile(c,u,x,y,w,h,t)
  const kneel=atatKneelAmount(u),dir=Math.cos(u.facing)>=0?1:-1
- // Billowing white snow-impact puffs banked around the planted front & rear knees (matching movie & SVG!)
+ // Soft volumetric Hoth snow-impact clouds kicked up around the planted front & rear knees!
  if(kneel>.55){
-  const p=clamp((kneel-.55)/.45,0,1)
+  const p=clamp((kneel-.55)/.45,0,1),stamps=typeof getPuffs==='function'?getPuffs():null
   c.save()
-  const frontPuffs=[[32,31,14],[47,29,17],[61,32,12],[18,34,11],[54,20,9]]
-  const rearPuffs=[[-52,35,10],[-38,36,12],[-24,35,9],[-62,32,7]]
-  for(const [ox,oy,r] of frontPuffs){
-   c.globalAlpha=.86*p
-   ellipse(u.x+dir*ox,u.y+oy,r*p,r*.64*p,'#f4faff')
-  }
-  for(const [ox,oy,r] of rearPuffs){
-   c.globalAlpha=.78*p
-   ellipse(u.x+dir*ox,u.y+oy,r*p,r*.62*p,'#edf5fc')
+  const frontPuffs=[[30,30,22],[48,28,27],[64,31,19],[16,33,18],[52,19,16]]
+  const rearPuffs=[[-50,33,17],[-35,34,20],[-20,33,15],[-60,30,13]]
+  for(const [ox,oy,r] of [...frontPuffs,...rearPuffs]){
+   const px=u.x+dir*ox,py=u.y+oy,rr=r*p
+   c.globalAlpha=.76*p
+   if(stamps?.snowSpray)c.drawImage(stamps.snowSpray,px-rr,py-rr*.7,rr*2,rr*1.4)
+   else ellipse(px,py,rr*.7,rr*.45,'#f0f7fd')
   }
   c.restore()
-  // Crippled smoke rising from downed AT-AT hull while awaiting the A-wing strike
   smoke(u.x+dir*18,u.y-8,u.id)
  }
 }

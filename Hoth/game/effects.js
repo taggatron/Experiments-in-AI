@@ -1,4 +1,5 @@
-// All animation runs on the simulation clock, including trails and transient light.
+// All animation runs on the simulation clock, including trails, transient light,
+// and photorealistic multi-stage volumetric vehicle explosions & blast craters.
 function yieldRate(u,side=activeSide){
  const hq=(typeof factionBase==='function'&&factionBase(side))||base
  return 3+Math.floor((hq?dist(hq,u):0)/1150)*2
@@ -111,6 +112,281 @@ function drawTracks(){
  }
  c.restore()
 }
+
+// ============================================================================
+// PHOTOREALISTIC MULTI-STAGE VOLUMETRIC VEHICLE EXPLOSIONS & BLAST CRATERS
+// ============================================================================
+let explosions=[], craters=[]
+const puffCache={}
+function makePuffStamp(stops,seed){
+ const b=document.createElement('canvas');b.width=b.height=128
+ const g=b.getContext('2d')
+ // Build an organic ragged multi-lobed turbulent cloud billow (never a flat circle!)
+ for(let i=0;i<26;i++){
+  const a=i*2.39996+seed,distR=i===0?0:(10+((i*19+seed*7)%24))
+  const cx=64+Math.cos(a)*distR,cy=64+Math.sin(a)*distR
+  const rad=i===0?42:(16+((i*13+seed*5)%19))
+  const grad=g.createRadialGradient(cx-rad*.16,cy-rad*.18,rad*.06,cx,cy,rad)
+  for(const [p,col] of stops)grad.addColorStop(p,col)
+  g.globalAlpha=i===0?.92:.58
+  g.fillStyle=grad;g.beginPath();g.arc(cx,cy,rad,0,Math.PI*2);g.fill()
+ }
+ const out=document.createElement('canvas');out.width=out.height=128
+ const og=out.getContext('2d');og.filter='blur(1.4px)';og.drawImage(b,0,0)
+ return out
+}
+function getPuffs(){
+ if(puffCache.ready)return puffCache
+ // High-contrast photographic pyrotechnic billows tuned specifically to pop realistically against bright Hoth snow!
+ puffCache.fireHot=makePuffStamp([[0,'#fff8d6'],[.28,'#ffbd38ee'],[.64,'#e84c0ecc'],[1,'#7a140400']],1)
+ puffCache.fireDeep=makePuffStamp([[0,'#ff9422ee'],[.34,'#c9310ae0'],[.68,'#42110acc'],[1,'#18090800']],2)
+ puffCache.sootDark=makePuffStamp([[0,'#12161cf2'],[.42,'#1e252ee0'],[.76,'#313b4788'],[1,'#313b4700']],3)
+ puffCache.sootAsh=makePuffStamp([[0,'#2c3540e4'],[.48,'#495665a4'],[1,'#6d7d8e00']],4)
+ puffCache.snowSpray=makePuffStamp([[0,'#ffffffea'],[.42,'#dbeaf8b4'],[1,'#bfd6ec00']],5)
+ // Pre-rendered ragged radial scorched snow crater
+ const cr=document.createElement('canvas');cr.width=cr.height=180
+ const cg=cr.getContext('2d')
+ const baseG=cg.createRadialGradient(90,90,4,90,90,82)
+ baseG.addColorStop(0,'rgba(14,18,24,.88)');baseG.addColorStop(.32,'rgba(28,35,44,.64)')
+ baseG.addColorStop(.62,'rgba(56,69,84,.28)');baseG.addColorStop(1,'rgba(74,94,116,0)')
+ cg.fillStyle=baseG;cg.fillRect(0,0,180,180)
+ for(let i=0;i<22;i++){
+  const a=i*.285+Math.sin(i*4.7)*.22,len=34+(i*29%48)
+  cg.save();cg.translate(90,90);cg.rotate(a)
+  const sg=cg.createLinearGradient(8,0,len,0)
+  sg.addColorStop(0,'rgba(12,16,22,.65)');sg.addColorStop(1,'rgba(24,32,42,0)')
+  cg.fillStyle=sg;cg.beginPath();cg.moveTo(8,-3);cg.lineTo(len,0);cg.lineTo(8,3);cg.fill()
+  cg.restore()
+ }
+ puffCache.crater=cr
+ puffCache.ready=true
+ return puffCache
+}
+
+function spawnExplosion(x,y,size=42,opts={}){
+ const s0=clamp(size,16,145),big=s0>=52||opts.vehicle,quick=!!opts.quick
+ const delay=opts.delay||0,start=t+delay
+ const seed=Math.floor((x*13.7+y*7.3+t*1000))%9973
+ const rng=i=>{const v=Math.sin((seed+i*37.13)*12.9898)*43758.5453;return v-Math.floor(v)}
+
+ // 1. Rolling turbulent fireball & rising black fuel smoke puffs
+ const puffCount=quick?8:big?24:14
+ const puffs=[]
+ for(let i=0;i<puffCount;i++){
+  const isSmoke=i>=Math.floor(puffCount*.42)
+  const a=rng(i*3)*Math.PI*2
+  const rad=s0*(isSmoke?(.12+rng(i*3+1)*.46):(.06+rng(i*3+1)*.36))
+  const spd=s0*(isSmoke?(.25+rng(i*5)*.65):(.45+rng(i*5)*1.05))
+  const rise=s0*(isSmoke?(.85+rng(i*7)*1.15):(.35+rng(i*7)*.75))
+  puffs.push({
+   ox:Math.cos(a)*rad,oy:Math.sin(a)*rad*.52,
+   vx:Math.cos(a)*spd+(isSmoke?14+rng(i*9)*16:0),
+   vy:Math.sin(a)*spd*.45-rise,
+   r0:s0*(.22+rng(i*11)*.26),
+   r1:s0*(isSmoke?(.68+rng(i*13)*.62):(.48+rng(i*13)*.44)),
+   born:isSmoke?(quick?.06:.10+rng(i*17)*.32):(rng(i*17)*.14),
+   life:isSmoke?(quick?1.1:2.2+rng(i*19)*1.5):(quick?.48:.65+rng(i*19)*.65),
+   rot:rng(i*23)*Math.PI*2,spin:(rng(i*29)-.5)*1.4,
+   kind:isSmoke?(i%3===0?'sootAsh':'sootDark'):(i%3===0?'fireHot':'fireDeep')
+  })
+ }
+
+ // 2. Ballistic burning hull shrapnel & glowing embers flying in gravity arcs!
+ const debrisCount=quick?7:big?24:12
+ const debris=[]
+ for(let i=0;i<debrisCount;i++){
+  const a=rng(200+i*3)*Math.PI*2
+  const vxy=s0*(.7+rng(200+i*5)*2.2)
+  const vz=s0*(1.25+rng(200+i*7)*2.4)
+  debris.push({
+   vx:Math.cos(a)*vxy,vy:Math.sin(a)*vxy*.52,vz,
+   life:(quick?.5:.95)+rng(200+i*11)*1.05,
+   plate:big&&i<9,size:big&&i<9?(3+rng(200+i*13)*4.5):(1.2+rng(200+i*13)*1.6),
+   rot:rng(200+i*17)*6,spin:(rng(200+i*19)-.5)*14
+  })
+ }
+
+ // 3. Ground snow blast puffs kicked up around the shockwave rim
+ const snows=[]
+ const snowCount=quick?5:big?14:8
+ for(let i=0;i<snowCount;i++){
+  const a=i*(Math.PI*2/snowCount)+(rng(400+i)-.5)*.35
+  snows.push({
+   vx:Math.cos(a)*s0*(1.1+rng(420+i)*.8),
+   vy:Math.sin(a)*s0*(.52+rng(440+i)*.35)-s0*.35,
+   r:s0*(.18+rng(460+i)*.22),life:.65+rng(480+i)*.5
+  })
+ }
+
+ const maxDur=Math.max(...puffs.map(p=>p.born+p.life),1.2)
+ explosions.push({x,y,size:s0,start,dur:maxDur,puffs,debris,snows,big,quick,color:opts.color||null,cratered:false})
+
+ // 4. Staggered secondary hull/fuel-cell detonations for large vehicles & walkers!
+ if(opts.secondary&&s0>=65){
+  for(const [dtOff,sc,ox,oy] of [[.22,.62,s0*.32,-s0*.14],[.48,.52,-s0*.28,s0*.08],[.76,.42,s0*.12,-s0*.22]]){
+   spawnExplosion(x+ox,y+oy,s0*sc,{delay:delay+dtOff,vehicle:true,secondary:false})
+  }
+ }
+}
+
+function tickExplosions(dt){
+ // Automatically upgrade legacy explosion-only entries in `shots` (`!q.a`) into volumetric explosions!
+ for(let i=shots.length-1;i>=0;i--){
+  const q=shots[i]
+  if(!q.a){
+   spawnExplosion(q.b.x,q.b.y,q.size||40,{vehicle:(q.size||0)>=50,secondary:(q.size||0)>=75,color:q.color})
+   shots.splice(i,1)
+  }
+ }
+ for(let i=explosions.length-1;i>=0;i--){
+  const ex=explosions[i],age=t-ex.start
+  if(age>=0&&!ex.cratered&&ex.size>=30&&!ex.quick){
+   ex.cratered=true
+   craters.push({x:ex.x,y:ex.y,r:ex.size*.95,start:t,life:ex.big?24:14,embers:ex.big})
+   if(craters.length>36)craters.shift()
+  }
+  if(age>=ex.dur)explosions.splice(i,1)
+ }
+ for(let i=craters.length-1;i>=0;i--){
+  if(t-craters[i].start>=craters[i].life)craters.splice(i,1)
+ }
+}
+
+function drawCraters(){
+ if(!craters.length)return
+ const stamps=getPuffs()
+ const rx=W/(2*s)+180,ry=(H-T-B)/(2*s)+180
+ c.save()
+ for(const cr of craters){
+  if(Math.abs(cr.x-cam.x)>rx||Math.abs(cr.y-cam.y)>ry)continue
+  const age=t-cr.start,fade=clamp(1-Math.max(0,(age-cr.life*.65)/(cr.life*.35)),0,1)
+  c.save();c.translate(cr.x,cr.y);c.scale(1,.54);c.globalAlpha=.84*fade
+  c.drawImage(stamps.crater,-cr.r,-cr.r,cr.r*2,cr.r*2)
+  c.restore()
+  // Smoldering orange coals & faint dark smoke wisp for the first 6.5s after a vehicle blows up!
+  if(cr.embers&&age<6.5){
+   const ef=1-age/6.5,flick=.65+.35*Math.sin(t*14+cr.x)
+   c.save()
+   c.globalAlpha=.38*ef*flick
+   glow(cr.x,cr.y,cr.r*.42,'#ff6618')
+   for(let j=0;j<4;j++){
+    const sf=(t*.35+j*.25+cr.x*.01)%1
+    c.globalAlpha=.26*ef*Math.sin(sf*Math.PI)
+    const sr=cr.r*(.18+sf*.34)
+    c.drawImage(stamps.sootDark,cr.x+sf*22-sr,cr.y-sf*58-sr,sr*2,sr*2)
+   }
+   c.restore()
+  }
+ }
+ c.restore()
+}
+
+function drawExplosions(){
+ if(!explosions.length)return
+ const stamps=getPuffs()
+ const rx=W/(2*s)+240,ry=(H-T-B)/(2*s)+240
+ c.save()
+ for(const ex of explosions){
+  const age=t-ex.start
+  if(age<0||Math.abs(ex.x-cam.x)>rx||Math.abs(ex.y-cam.y)>ry)continue
+
+  // 1. Subtle fiery thermal bounce illuminating the snow surface (controlled so snow doesn't blow out white)
+  if(age<.38){
+   const lf=1-age/.38
+   c.save();c.globalAlpha=.34*lf*lf
+   c.translate(ex.x,ex.y);c.scale(1,.54)
+   const g=c.createRadialGradient(0,0,0,0,0,ex.size*2.0)
+   g.addColorStop(0,'#ffb840');g.addColorStop(.38,ex.color||'#e65314');g.addColorStop(1,'rgba(220,70,10,0)')
+   c.fillStyle=g;c.fillRect(-ex.size*2.0,-ex.size*2.0,ex.size*4.0,ex.size*4.0)
+   c.restore()
+  }
+
+  // 2. Expanding supersonic blast shockwave ring over the snow
+  if(age<.58){
+   const sf=age/.58,sr=ex.size*(.25+sf*2.05),sa=(1-sf)*(1-sf)
+   c.save();c.translate(ex.x,ex.y);c.scale(1,.52)
+   c.strokeStyle='rgba(75,96,118,'+(.36*sa)+')';c.lineWidth=Math.max(1.2,ex.size*.08*(1-sf))
+   c.beginPath();c.arc(0,0,sr,0,Math.PI*2);c.stroke()
+   c.strokeStyle='rgba(255,248,236,'+(.72*sa)+')';c.lineWidth=Math.max(1,ex.size*.05*(1-sf))
+   c.beginPath();c.arc(0,0,sr*.94,0,Math.PI*2);c.stroke()
+   c.restore()
+  }
+
+  // 3. Kicked-up white Hoth snow spray ring
+  for(const sn of ex.snows){
+   const f=age/sn.life;if(f<0||f>=1)continue
+   const decel=1-Math.pow(1-f,2.4)
+   const px=ex.x+sn.vx*decel*.48,py=ex.y+sn.vy*decel*.48+f*f*22
+   const r=sn.r*(.65+f*1.15)
+   c.save();c.globalAlpha=.68*(1-f)*(1-f)
+   c.drawImage(stamps.snowSpray,px-r,py-r,r*2,r*2)
+   c.restore()
+  }
+
+  // 4. Layered volumetric pyrotechnics (normal alpha blending for rich black diesel soot + deep fiery orange-crimson + glowing golden cores!)
+  for(const pass of [0,1,2]){
+   for(const pf of ex.puffs){
+    const layer=pf.kind==='sootDark'||pf.kind==='sootAsh'?0:pf.kind==='fireDeep'?1:2
+    if(layer!==pass)continue
+    const pa=age-pf.born
+    if(pa<0||pa>=pf.life)continue
+    const f=pa/pf.life
+    const dragF=1-Math.pow(1-f,2.6)
+    const px=ex.x+pf.ox+pf.vx*dragF*.68+(layer===0?f*f*24:0)
+    const py=ex.y+pf.oy+pf.vy*dragF*.72-(layer===0?f*ex.size*.52:f*ex.size*.24)
+    const r=mix(pf.r0,pf.r1,Math.pow(f,.55))*(layer===2?.76:1)
+    const alpha=layer>0
+     ?(f<.10?f/.10:Math.pow(1-(f-.10)/.90,1.45))*(layer===2?.92:.95)
+     :(f<.14?f/.14:Math.pow(1-(f-.14)/.86,1.2))*.88
+    c.save()
+    c.translate(px,py);c.rotate(pf.rot+pf.spin*pa)
+    c.globalAlpha=clamp(alpha,0,1)
+    c.drawImage(stamps[pf.kind],-r,-r,r*2,r*2)
+    c.restore()
+   }
+  }
+
+  // 5. Focused white-hot detonation core flash (brief, 0..0.14s)
+  if(age<.14){
+   const ff=1-age/.14,fr=ex.size*(.38+(1-ff)*.42)
+   c.save();c.globalAlpha=ff*.9
+   glow(ex.x,ex.y-ex.size*.1,fr,'#ffd25e')
+   glow(ex.x,ex.y-ex.size*.1,fr*.48,'#ffffff')
+   c.restore()
+  }
+
+  // 6. Ballistic jagged metal hull shrapnel & streaking incandescent embers
+  for(const db of ex.debris){
+   const f=age/db.life;if(f<0||f>=1)continue
+   const grav=250
+   const z=Math.max(0,db.vz*age-.5*grav*age*age)
+   const px=ex.x+db.vx*age*(z>0?1:.78),py=ex.y+db.vy*age*(z>0?1:.78)-z
+   const fade=1-f
+   c.save()
+   if(db.plate){
+    // Smoke trail behind spinning metal shard
+    if(z>3){
+     c.strokeStyle='rgba(36,44,54,'+(.42*fade)+')';c.lineWidth=1.8
+     c.beginPath();c.moveTo(px,py);c.lineTo(px-db.vx*.08,py-(db.vy*.08-(db.vz-grav*age)*.08));c.stroke()
+    }
+    // Irregular jagged armor shard polygon (never a boxy rectangle)
+    c.translate(px,py);c.rotate(db.rot+db.spin*age)
+    c.globalAlpha=clamp(fade*1.5,0,1)
+    const sz=db.size*.78
+    c.beginPath();c.moveTo(-sz,-sz*.4);c.lineTo(sz*.8,-sz*.7);c.lineTo(sz,sz*.5);c.lineTo(-sz*.4,sz*.7);c.closePath()
+    c.fillStyle='#242b33';c.fill()
+    c.strokeStyle=f<.4?'#ff8826':'#8e9aa6';c.lineWidth=.8;c.stroke()
+   }else{
+    c.globalAlpha=fade
+    c.strokeStyle=f<.35?'#fff4ba':'#ff781c';c.lineWidth=db.size
+    c.beginPath();c.moveTo(px,py);c.lineTo(px-db.vx*.04,py-(db.vy*.04-(db.vz-grav*age)*.04));c.stroke()
+   }
+   c.restore()
+  }
+ }
+ c.restore()
+}
+
 function impact(u,v,color=null){
  u.flash=1
  let w=D[u.k][1],x=u.x+Math.cos(u.facing)*w*.42,y=u.y-w*.18+Math.sin(u.facing)*w*.15-(u.k===5?16:0)
@@ -123,13 +399,19 @@ function impact(u,v,color=null){
  y+=terrainOffset(u)
  let b={x:v.x,y:v.y+terrainOffset(v)-D[v.k][1]*.1}
  shots.push({a:{x,y},b,red:u.enemy,color,life:.26})
- if(v.h<=0)shots.push({b,life:1.45,size:clamp(D[v.k][1]*.58,17,115)})
+ if(v.h<=0){
+  const sz=clamp(D[v.k][1]*.64,20,125)
+  const isVeh=[0,1,2,3,4,5,10,13,14,15,16,17,18,20,21].includes(v.k)
+  spawnExplosion(b.x,b.y,sz,{vehicle:isVeh,secondary:isVeh&&D[v.k][1]>=85})
+ }
 }
 function smoke(x,y,id){
+ const stamps=getPuffs()
  c.save()
  for(let i=0;i<7;i++){
-  let f=(t*.46+i/7+id*.23)%1,r=4+f*16
-  c.globalAlpha=.33*(1-f);ellipse(x+f*25+Math.sin(f*9)*4,y-f*65,r,r,'#34404a')
+  let f=(t*.42+i/7+id*.23)%1,r=7+f*21
+  c.globalAlpha=.36*Math.sin(f*Math.PI)
+  c.drawImage(stamps.sootDark,x+f*26+Math.sin(f*8+i)*4-r,y-f*68-r,r*2,r*2)
  }
  c.restore()
 }
@@ -137,33 +419,24 @@ function drawShots(){
  c.save()
  for(let q of shots){
   let {a,b}=q
-  if(a){
-   let f=1-q.life/.26,dx=b.x-a.x,dy=b.y-a.y,color=q.color||(q.red?'#ff3922':'#28caff')
-   if(f<.65){
-    let p=f/.65,l=Math.max(0,p-(q.repeat?.12:.21))
-    c.beginPath();c.moveTo(a.x+dx*l,a.y+dy*l);c.lineTo(a.x+dx*p,a.y+dy*p)
-    c.strokeStyle=color;c.lineWidth=q.repeat?2.2:q.heavy?5.5:4;c.shadowColor=color;c.shadowBlur=10;c.stroke();c.shadowBlur=0;c.strokeStyle='white';c.lineWidth=q.repeat?.85:q.heavy?2:1.4;c.stroke()
-    if(!q.repeat)glow(a.x,a.y,13*(1-p)+1,color)
-   }else{
-    const z=(f-.65)/.35
-    glow(b.x,b.y,(q.repeat?13:q.heavy?30:22)*(1-z),q.color||'#ff9c32')
-    if(q.repeat)for(let i=0;i<6;i++){
-     let angle=i*2.4+b.x,r=(7+i*2)*z
-     ellipse(b.x+Math.cos(angle)*r,b.y+Math.sin(angle)*r+z*z*5,.8*(1-z),.8*(1-z),'#ffce72')
-    }
-   }
+  if(!a)continue
+  let f=1-q.life/.26,dx=b.x-a.x,dy=b.y-a.y,color=q.color||(q.red?'#ff3922':'#28caff')
+  if(f<.65){
+   let p=f/.65,l=Math.max(0,p-(q.repeat?.12:.21))
+   c.beginPath();c.moveTo(a.x+dx*l,a.y+dy*l);c.lineTo(a.x+dx*p,a.y+dy*p)
+   c.strokeStyle=color;c.lineWidth=q.repeat?2.2:q.heavy?5.5:4;c.shadowColor=color;c.shadowBlur=10;c.stroke();c.shadowBlur=0;c.strokeStyle='white';c.lineWidth=q.repeat?.85:q.heavy?2:1.4;c.stroke()
+   if(!q.repeat)glow(a.x,a.y,13*(1-p)+1,color)
   }else{
-   let f=1-q.life/1.45,r=q.size
-   for(let i=0;i<19;i++){
-    let theta=i*7.4,d=r*(.2+i%4*.22)*Math.sqrt(f),x=b.x+Math.cos(theta)*d,y=b.y+Math.sin(theta)*d*.7-f*r*.57
-    c.globalAlpha=.6*(1-f);ellipse(x,y,r*(.13+f*.21),r*(.13+f*.21),'#384453')
-    if(f<.48)glow(x,y,r*(.52-f),q.color||'#ff7421')
-    c.globalAlpha=1
-    if(f<.62)ellipse(2*x-b.x,2*y-b.y+f*f*r,1.5,1.5,'#ffce65')
+   const z=(f-.65)/.35
+   glow(b.x,b.y,(q.repeat?13:q.heavy?30:22)*(1-z),q.color||'#ff9c32')
+   if(q.repeat)for(let i=0;i<6;i++){
+    let angle=i*2.4+b.x,r=(7+i*2)*z
+    ellipse(b.x+Math.cos(angle)*r,b.y+Math.sin(angle)*r+z*z*5,.8*(1-z),.8*(1-z),'#ffce72')
    }
   }
  }
  c.restore()
+ drawExplosions()
 }
 function snowfall(d){
  c.save();c.setTransform(d,0,0,d,0,0)

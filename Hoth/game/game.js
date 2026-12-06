@@ -92,6 +92,9 @@ function setupBattlefield(newMode='rebel'){
  if(typeof airRuns!=='undefined')airRuns.length=0
  if(typeof heroFX!=='undefined')heroFX.length=0
  if(typeof towSparks!=='undefined')towSparks.length=0
+ if(typeof awingRuns!=='undefined')awingRuns.length=0
+ if(typeof explosions!=='undefined')explosions.length=0
+ if(typeof craters!=='undefined')craters.length=0
  if(typeof constructionDrones!=='undefined')constructionDrones.clear()
  if(typeof shieldWaves!=='undefined'){shieldWaves.length=0;shieldLevel=1;shieldOnline=true;shieldHit=-100}
  if(typeof resetTrade==='function')resetTrade()
@@ -273,6 +276,7 @@ function tick(dt){
  if(typeof tickAI==='function')tickAI(dt)
  if(typeof tickHeroFX==='function')tickHeroFX(dt)
  if(typeof tickTow==='function')tickTow(dt)
+ if(typeof tickExplosions==='function')tickExplosions(dt)
 
  let allies=units.filter(u=>!u.enemy&&u.k!==9),foes=units.filter(u=>u.enemy)
  for(let u of [...allies,...foes]){
@@ -413,7 +417,8 @@ function shadow(u){
   if(Math.cos(u.facing)<0)c.scale(-1,1)
   paintSprite(c,shadows[k],-w/2,-h,w,h);c.restore();return
  }
- c.save();c.translate(u.x,u.y+h*.27);c.transform(1,0,-.52,-.35,0,0);c.globalAlpha=.29
+ const kneelS=(k===3&&u.topple&&typeof atatKneelAmount==='function')?atatKneelAmount(u):0
+ c.save();c.translate(u.x,u.y+h*.27+kneelS*14);c.transform(1,0,-.52,-.35*(1-kneelS*.38),0,0);c.globalAlpha=.29
  if((k===3||k===4)&&Math.cos(u.facing)>0||((k>=6&&k<=8)||k===19||isHero(u))&&Math.cos(u.facing)<0)c.scale(-1,1)
  paintSprite(c,shadows[k],-w/2,-h,w,h);c.restore()
 }
@@ -470,7 +475,7 @@ function draw(){
  c.setTransform(d,0,0,d,0,0);c.translate(W/2,(H+T-B)/2);c.scale(s,s);c.translate(-cam.x,-cam.y)
  c.fillStyle='#d6e5ee';c.fillRect(0,N,MW,MH)
  if(land.naturalWidth)c.drawImage(land,0,N,MW,MH)
- drawTracks();drawTerrainOrders();drawWorkOrders()
+ drawTracks();if(typeof drawCraters==='function')drawCraters();drawTerrainOrders();drawWorkOrders()
  const visible=units.filter(u=>Math.abs(u.x-cam.x)<W/(2*s)+350&&Math.abs(u.y-cam.y)<(H-T-B)/(2*s)+350)
  for(let u of visible)terrainShadow(u)
  const foreground=[],freighters=[]
@@ -662,7 +667,7 @@ function hud(){
   else if(u.jobs?.length)det=engineerStatus(u)
   else if(u.target?.k===9)det=collecting(u)?'Collecting +'+yieldRate(u.target,unitSide(u))+' alloy/s':'Walking to salvage cache'
   else if(u.k===5&&u.tow)det=u.tow.state==='orbit'?'Tow cable · Lap '+Math.min(TOW_LAPS,Math.floor(u.tow.totalAngle/(Math.PI*2))+1)+'/'+TOW_LAPS+' · 1-in-5 risk':'Approaching AT-AT for harpoon lock'
-  else if(u.k===3&&u.topple)det='Tripped by Tow Cable · collapsing!'
+  else if(u.k===3&&u.topple)det='Downed on its knees · A-wing inbound!'
   else if(u.k===3&&u.bound>0)det='Legs wrapped ('+Math.round(u.bound*100)+'%) · slowed!'
   else if(u.k===9)det='+'+yieldRate(u,activeSide)+' alloy/s per engineer'
   else if(u.k===13||u.k===16)det=airCooldown(unitSide(u))?'Next strike in '+airCooldown(unitSide(u))+'s':UNIT_DESC[k]

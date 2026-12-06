@@ -570,7 +570,7 @@ function drawMobile(c,u,x,y,w,h,t,isShadow=false){
    const idx=legs.indexOf(p),isFront=idx===0||idx===2
    const stagger=idx===0?1:idx===2?.94:idx===1?.88:.82
    const kf=clamp(kneel/stagger,0,1),ke=kf*kf*(3-2*kf)
-   return isFront?[.48*ke,-1.68*ke]:[.42*ke,-1.36*ke]
+   return isFront?[.48*ke,-1.32*ke]:[.34*ke,-.96*ke]
   }
   let phase=cycle+p.phase*Math.PI*2,swing=Math.sin(phase)*amp,lift=Math.max(0,Math.cos(phase))*amp
   return [p.neutral+(infantry?(u.pose||0)*(p.front?-.22:.24):0)-rig.dir*(swing*rig.arc+lift*rig.bend*.43),rig.dir*lift*rig.bend]
@@ -581,10 +581,10 @@ function drawMobile(c,u,x,y,w,h,t,isShadow=false){
   paintSprite(c,p.top,0,0,400,H)
   c.translate(p.kx,p.ky);c.rotate(kneeR);c.translate(-p.kx,-p.ky);paintSprite(c,p.bottom,0,0,400,H)
   if(kneel>.12&&k===3){
-   // Exposed circular armored hydraulic knee hub while kneeling
-   c.fillStyle='#4a545e';c.strokeStyle='#232a32';c.lineWidth=3
-   c.beginPath();c.arc(p.kx,p.ky,19,0,Math.PI*2);c.fill();c.stroke()
-   c.fillStyle='#8c97a3';c.beginPath();c.arc(p.kx,p.ky,8,0,Math.PI*2);c.fill()
+   // Subtle weathered durasteel hydraulic knee drum matching the AT-AT armor
+   c.fillStyle='#6c7680';c.strokeStyle='#3d454e';c.lineWidth=1.8
+   c.beginPath();c.arc(p.kx,p.ky,15,0,Math.PI*2);c.fill();c.stroke()
+   c.fillStyle='#8c96a0';c.beginPath();c.arc(p.kx-2,p.ky-2,6,0,Math.PI*2);c.fill()
   }
   c.restore()
  }
