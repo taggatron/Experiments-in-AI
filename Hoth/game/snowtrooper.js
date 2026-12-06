@@ -30,8 +30,9 @@ function tickTrooper(u,dt,target){
  if(t<v.next)return
  u.pulseTime=t;u.flash=1
  const i=v.index++,spread=Math.sin(u.id*31+i*4.7)
- const amount=sniper?54:bike?7:u.k===6?3:[3,2,3][i]
- dealDamage(u,target,amount)
+ const baseAmt=sniper?54:bike?7:u.k===6?3:[3,2,3][i]
+ const moraleDmg=(!u.enemy&&typeof droidMoraleBoost==='function')?droidMoraleBoost(u,units.filter(q=>!q.enemy&&q.k!==9&&q.h>0)).dmg:1
+ dealDamage(u,target,baseAmt*moraleDmg)
  const b={x:target.x+spread*3,y:target.y+terrainOffset(target)-D[target.k][1]*.10+Math.cos(i*3+u.id)*2}
  shots.push({a:bike?bikeOrigin(u):pulseOrigin(u),b,red:u.enemy,repeat:!sniper,life:.26})
  if(typeof SFX!=='undefined')SFX.blaster(u,u.x,u.y)

@@ -397,15 +397,19 @@ function impact(u,v,color=null){
   const m=motion.get(u),nose=flightProjection(m?.angle??u.facing).transformPoint({x:w*.46,y:0})
   x=u.x+nose.x;y=u.y-28-flightLift(u)+nose.y
  }
- if(u.k===2){x=u.x+.49*w;y=u.y-.637*w*art[2].height/art[2].width}
- if(u.k===20){x=u.x-.46*w;y=u.y-.38*w*art[20].height/(art[20].width||1)}
- y+=terrainOffset(u)
+ if(u.k===2||u.k===20||u.k===28){
+  if(typeof turretMuzzle==='function'){const mz=turretMuzzle(u);x=mz.x;y=mz.y}
+ }else{
+  y+=terrainOffset(u)
+ }
  let b={x:v.x,y:v.y+terrainOffset(v)-D[v.k][1]*.1}
- shots.push({a:{x,y},b,red:u.enemy,color,life:.26})
- if(typeof SFX!=='undefined')SFX.blaster(u,x,y)
+ const rapid=typeof isTurretRapid==='function'&&isTurretRapid(u)
+ const shotCol=color||(u.k===28?'#6cf0ff':rapid?(u.enemy?'#ff7840':'#9ef8ff'):null)
+ shots.push({a:{x,y},b,red:u.enemy,color:shotCol,heavy:u.k===28||u.k===3,life:.26})
+ if(typeof SFX!=='undefined')SFX.blaster(u,x,y,{rapid})
  if(v.h<=0){
   const sz=clamp(D[v.k][1]*.64,20,125)
-  const isVeh=[0,1,2,3,4,5,10,13,14,15,16,17,18,20,21,26].includes(v.k)
+  const isVeh=[0,1,2,3,4,5,10,13,14,15,16,17,18,20,21,26,27,28].includes(v.k)
   spawnExplosion(b.x,b.y,sz,{vehicle:isVeh,secondary:isVeh&&D[v.k][1]>=85})
  }
 }

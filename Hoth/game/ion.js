@@ -5,6 +5,136 @@
 const ION_COOLDOWN=65, ION_BLOCK_DUR=40
 const ionShots=[]
 
+function ionPowerGenerator(ic){
+ const done=units.filter(v=>v.k===1&&v.h>0&&!v.build)
+ const pool=done.length?done:units.filter(v=>v.k===1&&v.h>0)
+ if(!pool.length)return null
+ return pool.sort((a,b)=>dist(ic,a)-dist(ic,b))[0]
+}
+
+function cableCurvePt(ax,ay,cx1,cy1,cx2,cy2,bx,by,f){
+ const inv=1-f
+ return {
+  x:inv*inv*inv*ax+3*inv*inv*f*cx1+3*inv*f*f*cx2+f*f*f*bx,
+  y:inv*inv*inv*ay+3*inv*inv*f*cy1+3*inv*f*f*cy2+f*f*f*by
+ }
+}
+
+function drawIonPowerCables(){
+ const cannons=units.filter(u=>u.k===26&&u.h>0)
+ if(!cannons.length)return
+ const stamps=typeof getPuffs==='function'?getPuffs():null
+ c.save()
+ c.lineCap='round';c.lineJoin='round'
+ for(const ic of cannons){
+  const gen=ionPowerGenerator(ic)
+  const iw=D[26][1],ih=iw*(art[26]?.naturalHeight||524)/(art[26]?.naturalWidth||560)
+  const icBaseY=ic.y+ih*.18
+  if(!gen){
+   const sx=ic.x-iw*.28,sy=icBaseY+2
+   for(const off of [-3.5,0,3.5]){
+    c.strokeStyle='#1d242c';c.lineWidth=2.5
+    c.beginPath();c.moveTo(sx,sy+off);c.lineTo(sx-22,sy+off+8);c.stroke()
+   }
+   continue
+  }
+  const gw=D[1][1],gh=gw*(art[1]?.naturalHeight||1)/(art[1]?.naturalWidth||1)
+  const icOff=typeof terrainOffset==='function'?terrainOffset(ic):0
+  const genOff=typeof terrainOffset==='function'?terrainOffset(gen):0
+  const ang=Math.atan2(gen.y-ic.y,gen.x-ic.x)
+  // Plug cable endpoints directly into the Ion Cannon base collar and Power Generator conduit pipes (terrain-elevation matched!)
+  const ax=ic.x+Math.cos(ang)*iw*.20,ay=icBaseY+icOff+Math.sin(ang)*ih*.06
+  const bx=gen.x-gw*.06,by=gen.y+genOff-gh*.12
+  const dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy)||1
+  const nx=-dy/len,ny=dx/len
+  const bend=Math.min(54,len*.15)*(ic.id%2?1:-1)
+  const energized=!ic.build&&!gen.build
+  const firing=energized&&ic.ionFiredAt!==undefined&&(t-ic.ionFiredAt)<1.6
+  const blocked=energized&&isOrbitalBlocked()
+
+  // Sleek 3-conduit heavy insulated Hoth power trunk (thick primary conduit + 2 tight flanking cables)
+  const strands=[
+   {off:-4.2,w:2.2,wobble:1.06},
+   {off:0,w:3.6,wobble:1.0},
+   {off:4.2,w:2.0,wobble:.93}
+  ]
+  const ctrlFor=st=>{
+   const cx1=ax+dx*.33+nx*(bend*st.wobble+st.off),cy1=ay+dy*.33+ny*(bend*st.wobble+st.off)
+   const cx2=ax+dx*.68+nx*(bend*.55*st.wobble+st.off),cy2=ay+dy*.68+ny*(bend*.55*st.wobble+st.off)
+   return {ax:ax+nx*st.off*.55,ay:ay+ny*st.off*.55,cx1,cy1,cx2,cy2,bx:bx+nx*st.off*.55,by:by+ny*st.off*.55}
+  }
+  const pathOf=p=>{c.beginPath();c.moveTo(p.ax,p.ay);c.bezierCurveTo(p.cx1,p.cy1,p.cx2,p.cy2,p.bx,p.by)}
+
+  // 1. Soft snow-trough drop shadow beneath the cable bundle
+  c.save()
+  c.translate(1.8,2.6)
+  for(const st of strands){
+   const p=ctrlFor(st)
+   c.strokeStyle='rgba(44,68,98,.32)';c.lineWidth=st.w+2.0
+   pathOf(p);c.stroke()
+  }
+  c.restore()
+
+  // 2. Armored matte dark-steel insulated power conduits + subtle frosted upper-left highlight
+  for(const st of strands){
+   const p=ctrlFor(st)
+   c.strokeStyle='#171e26';c.lineWidth=st.w+.9;pathOf(p);c.stroke()
+   c.strokeStyle='#303b47';c.lineWidth=st.w*.68;pathOf(p);c.stroke()
+   c.save();c.translate(-.5,-.7)
+   c.setLineDash([4,6])
+   c.strokeStyle='#8fa2b4';c.lineWidth=Math.max(.7,st.w*.22)
+   pathOf(p);c.stroke()
+   c.setLineDash([])
+   c.restore()
+  }
+
+  // 3. Anchored durasteel cable clamps spaced along the snow run
+  const mainP=ctrlFor(strands[1])
+  const clampCount=Math.max(2,Math.min(7,Math.floor(len/85)))
+  for(let i=1;i<=clampCount;i++){
+   const f=i/(clampCount+1)
+   const pt=cableCurvePt(mainP.ax,mainP.ay,mainP.cx1,mainP.cy1,mainP.cx2,mainP.cy2,mainP.bx,mainP.by,f)
+   const pt2=cableCurvePt(mainP.ax,mainP.ay,mainP.cx1,mainP.cy1,mainP.cx2,mainP.cy2,mainP.bx,mainP.by,Math.min(1,f+.02))
+   const ta=Math.atan2(pt2.y-pt.y,pt2.x-pt.x)
+   c.save();c.translate(pt.x,pt.y);c.rotate(ta)
+   c.fillStyle='#4b5866';c.strokeStyle='#1c242d';c.lineWidth=.9
+   c.beginPath();c.roundRect(-2.6,-6.5,5.2,13,1.5);c.fill();c.stroke()
+   if(energized){
+    c.fillStyle=firing?'#e0ffff':blocked?'#7ef4ff':'#38dcff'
+    c.fillRect(-.9,-2.8,1.8,5.6)
+   }
+   c.restore()
+  }
+
+  // 4. Live flowing cyan energy surges travelling from Power Generator -> Ion Cannon!
+  if(energized){
+   const speed=firing?1.65:.42,count=firing?5:3
+   c.save()
+   for(let i=0;i<count;i++){
+    const f=1-((t*speed+i/count)%1)
+    const pt=cableCurvePt(mainP.ax,mainP.ay,mainP.cx1,mainP.cy1,mainP.cx2,mainP.cy2,mainP.bx,mainP.by,f)
+    const edgeFade=Math.sin(f*Math.PI)
+    c.globalAlpha=(firing?.95:.52)*edgeFade
+    glow(pt.x,pt.y,firing?14:7.5,firing?'#9ef8ff':'#36dcff')
+   }
+   c.restore()
+  }
+
+  // 5. Wind-blown snow drift patches softly burying parts of the cables along the Hoth snowfield!
+  if(stamps?.snowSpray){
+   c.save()
+   for(const f of [.36,.64]){
+    if(len<160&&f!==.5)continue
+    const pt=cableCurvePt(mainP.ax,mainP.ay,mainP.cx1,mainP.cy1,mainP.cx2,mainP.cy2,mainP.bx,mainP.by,f)
+    c.globalAlpha=.68
+    c.drawImage(stamps.snowSpray,pt.x-15,pt.y-9,30,18)
+   }
+   c.restore()
+  }
+ }
+ c.restore()
+}
+
 function ionCannons(){return units.filter(u=>u.k===26&&u.h>0&&!u.build)}
 function hasIonCannonSite(){return units.some(u=>u.k===26&&u.h>0)}
 function ionCooldown(){return Math.ceil(Math.max(0,(eco.rebel.ionCooldownAt||0)-t-1e-8))}
@@ -19,9 +149,9 @@ function ionReady(){
 }
 
 function ionMuzzlePoint(u){
- const w=D[26][1],a=art[26],h=a?.naturalWidth?w*a.height/a.width:w*1.095
+ const w=D[26][1],a=art[26],h=a?.naturalWidth?w*a.height/a.width:w*.936
  const left=u.x-w/2,top=u.y+h*.28-h
- return {x:left+w*.939,y:top+h*.045,w,h}
+ return {x:left+w*.824,y:top+h*.042,w,h}
 }
 
 function fireIonCannon(cannon=null,silent=false){
@@ -86,7 +216,7 @@ function tickIon(dt){
 
 function ionCannonFX(c,u,x,y,w,h,t){
  if(!u.id||u.build)return
- const mx=x+w*.939,my=y+h*.045
+ const mx=x+w*.824,my=y+h*.042
  const ready=started&&!end&&ionCooldown()===0
  const firing=u.ionFiredAt!==undefined&&(t-u.ionFiredAt)<1.35
  const blocked=isOrbitalBlocked()

@@ -1,7 +1,7 @@
 // Local coordinates keep the original valley and saved scenario positions aligned.
 const MW=4800,MH=2667,N=-850,S=N+MH,mx=420/MW,my=260/MH
 const $=id=>document.getElementById(id),field=$('field'),c=field.getContext('2d'),m=$('map').getContext('2d'),img=src=>Object.assign(new Image,{src:typeof embeddedArt==='undefined'?src:embeddedArt[src]}),land=img('world.jpg')
-const art=Array.from({length:27},(_,i)=>img(i===14?'lander.png':i+'.png'))
+const art=Array.from({length:30},(_,i)=>img(i===14?'lander.png':i+'.png'))
 // name, width, durability, speed, range, damage, credits, alloy, production seconds
 const D=[
  ['Echo Base',298,2000,0,0,0,0,0,0],
@@ -30,7 +30,10 @@ const D=[
  ['Luke Skywalker',33,540,64,155,62,350,150,12],
  ['Boba Fett',33,420,64,245,38,240,100,10],
  ['Darth Vader',60,640,46,165,72,360,150,12],
- ['Ion cannon',176,1100,0,0,0,260,140,14]
+ ['Ion cannon',204,1100,0,0,0,260,140,14],
+ ['Workshop',208,1000,0,0,0,175,95,12],
+ ['Dish cannon',96,520,0,345,52,135,85,9],
+ ['R2-D2 & C-3PO',34,340,42,0,0,190,90,9]
 ]
 const EMPIRE_TYPES=new Set([3,4,7,10,12,14,15,16,17,18,19,20,21,24,25])
 const HERO_TYPES=new Set([22,23,24,25])
@@ -42,7 +45,7 @@ const isFlying=u=>!!u&&(u.k===5||u.k===24)
 const unitSide=u=>!u?'neutral':u.k===9?'neutral':u.enemy?'empire':'rebel'
 const isOwned=(u,side=activeSide)=>!!u&&unitSide(u)===side
 const isHostile=(a,b)=>!!a&&!!b&&a.k!==9&&b.k!==9&&a.enemy!==b.enemy
-const buildingMode=()=>['1','2','13','20','21','26'].includes(mode)
+const buildingMode=()=>['1','2','13','20','21','26','27','28'].includes(mode)
 const carrierDropMode=()=>mode==='carrier'
 const powerMode=()=>mode==='power'
 
@@ -80,7 +83,8 @@ function add(k,x,y){
  const enemy=EMPIRE_TYPES.has(k)
  let u={id:++uid,k,x,y,h:D[k][2],enemy,cd:0,facing:enemy?2.85:-.38,stride:0,flash:0}
  if(k===0||k===15)u.h=maxHp(u)
- if([15,16,17,18].includes(k))u.queue=[]
+ if([15,16,17,18,27].includes(k))u.queue=[]
+ if(k===2||k===20||k===28)u.aimAngle=enemy?Math.PI-.22:-.24
  units.push(u);return u
 }
 const CACHE_POINTS=[[337,712],[920,311],[1030,768],[2040,-320],[2750,-300],[1820,705],[2080,-150],[2550,1240],[2790,390],[3690,-360],[3760,970],[4370,220],[4220,700],[1170,1390]]
@@ -95,6 +99,8 @@ function setupBattlefield(newMode='rebel'){
  if(typeof towSparks!=='undefined')towSparks.length=0
  if(typeof awingRuns!=='undefined')awingRuns.length=0
  if(typeof ionShots!=='undefined')ionShots.length=0
+ if(typeof turretShotsFX!=='undefined')turretShotsFX.length=0
+ if(typeof droidFX!=='undefined')droidFX.length=0
  if(typeof explosions!=='undefined')explosions.length=0
  if(typeof craters!=='undefined')craters.length=0
  if(typeof constructionDrones!=='undefined')constructionDrones.clear()
@@ -202,6 +208,10 @@ function train(k,source=null,side=activeSide,silent=false){
   const reason=typeof canTrainHero==='function'?canTrainHero(side,k):''
   if(reason){if(!silent&&side===activeSide)say(reason);return false}
  }
+ if(k===29&&typeof canTrainDroids==='function'){
+  const reason=canTrainDroids()
+  if(reason){if(!silent&&side===activeSide)say(reason);return false}
+ }
  if(pop(side)+queuedCount(side)>=cap(side)){
   if(!silent&&side===activeSide)say(side==='rebel'?'Build a shield generator to increase capacity':'Transform a Barracks/Walker Factory or build an Imperial Reactor for capacity')
   return false
@@ -209,7 +219,9 @@ function train(k,source=null,side=activeSide,silent=false){
  if(!pay(k,side,silent))return false
  const item={k,left:D[k][8],sourceId:source?.id||null}
  if(side==='rebel'){
-  eco.rebel.queue.push(item)
+  const ws=k===29?(source?.queue?source:units.find(u=>u.k===27&&!u.build&&u.h>0&&u.queue)):null
+  if(ws)ws.queue.push(item)
+  else eco.rebel.queue.push(item)
  }else{
   const prod=source&&source.queue?source:units.find(u=>unitSide(u)==='empire'&&!u.build&&u.queue&&producesUnit(u.k,k))
   if(prod)prod.queue.push(item)
@@ -224,6 +236,7 @@ function producesUnit(bk,uk){
  if(bk===16)return [10].includes(uk)
  if(bk===17)return [7,12,10].includes(uk)
  if(bk===18)return [4,3].includes(uk)
+ if(bk===27)return uk===29
  return false
 }
 function spawnFrom(producer,k){
@@ -235,8 +248,10 @@ function spawnFrom(producer,k){
  const ry=producer.y+48+u.id%3*26
  u.goal=isFlying(u)?{x:rx,y:ry}:accessible({x:rx,y:ry})
  if(isHero(u)&&side===activeSide)say(D[k][0]+' has entered the battle!')
+ if(k===29&&side===activeSide)say('R2-D2 & C-3PO deployed! Morale boost & auto-repair active!')
  if(typeof SFX!=='undefined'){
-  if(isHero(u))SFX.ui('hero_spawn',{side})
+  if(k===29){SFX.r2d2('spawn',u.x,u.y);SFX.c3po('rally',u.x,u.y)}
+  else if(isHero(u))SFX.ui('hero_spawn',{side})
   else if(side===activeSide)SFX.ui('complete',{side})
  }
  return u
@@ -285,6 +300,8 @@ function tick(dt){
  updateLanding()
  tickAir(dt)
  if(typeof tickIon==='function')tickIon(dt)
+ if(typeof tickTurrets==='function')tickTurrets(dt)
+ if(typeof tickDroids==='function')tickDroids(dt)
  if(typeof tickAI==='function')tickAI(dt)
  if(typeof tickHeroFX==='function')tickHeroFX(dt)
  if(typeof tickTow==='function')tickTow(dt)
@@ -295,7 +312,8 @@ function tick(dt){
   let [,,,speed,range,damage]=D[u.k]
   const side=unitSide(u),friends=side==='rebel'?allies:foes,enemies=side==='rebel'?foes:allies
   if((u.k===11||u.k===12)&&inTrench(u))range+=75
-  const rateBoost=typeof heroAuraRate==='function'?heroAuraRate(u,friends):1
+  const morale=typeof droidMoraleBoost==='function'?droidMoraleBoost(u,friends):{rate:1,dmg:1}
+  const rateBoost=(typeof heroAuraRate==='function'?heroAuraRate(u,friends):1)*morale.rate
   u.cd-=dt*rateBoost
   if(u.powerCd>0)u.powerCd=Math.max(0,u.powerCd-dt)
   if(u.surge>0)u.surge=Math.max(0,u.surge-dt)
@@ -311,7 +329,8 @@ function tick(dt){
   if(isHero(u)&&typeof tickHeroPassive==='function')tickHeroPassive(u,dt,friends,enemies)
   if(isEngineer(u)&&approachSite(u,dt))continue
   if(u.target?.h<=0)u.target=null
-  let target=u.target||(!u.goal&&range&&nearest(u,enemies,isAISide(side)?350:range)),dest=u.goal
+  let target=u.target||(!u.goal&&range&&(u.k===28?(nearest(u,enemies.filter(e=>VEHICLE_TYPES.has(e.k)),range)||nearest(u,enemies,range)):nearest(u,enemies,isAISide(side)?350:range))),dest=u.goal
+  if(u.k===2||u.k===20||u.k===28)u.aimTarget=target
   // AI combat steering for non-engineer AI units
   if(isAISide(side)&&!isEngineer(u)&&D[u.k][3]){
    if(side==='empire'){
@@ -347,9 +366,12 @@ function tick(dt){
       eco[side].metal-=dt;target.h=Math.min(maxHp(target),target.h+dt*18)
      }
     }else dest=target
+   }else if(u.k===29){
+    if(d>145)dest=target
    }else if(range&&d<=range+(target.k===0||target.k===15||target.k===14?68:0)){
     // While wrapped by a tow cable, an AT-AT stays locked looking straight ahead and can only shoot forward (never turning around to face the speeder).
     if(u.k===3&&u.towedBy&&(target.id===u.towedBy||(target.x-u.x)*(Math.cos(u.facing)>=0?1:-1)<0)){/* locked forward while towed */}
+    else if((u.k===2||u.k===20||u.k===28)&&((typeof isTurretOverheated==='function'&&isTurretOverheated(u))||u.charging)){/* overheated or charging */}
     else if(isHero(u)){
      const jedi=u.k===23||u.k===25
      const meleeReach=58+(D[target.k][1]>80?D[target.k][1]*.34:0)
@@ -365,8 +387,11 @@ function tick(dt){
       heroAttack(u,target,friends,enemies,airTarget)
      }
     }else if(!specialFire(u.k)&&started&&u.cd<=0){
-     u.cd=u.k===3?1.65:.95
-     const dmgMult=typeof heroAuraDamage==='function'?heroAuraDamage(u,friends):1
+     const rapid=(u.k===2||u.k===20)&&typeof isTurretRapid==='function'&&isTurretRapid(u)
+     u.cd=rapid?.28:u.k===28?1.45:u.k===3?1.65:.95
+     if(u.k===2||u.k===20||u.k===28)u.recoil=1
+     const dishMult=u.k===28&&typeof dishDamageMultiplier==='function'?dishDamageMultiplier(target):1
+     const dmgMult=(typeof heroAuraDamage==='function'?heroAuraDamage(u,friends):1)*morale.dmg*dishMult
      dealDamage(u,target,damage*dmgMult)
      impact(u,target)
     }
@@ -442,8 +467,8 @@ function shadow(u){
   paintSprite(c,shadows[k],-w/2,-h,w,h);c.restore();return
  }
  const kneelS=(k===3&&u.topple&&typeof atatKneelAmount==='function')?atatKneelAmount(u):0
- c.save();c.translate(u.x,u.y+h*.27+kneelS*14);c.transform(1,0,-.52,-.35*(1-kneelS*.38),0,0);c.globalAlpha=.29
- if((k===3||k===4)&&Math.cos(u.facing)>0||((k>=6&&k<=8)||k===19||isHero(u))&&Math.cos(u.facing)<0)c.scale(-1,1)
+ c.save();c.translate(u.x,u.y+h*(k===26?.22:.27)+kneelS*14);c.transform(1,0,-.52,-.35*(1-kneelS*.38),0,0);c.globalAlpha=k===26?.22:.29
+ if((k===3||k===4)&&Math.cos(u.facing)>0||((k>=6&&k<=8)||k===19||k===29||isHero(u))&&Math.cos(u.facing)<0)c.scale(-1,1)
  paintSprite(c,shadows[k],-w/2,-h,w,h);c.restore()
 }
 function sprite(u){
@@ -453,7 +478,7 @@ function sprite(u){
  const jetHover=k===24?clamp((bm?.walk||0)*1.3+((t-(u.powerTime??-10))<1.2?1:0),0,1):0
  const jetLift=k===24?(jetHover*(11+2.5*Math.sin(t*5+u.id))):0
  let y=k===5?u.y+h*.5-28-flightLift(u):u.y+h*.28-chokeLift-jetLift
- if(k!==5)ellipse(u.x,u.y+h*.235,(k===25?38:w)*.41,(k===25?38:w)*.072,'#19335426')
+ if(k!==5&&k!==26)ellipse(u.x,u.y+h*.235,(k===25?38:w)*.41,(k===25?38:w)*.072,'#19335426')
  if(isHero(u)&&typeof drawHeroUnderlay==='function')drawHeroUnderlay(u,w,h)
  if(sel.includes(u))ellipse(u.x,u.y+h*.15,(k===25?38:w)*.59,(k===25?38:w)*.26,u.enemy?'#ff4a3d14':'#38dfff0c',u.enemy?'#ff6557':'#00b9de')
  if(a.naturalWidth){
@@ -466,11 +491,15 @@ function sprite(u){
    paintSprite(c,a,u.x-w/2,y-h,w,h)
   }else if(u.k===3&&u.topple&&typeof drawTopplingWalker==='function'){
    drawTopplingWalker(c,u,u.x-w/2,y-h,w,h)
+  }else if(u.k===29&&typeof drawDroidUnit==='function'){
+   drawDroidUnit(c,u,u.x-w/2,y-h,w,h,t)
+  }else if((u.k===2||u.k===20||u.k===28)&&typeof drawSpinningTurret==='function'){
+   drawSpinningTurret(c,u,u.x-w/2,y-h,w,h,t)
   }else if(D[k][3]){
    drawCrossingUnit(u,u.x-w/2,y-h,w,h)
   }else{
    paintSprite(c,a,u.x-w/2,y-h,w,h)
-   ;(k===13?hangarFX:k===26&&typeof ionCannonFX==='function'?ionCannonFX:structureFX)(c,u,u.x-w/2,y-h,w,h,t)
+   ;(k===13?hangarFX:k===26&&typeof ionCannonFX==='function'?ionCannonFX:k===27&&typeof workshopFX==='function'?workshopFX:structureFX)(c,u,u.x-w/2,y-h,w,h,t)
   }
   c.restore()
   if(isHero(u)&&typeof drawHeroOverlay==='function')drawHeroOverlay(u,u.x,y-h*.5,w,h)
@@ -499,7 +528,7 @@ function draw(){
  c.setTransform(d,0,0,d,0,0);c.translate(W/2,(H+T-B)/2);c.scale(s,s);c.translate(-cam.x,-cam.y)
  c.fillStyle='#d6e5ee';c.fillRect(0,N,MW,MH)
  if(land.naturalWidth)c.drawImage(land,0,N,MW,MH)
- drawTracks();if(typeof drawCraters==='function')drawCraters();drawTerrainOrders();drawWorkOrders()
+ drawTracks();if(typeof drawCraters==='function')drawCraters();if(typeof drawIonPowerCables==='function')drawIonPowerCables();drawTerrainOrders();drawWorkOrders()
  const visible=units.filter(u=>Math.abs(u.x-cam.x)<W/(2*s)+350&&Math.abs(u.y-cam.y)<(H-T-B)/(2*s)+350)
  for(let u of visible)terrainShadow(u)
  const foreground=[],freighters=[]
@@ -525,6 +554,8 @@ function draw(){
  for(const L of landings)if(!drawnDrops.has(L))drawLandingOne(L)
  drawShots()
  if(typeof drawHeroFX==='function')drawHeroFX()
+ if(typeof drawDroidFX==='function')drawDroidFX()
+ if(typeof drawTurretFX==='function')drawTurretFX()
  if(typeof drawTowEffects==='function')drawTowEffects()
  drawAir()
  if(typeof drawIonEffects==='function')drawIonEffects()
@@ -642,7 +673,10 @@ const UNIT_DESC=[
  'Rebel Hero · Force Push & Saber Surge [Q]',
  'Empire Hero · Jetpack Rocket Salvo [Q]',
  'Empire Hero · Force Choke Crush [Q]',
- 'Planetary orbital ion cannon · blocks Imperial drop ships for 40s [Q]'
+ 'Planetary orbital ion cannon · blocks Imperial drop ships for 40s [Q]',
+ 'Unlocks Dish Cannons & assembles R2-D2 & C-3PO',
+ 'Anti-vehicle dish cannon (+75% vs vehicles, -60% vs troopers) · Charged Shot [Q]',
+ 'Morale aura (+25% rate, +20% dmg) & auto-repairs vehicles/buildings · Rally [Q]'
 ]
 function hud(){
  cursor();landingUI();tradeHUD()
@@ -730,6 +764,14 @@ function hud(){
    const blk=typeof ionBlockRemaining==='function'?ionBlockRemaining():0,icd=typeof ionCooldown==='function'?ionCooldown():0
    det=blk>0?'Orbital Ion Blockade active ('+blk+'s) · Imperial drop ships blocked':icd?'Capacitors recharging ('+icd+'s)':UNIT_DESC[26]
   }
+  else if(u.k===2||u.k===20||u.k===28){
+   const ts=typeof turretAbilityStatus==='function'?turretAbilityStatus(u):''
+   det=ts?ts+' · '+UNIT_DESC[k]:UNIT_DESC[k]
+  }
+  else if(u.k===29){
+   const rly=(u.rallyUntil||0)>t?'Morale Rally active ('+Math.ceil(u.rallyUntil-t)+'s)':u.repairTarget?'Repairing '+D[u.repairTarget.k][0]+' (+24 HP/s)':UNIT_DESC[29]
+   det=rly
+  }
   else if(u.k===0||u.k===15)det='Level '+eco[unitSide(u)].baseLevel+' HQ · '+UNIT_DESC[k]
   else det=UNIT_DESC[k]+(inTrench(u)?' · In cover':'')+(u.stun>0?' · Stunned':'')
  }
@@ -745,11 +787,13 @@ function hud(){
  const pCd=u&&isHero(u)?heroReady(u):u?.k===5&&typeof towCooldown==='function'?towCooldown(u):0
  const towSig=u?.k===5?(u.tow?u.tow.state:'0')+(units.some(v=>v.k===3&&v.h>0&&!v.topple)?'1':'0'):''
  const ionSig=typeof ionCooldown==='function'?((hasIonCannonSite()?'1':'0')+':'+ionCooldown()+':'+ionBlockRemaining()+':'+(started?1:0)):''
- let key=[sel.map(v=>v.id).join(','),mode,!!u?.build,u?.transform?.targetK||0,side,matchMode,eco[side].baseLevel,!!eco[side].upgrade,chainSig,heroSig,pCd>0?pCd:0,airCooldown(side)>0?1:0,towSig,ionSig].join('-')
+ const turretSig=(u&&(u.k===2||u.k===20||u.k===28)&&typeof turretAbilityStatus==='function')?(turretAbilityStatus(u)+':'+(u.charging?'1':'0')):''
+ const droidSig=(typeof hasWorkshop==='function'?(hasWorkshop()?'1':'0')+(hasWorkshopSite()?'1':'0'):'')+':'+(units.some(v=>v.k===29&&v.h>0)?'1':'0')+':'+(u?.k===29&&typeof droidRallyCooldown==='function'?droidRallyCooldown(u)+':'+((u.rallyUntil||0)>t?1:0):'')
+ let key=[sel.map(v=>v.id).join(','),mode,!!u?.build,u?.transform?.targetK||0,side,matchMode,eco[side].baseLevel,!!eco[side].upgrade,chainSig,heroSig,pCd>0?pCd:0,airCooldown(side)>0?1:0,towSig,ionSig,turretSig,droidSig].join('-')
  if(cache===key)return;cache=key
 
  $('portrait').style.visibility=u?'visible':'hidden';if(u)$('portrait').src=art[k].src
- put('heading',!owned&&u?'Enemy intel':u?.transform?'Carrier transformation':u?.build?'Construction':k===0?'Echo Base orders':k===15?'Imperial Base orders':k===14?'Carrier transformation':isEngineer(u)?'Construction & orders':k===13||k===16?'Hangar orders':k===26?'Ion Control':k===17?'Barracks orders':k===18?'Walker Factory orders':isHero(u)?'Hero abilities & orders':'Commands')
+ put('heading',!owned&&u?'Enemy intel':u?.transform?'Carrier transformation':u?.build?'Construction':k===0?'Echo Base orders':k===15?'Imperial Base orders':k===14?'Carrier transformation':isEngineer(u)?'Construction & orders':k===13||k===16?'Hangar orders':k===26?'Ion Control':k===27?'Workshop orders':k===28?'Dish Cannon':k===29?'Droid support':k===17?'Barracks orders':k===18?'Walker Factory orders':isHero(u)?'Hero abilities & orders':'Commands')
  let box=$('actions');box.replaceChildren()
  function btn(html,fn,title,cls='',disabled=false){
   let b=document.createElement('button');b.innerHTML=html;b.title=title;b.className=cls;b.disabled=disabled
@@ -767,10 +811,45 @@ function hud(){
   }
   // Rebel Engineer (k=8)
   if(k===8){
-   for(let i of [2,1,13,26]){
+   const wsReady=typeof hasWorkshop==='function'&&hasWorkshop()
+   for(let i of [2,1,13,27,28,26]){
     const builtIon=i===26&&typeof hasIonCannonSite==='function'&&hasIonCannonSite()
-    btn((i===26?'<span class="badge">Orbital</span>':'')+'<img alt="" src="'+art[i].src+'">'+(i===1?'Generator':D[i][0])+'<span>'+(builtIon?'Built':('◉ '+D[i][6]+(D[i][7]?' &nbsp; ◈ '+D[i][7]:'')))+'</span>',()=>{mode=String(i);say('Build near your engineer or Echo Base')},i===26?'v-150 Planetary Ion Cannon · fires into orbit to block Imperial drop ships for 40s (65s cooldown)':D[i][0]+' · '+D[i][8]+' seconds after one engineer arrives','card'+(mode==i?' active':'')+(builtIon?' locked':''),builtIon)
+    const builtWs=i===27&&typeof hasWorkshopSite==='function'&&hasWorkshopSite()
+    const needsWs=i===28&&!wsReady
+    const locked=builtIon||builtWs||needsWs
+    const badge=i===26?'<span class="badge">Orbital</span>':i===28?'<span class="badge">Anti-Veh</span>':i===27?'<span class="badge">Tech</span>':''
+    const sub=builtIon||builtWs?'Built':needsWs?'Needs Workshop':('◉ '+D[i][6]+(D[i][7]?' &nbsp; ◈ '+D[i][7]:''))
+    const tip=i===26?'v-150 Planetary Ion Cannon · fires into orbit to block Imperial drop ships for 40s (65s cooldown)':i===28?'Satellite Dish Anti-Vehicle Cannon (+75% vs walkers/vehicles, -60% vs troopers, Charged Shot [Q]) · Requires Workshop':i===27?'Rebel Workshop · unlocks Satellite Dish Cannons & builds R2-D2 & C-3PO':D[i][0]+' · '+D[i][8]+' seconds after one engineer arrives'
+    btn(badge+'<img alt="" src="'+art[i].src+'">'+(i===1?'Generator':D[i][0])+'<span>'+sub+'</span>',()=>{mode=String(i);say('Build near your engineer or Echo Base')},tip,'card'+(mode==i?' active':'')+(locked?' locked':''),locked)
    }
+  }
+  // Rebel Workshop (k=27): builds R2-D2 accompanied by C-3PO!
+  if(k===27&&!u.build){
+   const alive=units.find(v=>v.k===29&&v.h>0)
+   const inQ=u.queue?.some(q=>q.k===29)
+   const sub=alive?'Active · Locate':inQ?'Assembling...':'◉ '+D[29][6]+' &nbsp; ◈ '+D[29][7]
+   btn('<span class="badge">Duo</span><img alt="" src="'+art[29].src+'">R2-D2 &amp; C-3PO<span>'+sub+'</span>',()=>{
+    if(alive){cam={x:alive.x,y:alive.y};sel=[alive];view();if(typeof SFX!=='undefined')SFX.r2d2('select',alive.x,alive.y)}
+    else train(29,u,'rebel')
+   },'R2-D2 accompanied by C-3PO · boosts Rebel troop morale & auto-repairs vehicles & buildings','card hero',inQ)
+  }
+  // Laser Turret (k=2) & Imperial Turret (k=20): [Q] Rapid Fire (with Overheat cooldown)!
+  if((k===2||k===20)&&!u.build&&typeof triggerTurretAbility==='function'){
+   const st=turretAbilityStatus(u)
+   const sub=st||'READY · Click / Q'
+   btn('<span class="badge">[Q] Rapid</span><img alt="" src="'+art[k].src+'">Rapid Fire<span>'+sub+'</span>',()=>triggerTurretAbility(u),'Triple fire rate for 4.5s, then overheats for 3.5s while venting barrels (18s cooldown)','card power'+(st?' locked':''),!!st)
+  }
+  // Rebel Satellite Dish Cannon (k=28): [Q] Charged Shot!
+  if(k===28&&!u.build&&typeof triggerTurretAbility==='function'){
+   const st=turretAbilityStatus(u)
+   const sub=st||'READY · Click / Q'
+   btn('<span class="badge">[Q] Charge</span><img alt="" src="'+art[28].src+'">Charged Shot<span>'+sub+'</span>',()=>triggerTurretAbility(u),'Overcharge the parabolic dish for a devastating piercing anti-vehicle plasma beam (16s cooldown)','card power'+(st?' locked':''),!!st)
+  }
+  // R2-D2 & C-3PO (k=29): [Q] Droid Rally & Overdrive Repair!
+  if(k===29&&typeof triggerDroidRally==='function'){
+   const cd=droidRallyCooldown(u),active=(u.rallyUntil||0)>t
+   const sub=active?'Rallying · '+Math.ceil(u.rallyUntil-t)+'s':cd?'Ready in '+cd+'s':'READY · Click / Q'
+   btn('<span class="badge">[Q] Morale</span><img alt="" src="'+art[29].src+'">Droid Rally<span>'+sub+'</span>',()=>triggerDroidRally(u),'Boost nearby Rebel morale (+45% fire rate, +35% dmg for 6s) and instantly repair nearby Rebel vehicles & buildings (+140 HP)','card power'+(cd>0?' locked':''),cd>0)
   }
   // Rebel Ion Cannon (k=26)
   if(k===26&&!u.build&&typeof fireIonCannon==='function'){
@@ -940,6 +1019,8 @@ function order(p,v){
   if(!isEngineer(sel[0])||!isOwned(sel[0],activeSide)){mode='';return}
   let k=+mode
   if(k===26&&typeof hasIonCannonSite==='function'&&hasIonCannonSite()){mode='';return say('Ion Cannon is already built')}
+  if(k===27&&typeof hasWorkshopSite==='function'&&hasWorkshopSite()){mode='';return say('Workshop is already built')}
+  if(k===28&&!(typeof hasWorkshop==='function'&&hasWorkshop())){mode='';return say('Build a Rebel Workshop first to unlock Dish Cannons')}
   if(!validSite(p,k))return say('Choose clear ground near your engineer or base')
   if(pay(k,activeSide)){
    let b=add(k,p.x,p.y);b.build=D[k][8]
@@ -960,7 +1041,7 @@ function order(p,v){
    }
    clearWork(u)
   }
-  u.target=isEngineer(u)?(v&&(v.k===9||isOwned(v,activeSide))&&v!==u?v:null):(isHostile(u,v)?v:null)
+  u.target=isEngineer(u)?(v&&(v.k===9||isOwned(v,activeSide))&&v!==u?v:null):u.k===29?(v&&isOwned(v,activeSide)&&v!==u&&(!D[v.k][3]||v.k===5)?v:null):(isHostile(u,v)?v:null)
   u.goal=u.target?null:terrainOrder(u,p,i,group.length)
  })
  if(group.length){
@@ -1053,7 +1134,10 @@ field.onpointerup=e=>{
  else resetClickTrack()
  if(e.shiftKey&&isTroop)sel=sel.includes(v)?sel.filter(u=>u!==v):[...sel.filter(q=>isOwned(q,activeSide)&&D[q.k][3]),v]
  else sel=v?[v]:[]
- if(v&&typeof SFX!=='undefined')SFX.ui('select',{side:activeSide})
+ if(v&&typeof SFX!=='undefined'){
+  if(v.k===29)SFX.r2d2('select',v.x,v.y)
+  else SFX.ui('select',{side:activeSide})
+ }
  hud()
 }
 function mapPan(e){tracking=null;tour=null;let r=$('map').getBoundingClientRect();cam={x:(e.clientX-r.left)*MW/r.width,y:N+(e.clientY-r.top)*MH/r.height};view()}
@@ -1096,7 +1180,11 @@ onkeydown=e=>{
     }else triggerTowMode()
    }else{
     const cannon=sel.find(u=>u.k===26&&isOwned(u,activeSide)&&!u.build&&u.h>0)
+    const turret=sel.find(u=>(u.k===2||u.k===20||u.k===28)&&isOwned(u,activeSide)&&!u.build&&u.h>0)
+    const droid=sel.find(u=>u.k===29&&isOwned(u,activeSide)&&u.h>0)
     if(cannon&&typeof fireIonCannon==='function')fireIonCannon(cannon)
+    else if(turret&&typeof triggerTurretAbility==='function')triggerTurretAbility(turret)
+    else if(droid&&typeof triggerDroidRally==='function')triggerDroidRally(droid)
    }
   }
  }

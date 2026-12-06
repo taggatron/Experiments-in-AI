@@ -139,8 +139,12 @@ function tickRebelAI(){
   }
  }
  if(engs.length){
+  const wsBuilt=typeof hasWorkshop==='function'&&hasWorkshop()
+  const dishCount=rebUnits.filter(u=>u.k===28).length
   const wantK=!rebUnits.some(u=>u.k===13)&&eco.rebel.cash>=220&&eco.rebel.metal>=120?13
    :gens.length<2&&eco.rebel.cash>=190&&eco.rebel.metal>=100?1
+   :!rebUnits.some(u=>u.k===27)&&eco.rebel.cash>=210&&eco.rebel.metal>=110?27
+   :wsBuilt&&dishCount<2&&eco.rebel.cash>=175&&eco.rebel.metal>=95?28
    :!rebUnits.some(u=>u.k===26)&&eco.rebel.cash>=320&&eco.rebel.metal>=160?26
    :turrets.length<4&&eco.rebel.cash>=140&&eco.rebel.metal>=80?2:0
   if(wantK){
@@ -189,9 +193,25 @@ function tickRebelAI(){
   const sp=freeAt&&rebUnits.find(u=>u.k===5&&!u.tow&&!towReady(u))
   if(freeAt&&sp&&Math.random()<.22)startTowRun(sp,freeAt,true)
  }
+ // Train R2-D2 & C-3PO at Rebel Workshop if built!
+ const ws=rebUnits.find(u=>u.k===27&&!u.build)
+ if(ws&&typeof canTrainDroids==='function'&&!canTrainDroids()&&eco.rebel.cash>=D[29][6]+40&&eco.rebel.metal>=D[29][7]){
+  train(29,ws,'rebel',true)
+ }
  if(typeof fireIonCannon==='function'&&!ionReady()){
   const incoming=landings.some(L=>t-L.since<3.2)
   if(incoming||(t>45&&Math.random()<.16))fireIonCannon(null,false)
+ }
+ if(typeof triggerTurretAbility==='function'&&foes.length){
+  for(const tu of rebUnits){
+   if((tu.k===2||tu.k===28)&&!tu.build&&!turretAbilityStatus(tu)&&foes.some(f=>dist(tu,f)<=D[tu.k][4])){
+    triggerTurretAbility(tu,null,true);break
+   }
+  }
+ }
+ const droidDuo=rebUnits.find(u=>u.k===29)
+ if(droidDuo&&typeof triggerDroidRally==='function'&&!droidRallyCooldown(droidDuo)&&foes.some(f=>dist(droidDuo,f)<420)){
+  triggerDroidRally(droidDuo,true)
  }
  tickHeroAI('rebel')
 }

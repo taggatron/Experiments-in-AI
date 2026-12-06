@@ -282,23 +282,29 @@
     const ng=ctx.createGain();ng.gain.setValueAtTime(.25,t0);ng.gain.exponentialRampToValueAtTime(.001,t0+.065)
     ns.connect(ng);ng.connect(out)
    }
-  }else if(k===2||k===20){
-   // Hoth Dish Laser Turret / Imperial Turret: iconic dish charge chirp + resonant heavy blast!
-   const emp=k===20
-   const out=makeOut(state.sfxBus,sp,.35,now,.36)
+  }else if(k===2||k===20||k===28){
+   // Laser Turret (2, 20) & Satellite Dish Anti-Vehicle Cannon (28)
+   const emp=k===20,dish=k===28,rap=!!opts.rapid
+   const out=makeOut(state.sfxBus,sp,dish?.42:rap?.28:.35,now,dish?.46:rap?.22:.36)
    const osc=ctx.createOscillator();osc.type='sawtooth'
-   osc.frequency.setValueAtTime((emp?860:640)*jit,now)
-   osc.frequency.exponentialRampToValueAtTime((emp?110:82)*jit,now+.25)
+   const f0=(dish?520:emp?860:640)*(rap?1.24:1)*jit
+   osc.frequency.setValueAtTime(f0,now)
+   osc.frequency.exponentialRampToValueAtTime((dish?62:emp?110:82)*jit,now+(dish?.34:rap?.15:.25))
    const chime=ctx.createOscillator();chime.type='triangle'
-   chime.frequency.setValueAtTime((emp?1620:1340)*jit,now)
-   chime.frequency.exponentialRampToValueAtTime(210*jit,now+.14)
-   const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(1250,now)
-   f.frequency.exponentialRampToValueAtTime(220,now+.25);f.Q.value=2.1
-   const eg=ctx.createGain();eg.gain.setValueAtTime(.85,now);eg.gain.exponentialRampToValueAtTime(.001,now+.28)
+   chime.frequency.setValueAtTime((dish?1760:emp?1620:1340)*(rap?1.18:1)*jit,now)
+   chime.frequency.exponentialRampToValueAtTime((dish?145:210)*jit,now+(dish?.24:.14))
+   const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(dish?1050:1250,now)
+   f.frequency.exponentialRampToValueAtTime(dish?150:220,now+(dish?.34:.25));f.Q.value=dish?2.8:2.1
+   const eg=ctx.createGain();eg.gain.setValueAtTime(.85,now);eg.gain.exponentialRampToValueAtTime(.001,now+(dish?.38:rap?.18:.28))
    osc.connect(f);chime.connect(f);f.connect(eg);eg.connect(out)
-   osc.start(now);osc.stop(now+.29);chime.start(now);chime.stop(now+.16)
-   const ns=noiseSrc(state.pinkBuf,now,.11,1.3)
-   const ng=ctx.createGain();ng.gain.setValueAtTime(.32,now);ng.gain.exponentialRampToValueAtTime(.001,now+.10)
+   if(dish){
+    const sub=ctx.createOscillator();sub.type='sine'
+    sub.frequency.setValueAtTime(150,now);sub.frequency.exponentialRampToValueAtTime(34,now+.34)
+    sub.connect(eg);sub.start(now);sub.stop(now+.36)
+   }
+   osc.start(now);osc.stop(now+(dish?.40:.29));chime.start(now);chime.stop(now+(dish?.26:.16))
+   const ns=noiseSrc(state.pinkBuf,now,dish?.16:.11,1.3)
+   const ng=ctx.createGain();ng.gain.setValueAtTime(dish?.38:.32,now);ng.gain.exponentialRampToValueAtTime(.001,now+(dish?.15:.10))
    ns.connect(ng);ng.connect(out)
   }else if(k===5){
    // Snowspeeder Forward Twin Laser Cannons: crisp, piercing Rebel fighter twin lasers!
@@ -1255,6 +1261,134 @@
   crk.connect(cf);cf.connect(cg);cg.connect(out)
  }
 
+ function playTurretAbility(kind,x,y){
+  logEvent('turret_'+kind)
+  if(!canPlay('tur_'+kind,kind==='servo'?320:80))return
+  const sp=spatial(x,y,kind==='charged_fire'?2400:1600)
+  if(sp.gain<.03)return
+  const ctx=state.ctx,now=ctx.currentTime
+
+  if(kind==='servo'){
+   // Subtle motorized turret rotation servo hum
+   const out=makeOut(state.sfxBus,sp,.11,now,.26)
+   const o=ctx.createOscillator();o.type='triangle'
+   o.frequency.setValueAtTime(145,now);o.frequency.linearRampToValueAtTime(185,now+.12);o.frequency.linearRampToValueAtTime(135,now+.24)
+   const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.value=420;f.Q.value=3.0
+   const g=ctx.createGain();g.gain.setValueAtTime(.01,now);g.gain.linearRampToValueAtTime(.45,now+.04);g.gain.exponentialRampToValueAtTime(.001,now+.24)
+   o.connect(f);f.connect(g);g.connect(out);o.start(now);o.stop(now+.25)
+  }else if(kind==='rapid'){
+   // Rapid Fire overdrive capacitor engagement spin-up
+   const out=makeOut(state.sfxBus,sp,.34,now,.42)
+   for(const [off,f0,f1] of [[0,320,960],[.09,540,1420]]){
+    const o=ctx.createOscillator();o.type='sawtooth'
+    o.frequency.setValueAtTime(f0,now+off);o.frequency.exponentialRampToValueAtTime(f1,now+off+.24)
+    const flt=ctx.createBiquadFilter();flt.type='bandpass';flt.frequency.value=1200;flt.Q.value=2.4
+    const g=ctx.createGain();g.gain.setValueAtTime(.45,now+off);g.gain.exponentialRampToValueAtTime(.001,now+off+.28)
+    o.connect(flt);flt.connect(g);g.connect(out);o.start(now+off);o.stop(now+off+.30)
+   }
+  }else if(kind==='overheat'){
+   // Metallic thermal lock-out beep + 1.8s pressurized white steam venting hiss!
+   const out=makeOut(state.sfxBus,sp,.38,now,1.85)
+   const beep=ctx.createOscillator();beep.type='square'
+   beep.frequency.setValueAtTime(620,now);beep.frequency.exponentialRampToValueAtTime(240,now+.22)
+   const bg=ctx.createGain();bg.gain.setValueAtTime(.22,now);bg.gain.exponentialRampToValueAtTime(.001,now+.24)
+   beep.connect(bg);bg.connect(out);beep.start(now);beep.stop(now+.25)
+   const steam=noiseSrc(state.pinkBuf,now+.05,1.75,1.45)
+   const sf=ctx.createBiquadFilter();sf.type='bandpass';sf.frequency.setValueAtTime(3400,now+.05)
+   sf.frequency.exponentialRampToValueAtTime(1250,now+1.75);sf.Q.value=1.5
+   const sg=ctx.createGain();sg.gain.setValueAtTime(.01,now+.05);sg.gain.linearRampToValueAtTime(.68,now+.14)
+   sg.gain.exponentialRampToValueAtTime(.001,now+1.78)
+   steam.connect(sf);sf.connect(sg);sg.connect(out)
+  }else if(kind==='charge'){
+   // Satellite Dish Cannon Charged Shot harmonic capacitor whine (0.55s)
+   const out=makeOut(state.sfxBus,sp,.40,now,.62)
+   const o1=ctx.createOscillator();o1.type='sawtooth'
+   o1.frequency.setValueAtTime(185,now);o1.frequency.exponentialRampToValueAtTime(880,now+.54)
+   const o2=ctx.createOscillator();o2.type='triangle'
+   o2.frequency.setValueAtTime(372,now);o2.frequency.exponentialRampToValueAtTime(1760,now+.54)
+   const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(460,now)
+   f.frequency.exponentialRampToValueAtTime(2400,now+.54);f.Q.value=3.2
+   const g=ctx.createGain();g.gain.setValueAtTime(.02,now);g.gain.linearRampToValueAtTime(.65,now+.50)
+   g.gain.exponentialRampToValueAtTime(.001,now+.58)
+   o1.connect(f);o2.connect(f);f.connect(g);g.connect(out)
+   o1.start(now);o2.start(now);o1.stop(now+.60);o2.stop(now+.60)
+  }else if(kind==='charged_fire'){
+   // Devastating piercing anti-armor Dish Cannon plasma beam boom!
+   const out=makeOut(state.sfxBus,sp,.54,now,1.1)
+   const sub=ctx.createOscillator();sub.type='sine'
+   sub.frequency.setValueAtTime(175,now);sub.frequency.exponentialRampToValueAtTime(28,now+.72)
+   const sg=ctx.createGain();sg.gain.setValueAtTime(1.0,now);sg.gain.exponentialRampToValueAtTime(.001,now+.78)
+   sub.connect(sg);sg.connect(out);sub.start(now);sub.stop(now+.80)
+   const beam=ctx.createOscillator();beam.type='sawtooth'
+   beam.frequency.setValueAtTime(1350,now);beam.frequency.exponentialRampToValueAtTime(86,now+.58)
+   const bf=ctx.createBiquadFilter();bf.type='bandpass';bf.frequency.setValueAtTime(2200,now)
+   bf.frequency.exponentialRampToValueAtTime(190,now+.62);bf.Q.value=2.2
+   const bg=ctx.createGain();bg.gain.setValueAtTime(.88,now);bg.gain.exponentialRampToValueAtTime(.001,now+.66)
+   beam.connect(bf);bf.connect(bg);bg.connect(out);beam.start(now);beam.stop(now+.68)
+   const crk=noiseSrc(state.whiteBuf,now,.28,1.5)
+   const cg=ctx.createGain();cg.gain.setValueAtTime(.52,now);cg.gain.exponentialRampToValueAtTime(.001,now+.26)
+   crk.connect(cg);cg.connect(out)
+  }
+ }
+
+ function playR2D2(kind,x,y){
+  logEvent('r2d2_'+kind)
+  if(!canPlay('r2_'+kind,kind==='chirp'?900:180))return
+  const sp=spatial(x,y,1500)
+  const effSp=kind==='spawn'||kind==='select'||kind==='rally'?{gain:Math.max(.38,sp.gain),pan:sp.pan,lp:16000}:sp
+  if(effSp.gain<.05)return
+  const ctx=state.ctx,now=ctx.currentTime
+  // Expressive FM-modulated astromech beep-boop-whistle note sequences!
+  const motifs={
+   spawn:[[0,1180,1850,.11],[.12,2100,1520,.09],[.22,1680,2640,.14],[.38,2480,1920,.12]],
+   select:[[0,1480,2180,.09],[.10,1960,1320,.08],[.19,1720,2420,.11]],
+   rally:[[0,1040,2460,.16],[.17,2280,1620,.09],[.27,1840,2880,.18],[.47,2640,1980,.15]],
+   repair:[[0,1320,1640,.07],[.08,1880,1480,.08]],
+   happy:[[0,1560,2120,.08],[.09,1920,2540,.10],[.21,2180,1680,.09]],
+   chirp:[[0,1620,1980,.07],[.09,1440,1760,.08]]
+  }
+  const seq=motifs[kind]||motifs.chirp
+  const out=makeOut(state.sfxBus,effSp,.26,now,.68)
+  for(const [off,f0,f1,dur] of seq){
+   const t0=now+off
+   const car=ctx.createOscillator();car.type='sine'
+   car.frequency.setValueAtTime(f0,t0);car.frequency.exponentialRampToValueAtTime(f1,t0+dur)
+   const mod=ctx.createOscillator();mod.type='triangle'
+   mod.frequency.setValueAtTime(34+Math.random()*28,t0)
+   const mg=ctx.createGain();mg.gain.setValueAtTime(160,t0)
+   mod.connect(mg);mg.connect(car.frequency)
+   const g=ctx.createGain()
+   g.gain.setValueAtTime(.01,t0);g.gain.linearRampToValueAtTime(.65,t0+.015)
+   g.gain.setValueAtTime(.55,t0+dur*.75);g.gain.exponentialRampToValueAtTime(.001,t0+dur)
+   car.connect(g);g.connect(out)
+   car.start(t0);mod.start(t0);car.stop(t0+dur+.02);mod.stop(t0+dur+.02)
+  }
+ }
+
+ function playC3PO(kind,x,y){
+  logEvent('c3po_'+kind)
+  if(!canPlay('c3_'+kind,kind==='step'?240:250))return
+  const sp=spatial(x,y,kind==='step'?780:1450)
+  if(sp.gain<.08)return
+  const ctx=state.ctx,now=ctx.currentTime
+  if(kind==='step'){
+   // Subtle golden-plating servo mechanical step tick
+   const out=makeOut(state.sfxBus,sp,.09,now,.09)
+   const o=ctx.createOscillator();o.type='triangle'
+   o.frequency.setValueAtTime(840+Math.random()*140,now);o.frequency.exponentialRampToValueAtTime(380,now+.055)
+   const g=ctx.createGain();g.gain.setValueAtTime(.42,now);g.gain.exponentialRampToValueAtTime(.001,now+.065)
+   o.connect(g);g.connect(out);o.start(now);o.stop(now+.07)
+  }else{
+   // Polite golden protocol harmonic chime on rally/spawn
+   const out=makeOut(state.sfxBus,sp,.20,now,.42)
+   for(const [off,f] of [[0,659.3],[.09,880],[.19,1046.5]]){
+    const o=ctx.createOscillator();o.type='triangle';o.frequency.setValueAtTime(f,now+off)
+    const g=ctx.createGain();g.gain.setValueAtTime(.34,now+off);g.gain.exponentialRampToValueAtTime(.001,now+off+.18)
+    o.connect(g);g.connect(out);o.start(now+off);o.stop(now+off+.20)
+   }
+  }
+ }
+
  function setMuted(m){
   state.muted=!!m
   if(state.master&&state.ctx){
@@ -1297,6 +1431,9 @@
   shield:playShield,
   ionCannon:playIonCannon,
   ionAbort:playIonAbort,
+  turretAbility:playTurretAbility,
+  r2d2:playR2D2,
+  c3po:playC3PO,
   weld:playWeldSpark,
   economy:playEconomy,
   ui:playUI,
