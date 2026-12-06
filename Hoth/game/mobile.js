@@ -64,16 +64,21 @@ const heroRigDefs={
   bodyKeep:[72,320,252,320,248,388,205,395,180,398,155,395,105,408,68,390],
   head:{outline:[134,0,248,0,255,118,225,136,190,142,152,134,128,116],hx:190,hy:114}
  },
- // Luke Skywalker (23): 400 x 660 — clean articulated running legs + healed chest + swinging saber arm!
+ // Luke Skywalker (23): 400 x 660 — clean articulated running legs + solid healed torso + swinging saber arm!
  23:{
   period:28,arc:.56,bend:.58,waist:[192,378],socket:26,legsBehindTorso:true,
-  cleanBlueBlade:{ax:162,ay:274,bx:396,by:44,halfW:22},
+  cleanBlueBlade:{ax:158,ay:274,bx:396,by:44,halfW:28},
+  healSaberUnderlay:{
+   leftEdge:[[110,136],[145,126],[195,120],[245,114],[290,104],[340,94],[390,88]],
+   clearOuter:[0,112,134,112,126,162,120,218,114,274,98,334,86,382,0,382]
+  },
+  bodyKeep:[84,350,274,350,278,386,216,396,124,394,84,380],
   legs:[
    [[0,660,0,552,66,456,94,382,194,385,194,432,148,505,94,660],148,394,104,500,.5,false,-.30],
    [[188,388,278,370,308,458,302,558,348,618,348,654,212,654,222,502,186,426],228,392,266,490,0,true,.22]
   ],
-  farArm:{outline:[266,196,318,218,354,322,332,356,282,350,264,276],hx:270,hy:212},
-  saberArm:{outline:[36,240,86,120,136,122,156,225,172,276,162,315,104,352,68,312],hx:106,hy:154,hand:[132,298],hiltAngle:-.78,bladeLen:318,color:'#3ae4ff'}
+  farArm:{outline:[262,192,316,214,354,322,332,356,282,350,260,276],hx:268,hy:212},
+  saberArm:{outline:[36,242,74,142,108,118,138,128,146,204,174,268,162,312,114,344,88,334,96,294,48,256],hx:108,hy:154,hand:[132,298],hiltAngle:-.78,bladeLen:318,color:'#3ae4ff'}
  },
  // Boba Fett (24): 400 x 634 — walking legs + jetpack hover tuck + aiming EE-3 carbine!
  24:{
@@ -113,27 +118,29 @@ function cleanBlueBladeOnCanvas(canvas,W,H,S,cfg){
   const px=ax+tProj*dx,py=ay+tProj*dy
   if(Math.hypot(x-px,y-py)>hw)continue
   const r=d[idx],gr=d[idx+1],b=d[idx+2]
-  // Detect glowing cyan/blue blade + white-blue core
-  if((b>120&&b-r>26)||(b>195&&gr>195&&r<230&&b>=r+10))isBlade[y*W+x]=1
+  // Detect glowing cyan/blue blade + white-blue core + subtle cyan bloom halo
+  if((b>105&&b-r>18)||(b>175&&gr>172&&r<238&&b>=r+6))isBlade[y*W+x]=1
  }
- // Dilate blade mask by 2px so cyan glow halo is cleanly healed too
+ // Dilate blade mask by 3px so cyan glow halo on vest & shoulder is cleanly healed too
  const mask=new Uint8Array(isBlade)
- for(let y=2;y<H-2;y++)for(let x=2;x<W-2;x++){
+ for(let y=3;y<H-3;y++)for(let x=3;x<W-3;x++){
   if(isBlade[y*W+x])continue
   const idx=(y*W+x)*4
   if(d[idx+3]<12)continue
-  if(isBlade[y*W+x-1]||isBlade[y*W+x+1]||isBlade[(y-1)*W+x]||isBlade[(y+1)*W+x]||isBlade[y*W+x-2]||isBlade[y*W+x+2]){
-   if(d[idx+2]>d[idx]+12)mask[y*W+x]=1
+  let near=false
+  for(let dy=-3;dy<=3&&!near;dy++)for(let dx=-3;dx<=3;dx++){
+   if(isBlade[(y+dy)*W+(x+dx)]){near=true;break}
   }
+  if(near&&(d[idx+2]>d[idx]+8||(d[idx+2]>165&&d[idx+1]>165&&d[idx]<210)))mask[y*W+x]=1
  }
- // Erase open-air blade, heal torso pixels from nearest clean vest pixel horizontally
+ // Erase open-air blade; heal chest, vest & far orange shoulder cleanly from surrounding opaque pixels
  for(let y=0;y<H;y++){
   for(let x=0;x<W;x++){
    if(!mask[y*W+x])continue
    const idx=(y*W+x)*4
-   if(x>262*S||y<132*S){d[idx+3]=0;continue}
+   if(x>286*S||y<130*S){d[idx+3]=0;continue}
    let lx=-1,rx=-1
-   for(let s=1;s<36*S;s++){
+   for(let s=1;s<44*S;s++){
     if(lx<0&&x-s>=0&&!mask[y*W+x-s]&&d[(y*W+x-s)*4+3]>160)lx=x-s
     if(rx<0&&x+s<W&&!mask[y*W+x+s]&&d[(y*W+x+s)*4+3]>160)rx=x+s
     if(lx>=0&&rx>=0)break
@@ -143,16 +150,75 @@ function cleanBlueBladeOnCanvas(canvas,W,H,S,cfg){
     d[idx]=d[li]+(d[ri]-d[li])*f
     d[idx+1]=d[li+1]+(d[ri+1]-d[li+1])*f
     d[idx+2]=d[li+2]+(d[ri+2]-d[li+2])*f
-   }else if(lx>=0){
-    const li=(y*W+lx)*4;d[idx]=d[li];d[idx+1]=d[li+1];d[idx+2]=d[li+2]
-   }else if(rx>=0){
-    const ri=(y*W+rx)*4;d[idx]=d[ri];d[idx+1]=d[ri+1];d[idx+2]=d[ri+2]
+   }else if(x<=278*S&&y>=144*S){
+    // Near far-right shoulder edge where right side is open air: sample nearest clean vertical/left pixel
+    let dyHit=-1
+    for(let s=1;s<38*S;s++){
+     if(y+s<H&&!mask[(y+s)*W+x]&&d[((y+s)*W+x)*4+3]>160){dyHit=y+s;break}
+    }
+    if(dyHit>=0&&lx>=0){
+     const li=(y*W+lx)*4,bi=(dyHit*W+x)*4
+     d[idx]=(d[li]+d[bi])*.5;d[idx+1]=(d[li+1]+d[bi+1])*.5;d[idx+2]=(d[li+2]+d[bi+2])*.5
+    }else if(dyHit>=0){
+     const bi=(dyHit*W+x)*4;d[idx]=d[bi];d[idx+1]=d[bi+1];d[idx+2]=d[bi+2]
+    }else{
+     d[idx+3]=0
+    }
    }else{
     d[idx+3]=0
    }
   }
  }
  g.putImageData(imgData,0,0)
+}
+
+// Seal torso pixels covered by a front-crossing arm so moving/swinging the arm NEVER reveals a hole in the body!
+function healArmUnderlayOnTorso(bodyCanvas,W,H,S,saberOutline,cfg){
+ const g=bodyCanvas.getContext('2d',{willReadFrequently:true})
+ const maskC=document.createElement('canvas');maskC.width=W;maskC.height=H
+ const mg=maskC.getContext('2d'),mp=new Path2D()
+ for(let j=0;j<saberOutline.length;j+=2)mp.lineTo(saberOutline[j]*S,saberOutline[j+1]*S)
+ mp.closePath();mg.fillStyle='#fff';mg.fill(mp)
+ const md=mg.getImageData(0,0,W,H).data
+ const imgData=g.getImageData(0,0,W,H),d=imgData.data
+
+ const edgePts=cfg.leftEdge
+ const leftAt=yRig=>{
+  if(yRig<=edgePts[0][0])return edgePts[0][1]
+  for(let i=1;i<edgePts.length;i++){
+   const [y0,x0]=edgePts[i-1],[y1,x1]=edgePts[i]
+   if(yRig<=y1)return x0+(x1-x0)*(yRig-y0)/(y1-y0)
+  }
+  return edgePts[edgePts.length-1][1]
+ }
+ for(let y=Math.floor(110*S);y<Math.ceil(386*S);y++){
+  const minX=Math.floor(leftAt(y/S)*S)
+  let rx=-1
+  for(let x=minX;x<Math.min(W,Math.ceil(230*S));x++){
+   const idx=(y*W+x)*4
+   if(md[idx+3]<12&&d[idx+3]>200){rx=x;break}
+  }
+  if(rx<0)continue
+  for(let x=minX;x<rx;x++){
+   const idx=(y*W+x)*4
+   const distFromCut=rx-x
+   const srcX=Math.min(W-1,rx+Math.min(Math.round(distFromCut*.45),Math.round(24*S)))
+   const si=(y*W+srcX)*4
+   if(d[si+3]<160)continue
+   const edgeShade=clamp(.82+.18*(1-distFromCut/Math.max(1,rx-minX)),.76,1)
+   d[idx]=Math.round(d[si]*edgeShade)
+   d[idx+1]=Math.round(d[si+1]*edgeShade)
+   d[idx+2]=Math.round(d[si+2]*edgeShade)
+   d[idx+3]=255
+  }
+ }
+ g.putImageData(imgData,0,0)
+ if(cfg.clearOuter){
+  const cp=new Path2D()
+  for(let j=0;j<cfg.clearOuter.length;j+=2)cp.lineTo(cfg.clearOuter[j]*S,cfg.clearOuter[j+1]*S)
+  cp.closePath()
+  g.save();g.globalCompositeOperation='destination-out';g.fill(cp);g.restore()
+ }
 }
 
 function stripRedBladeFromArm(canvas,W,H,S){
@@ -174,8 +240,9 @@ function stripRedBladeFromArm(canvas,W,H,S){
 function makeHeroRig(k,a){
  const def=heroRigDefs[k],W=a.naturalWidth,H=a.naturalHeight,S=W/400
  function layer(){let b=document.createElement('canvas');b.width=W;b.height=H;return b}
- const body=layer(),g=body.getContext('2d');g.drawImage(a,0,0)
- if(def.cleanBlueBlade)cleanBlueBladeOnCanvas(body,W,H,S,def.cleanBlueBlade)
+ const cleanSrc=layer();cleanSrc.getContext('2d').drawImage(a,0,0)
+ if(def.cleanBlueBlade)cleanBlueBladeOnCanvas(cleanSrc,W,H,S,def.cleanBlueBlade)
+ const body=layer(),g=body.getContext('2d');g.drawImage(cleanSrc,0,0)
  function cutFrom(srcCanvas,outline,eraseSrc=true){
   let b=layer(),f=b.getContext('2d'),path=new Path2D()
   for(let j=0;j<outline.length;j+=2)path.lineTo(outline[j]*S,outline[j+1]*S)
@@ -194,8 +261,9 @@ function makeHeroRig(k,a){
  const gunArm=def.gunArm?{part:cutFrom(body,def.gunArm.outline),hx:def.gunArm.hx,hy:def.gunArm.hy,muzzle:def.gunArm.muzzle}:null
  let saberArm=null
  if(def.saberArm){
-  const part=cutFrom(body,def.saberArm.outline)
+  const part=cutFrom(body,def.saberArm.outline,!def.healSaberUnderlay)
   if(def.saberArm.stripRedBlade)stripRedBladeFromArm(part,W,H,S)
+  if(def.healSaberUnderlay)healArmUnderlayOnTorso(body,W,H,S,def.saberArm.outline,def.healSaberUnderlay)
   saberArm={part,hx:def.saberArm.hx,hy:def.saberArm.hy,hand:def.saberArm.hand,hiltAngle:def.saberArm.hiltAngle,bladeLen:def.saberArm.bladeLen,color:def.saberArm.color}
  }
  const head=def.head?{part:cutFrom(body,def.head.outline,false),hx:def.head.hx,hy:def.head.hy}:null
@@ -206,10 +274,10 @@ function makeHeroRig(k,a){
  }
  const kneeR=(def.kneeR||30)*S
  const legs=def.legs.map(([outline,hx,hy,kx,ky,phase,front,neutral=0])=>{
-  // Cut each leg directly from original sprite `a` so thighs can generously overlap hip sockets!
+  // Cut each leg directly from cleaned sprite so thighs can generously overlap hip sockets!
   const whole=layer(),wf=whole.getContext('2d'),path=new Path2D()
   for(let j=0;j<outline.length;j+=2)path.lineTo(outline[j]*S,outline[j+1]*S)
-  path.closePath();wf.clip(path);wf.drawImage(a,0,0)
+  path.closePath();wf.clip(path);wf.drawImage(cleanSrc,0,0)
   // Erase leg pixels from body
   const sg=body.getContext('2d')
   sg.save();sg.globalCompositeOperation='destination-out';sg.fill(path);sg.restore()
@@ -220,22 +288,25 @@ function makeHeroRig(k,a){
   bg.save();bg.beginPath();bg.rect(0,(ky-14)*S,W,H);bg.arc(kx*S,ky*S,kneeR,0,Math.PI*2);bg.clip();bg.drawImage(whole,0,0);bg.restore()
   return {top,bottom,hx,hy,kx,ky,phase,front,neutral}
  })
- // Retain generous sockets & pelvic bridge on body so extreme strides/swings NEVER show gaps!
+ // Retain generous sockets & pelvic bridge on body (from cleanSrc, never uncleaned a!) so extreme strides/swings NEVER show gaps!
  g.save();g.globalCompositeOperation='source-over'
  if(def.bodyKeep){
   const kp=new Path2D()
   for(let j=0;j<def.bodyKeep.length;j+=2)kp.lineTo(def.bodyKeep[j]*S,def.bodyKeep[j+1]*S)
-  kp.closePath();g.save();g.clip(kp);g.drawImage(a,0,0);g.restore()
- }
- if(legs.length>=2){
+  kp.closePath();g.save();g.clip(kp);g.drawImage(cleanSrc,0,0);g.restore()
+ }else if(legs.length>=2){
   const mx=(legs[0].hx+legs[1].hx)/2,my=(legs[0].hy+legs[1].hy)/2
   const rx=Math.abs(legs[1].hx-legs[0].hx)*.78,ry=(def.socket||26)*1.35
-  g.save();g.beginPath();g.ellipse(mx*S,my*S,rx*S,ry*S,0,0,Math.PI*2);g.clip();g.drawImage(a,0,0);g.restore()
+  g.save();g.beginPath();g.ellipse(mx*S,my*S,rx*S,ry*S,0,0,Math.PI*2);g.clip();g.drawImage(cleanSrc,0,0);g.restore()
  }
- const sockets=[...legs,...[farArm,nearArm,chokeArm,gunArm,saberArm].filter(Boolean)]
+ const sockets=[...(!def.bodyKeep?legs:[]),...[farArm,nearArm,chokeArm,gunArm,...(def.healSaberUnderlay?[]:[saberArm])].filter(Boolean)]
  for(const p of sockets){
   const r=(def.socket||22)*1.25
-  g.save();g.beginPath();g.arc(p.hx*S,p.hy*S,r*S,0,Math.PI*2);g.clip();g.drawImage(a,0,0);g.restore()
+  g.save();g.beginPath();g.arc(p.hx*S,p.hy*S,r*S,0,Math.PI*2);g.clip();g.drawImage(cleanSrc,0,0);g.restore()
+ }
+ // Keep jacket hem clean so no dark crotch-shadow speck peeks below hem during wide strides!
+ if(def.healSaberUnderlay){
+  g.save();g.globalCompositeOperation='destination-out';g.fillRect(0,398*S,W,H-398*S);g.restore()
  }
  g.restore()
  return {def,body,legs,cape,farArm,nearArm,chokeArm,gunArm,saberArm,head}
