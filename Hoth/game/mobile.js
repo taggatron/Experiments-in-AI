@@ -14,8 +14,14 @@ function makeRig(a,rig){
  let legs=rig.legs.map(([outline,hx,hy,kx,ky,phase,front,neutral=0])=>{
   let whole=cut(outline),top=layer(),bottom=layer()
   let a=top.getContext('2d'),b=bottom.getContext('2d')
-  a.drawImage(whole,0,0);a.clearRect(0,(ky+5)*S,W,H)
-  b.drawImage(whole,0,0);b.clearRect(0,0,W,(ky-6)*S)
+  if(rig.kneeR){
+   const kr=rig.kneeR*S
+   a.save();a.beginPath();a.rect(0,0,W,(ky+10)*S);a.arc(kx*S,ky*S,kr,0,Math.PI*2);a.clip();a.drawImage(whole,0,0);a.restore()
+   b.save();b.beginPath();b.rect(0,(ky-10)*S,W,H);b.arc(kx*S,ky*S,kr,0,Math.PI*2);b.clip();b.drawImage(whole,0,0);b.restore()
+  }else{
+   a.drawImage(whole,0,0);a.clearRect(0,(ky+5)*S,W,H)
+   b.drawImage(whole,0,0);b.clearRect(0,0,W,(ky-6)*S)
+  }
   return {top,bottom,hx,hy,kx,ky,phase,front,neutral}
  })
  let arms=(rig.arms||[]).map(([outline,hx,hy,dir])=>({part:cut(outline),hx,hy,dir}))
@@ -550,7 +556,22 @@ function drawMobile(c,u,x,y,w,h,t,isShadow=false){
  c.translate(-200,-H/2)
  let bounce=amp*Math.cos(2*cycle)*(walker?2:7)+Math.sin(t*2+u.id)*(walker?.5:1.8)
  if(!infantry)c.translate(-rig.dir*(u.flash||0)*4,bounce)
+ const kneel=(k===3&&u.topple&&typeof atatKneelAmount==='function')?atatKneelAmount(u):0
+ if(kneel>0){
+  // AT-AT collapses nose-down onto its knees! Pivot around mid-chassis & drop knees onto snow.
+  const tremor=kneel<.98?Math.sin((t-u.topple.start)*28)*3.5*kneel:0
+  c.translate(tremor,kneel*82)
+  c.translate(225,185);c.rotate(-.34*kneel);c.translate(-225,-185)
+ }
  function legAngles(p){
+  if(kneel>0&&k===3){
+   // Legs 0 & 2 are front legs (drop squarely onto knees, shins folded sharp backward under belly!).
+   // Legs 1 & 3 are rear legs (buckle deeply onto rear knees, feet trailing back!).
+   const idx=legs.indexOf(p),isFront=idx===0||idx===2
+   const stagger=idx===0?1:idx===2?.94:idx===1?.88:.82
+   const kf=clamp(kneel/stagger,0,1),ke=kf*kf*(3-2*kf)
+   return isFront?[.48*ke,-1.68*ke]:[.42*ke,-1.36*ke]
+  }
   let phase=cycle+p.phase*Math.PI*2,swing=Math.sin(phase)*amp,lift=Math.max(0,Math.cos(phase))*amp
   return [p.neutral+(infantry?(u.pose||0)*(p.front?-.22:.24):0)-rig.dir*(swing*rig.arc+lift*rig.bend*.43),rig.dir*lift*rig.bend]
  }
@@ -558,7 +579,14 @@ function drawMobile(c,u,x,y,w,h,t,isShadow=false){
   const [hipR,kneeR]=legAngles(p)
   c.save();c.translate(p.hx,p.hy);c.rotate(hipR);c.translate(-p.hx,-p.hy)
   paintSprite(c,p.top,0,0,400,H)
-  c.translate(p.kx,p.ky);c.rotate(kneeR);c.translate(-p.kx,-p.ky);paintSprite(c,p.bottom,0,0,400,H);c.restore()
+  c.translate(p.kx,p.ky);c.rotate(kneeR);c.translate(-p.kx,-p.ky);paintSprite(c,p.bottom,0,0,400,H)
+  if(kneel>.12&&k===3){
+   // Exposed circular armored hydraulic knee hub while kneeling
+   c.fillStyle='#4a545e';c.strokeStyle='#232a32';c.lineWidth=3
+   c.beginPath();c.arc(p.kx,p.ky,19,0,Math.PI*2);c.fill();c.stroke()
+   c.fillStyle='#8c97a3';c.beginPath();c.arc(p.kx,p.ky,8,0,Math.PI*2);c.fill()
+  }
+  c.restore()
  }
  const wrapped=k===3&&((u.bound||0)>0||u.topple)&&typeof drawATATCableLayer==='function'
  if(wrapped)drawATATCableLayer(c,u,legs,legAngles,'back')
@@ -568,7 +596,7 @@ function drawMobile(c,u,x,y,w,h,t,isShadow=false){
  paintSprite(c,body,0,0,400,H)
  if(head){
   let [hx,hy]=rig.neck
-  c.save();c.translate(hx,hy);c.rotate(-.09*Math.sin(v.angle)+.022*Math.sin(t*1.4+u.id)+.025*amp*Math.sin(cycle));c.translate(-hx+4+(u.flash||0)*4,-hy)
+  c.save();c.translate(hx,hy);c.rotate(-.09*Math.sin(v.angle)+.022*Math.sin(t*1.4+u.id)+.025*amp*Math.sin(cycle)-.22*kneel);c.translate(-hx+4+(u.flash||0)*4,-hy)
   paintSprite(c,head,0,0,400,H);c.restore()
  }
  legs.filter(p=>p.front).forEach(leg)
@@ -630,7 +658,7 @@ function speederShadow(u,mask,w,h){
  c.globalAlpha=.24;c.filter='blur(1.5px)';paintSprite(c,mask,-w/2,-h/2,w,h);c.restore()
 }
 const mobileRigs={
- 3:{trim:173,head:[0,0,117,0,137,56,143,101,115,119,0,160],neck:[139,83],dir:-1,period:86,arc:.14,bend:.23,light:[5,132],legs:[
+ 3:{trim:173,kneeR:24,head:[0,0,117,0,137,56,143,101,115,119,0,160],neck:[139,83],dir:-1,period:86,arc:.14,bend:.23,light:[5,132],legs:[
  [[0,170,120,170,136,137,158,127,172,152,147,245,147,345,0,345],151,139,111,204,.5,false],
  [[232,155,256,155,268,139,295,148,310,250,308,304,239,304],278,148,273,204,.25,false],
  [[145,345,145,245,170,165,191,144,192,119,210,108,230,120,229,146,228,301,254,340],209,130,201,213,0,true],
