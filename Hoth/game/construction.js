@@ -14,7 +14,7 @@ function workPoint(site,worker){
   if(p.x<14||p.x>MW-14||p.y<N+15||p.y>S-15||!openGround[tile(p)]||trenchAt(p,25))continue
   const crowded=occupied.some(q=>dist(p,q)<28)
   const spacing=occupied.reduce((sum,q)=>sum+Math.max(0,w*.65-dist(p,q))*.56,0)
-  const cost=spacing+dist(worker,p)*.19+Math.abs(Math.abs(i)-3)*6+row*44+(crowded?220:0)+(units.some(v=>v!==worker&&v!==site&&dist(p,v)<Math.min(80,D[v.k][1]*.48+15))?95:0)
+  const cost=spacing+dist(worker,p)*.19+Math.abs(Math.abs(i)-3)*6+row*44+(crowded?220:0)+(units.some(v=>v!==worker&&v!==site&&v.k!==5&&dist(p,v)<Math.min(80,D[v.k][1]*.48+15))?95:0)
   if(cost<score){score=cost;best=p}
  }
  return best||accessible({x:site.x,y:site.y+36})

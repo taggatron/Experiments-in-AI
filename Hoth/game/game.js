@@ -33,7 +33,7 @@ const D=[
  ['Ion cannon',204,1100,0,0,0,260,140,14],
  ['Workshop',208,1000,0,0,0,175,95,12],
  ['Dish cannon',96,520,0,345,52,135,85,9],
- ['R2-D2 & C-3PO',34,340,42,0,0,190,90,9]
+ ['R2-D2 & C-3PO',32,340,42,0,0,190,90,9]
 ]
 const EMPIRE_TYPES=new Set([3,4,7,10,12,14,15,16,17,18,19,20,21,24,25])
 const HERO_TYPES=new Set([22,23,24,25])
@@ -407,10 +407,30 @@ function tick(dt){
   }
  }
  // Keep squads spread out as they converge on a target.
+ // Flying Snowspeeders (k=5) hover above ground space so troops, engineers, droids, heroes,
+ // and speeder bikes pass freely underneath them; only towering upright AT-ATs (k=3) and
+ // AT-STs (k=4) share altitude with Snowspeeders (while Snowspeeders still space out from each other).
+ const isTallWalker=u=>!!u&&((u.k===3&&!u.topple)||u.k===4)
  for(let i=0;i<units.length;i++){
   let a=units[i];if(!D[a.k][3])continue
   for(let b of units.slice(i+1)){
-   if(!D[b.k][3]||a.enemy!==b.enemy)continue
+   if(!D[b.k][3])continue
+   const aSp=a.k===5,bSp=b.k===5
+   if(aSp||bSp){
+    if(aSp&&bSp){
+     if(a.enemy!==b.enemy)continue
+     let r=Math.min(72,(D[a.k][1]+D[b.k][1])*.38),dx=a.x-b.x||.01,dy=a.y-b.y,d=Math.hypot(dx,dy)
+     if(d<r){let f=(r-d)*.45/d;a.x+=dx*f;a.y+=dy*f;b.x-=dx*f;b.y-=dy*f}
+    }else{
+     const sp=aSp?a:b,other=aSp?b:a
+     if(!isTallWalker(other))continue
+     if(sp.tow&&sp.tow.target===other)continue
+     const r=other.k===3?82:58,dx=sp.x-other.x||.01,dy=sp.y-other.y,d=Math.hypot(dx,dy)
+     if(d<r){const f=(r-d)*.55/d;sp.x+=dx*f;sp.y+=dy*f}
+    }
+    continue
+   }
+   if(a.enemy!==b.enemy)continue
    let r=Math.min(72,(D[a.k][1]+D[b.k][1])*.38),dx=a.x-b.x||.01,dy=a.y-b.y,d=Math.hypot(dx,dy)
    if(d<r){let f=(r-d)*.45/d;for(const [v,sign] of [[a,1],[b,-1]]){const q={x:v.x+sign*dx*f,y:v.y+sign*dy*f};if(isFlying(v)||openGround[tile(q)])Object.assign(v,q)}}
   }
@@ -458,7 +478,13 @@ function shadow(u){
  if([6,7,11,12].includes(k))return trooperShadow(u)
  if(typeof heroRigDefs!=='undefined'&&heroRigDefs[k])return heroShadow(u)
  if(k===10)return bikeShadow(u)
- if(!shadows[k]){let b=document.createElement('canvas');b.width=a.width;b.height=a.height;let g=b.getContext('2d');g.drawImage(a,0,0);g.globalCompositeOperation='source-in';g.fillStyle='#17345c';g.fillRect(0,0,b.width,b.height);shadows[k]=b}
+ if(!shadows[k]){
+  let b=document.createElement('canvas');b.width=a.width;b.height=a.height;let g=b.getContext('2d')
+  const tp=(k===2||k===20)&&typeof getTurretParts==='function'?getTurretParts(k):null
+  if(tp){g.drawImage(tp.base,0,0);g.drawImage(k===2?tp.drum:tp.dome,0,0)}
+  else g.drawImage(a,0,0)
+  g.globalCompositeOperation='source-in';g.fillStyle='#17345c';g.fillRect(0,0,b.width,b.height);shadows[k]=b
+ }
  let h=w*a.height/a.width
  if(k===5)return speederShadow(u,shadows[k],w,h)
  if(k===24){
@@ -468,7 +494,7 @@ function shadow(u){
  }
  const kneelS=(k===3&&u.topple&&typeof atatKneelAmount==='function')?atatKneelAmount(u):0
  c.save();c.translate(u.x,u.y+h*(k===26?.22:.27)+kneelS*14);c.transform(1,0,-.52,-.35*(1-kneelS*.38),0,0);c.globalAlpha=k===26?.22:.29
- if((k===3||k===4)&&Math.cos(u.facing)>0||((k>=6&&k<=8)||k===19||k===29||isHero(u))&&Math.cos(u.facing)<0)c.scale(-1,1)
+ if((k===3||k===4)&&Math.cos(u.facing)>0||((k>=6&&k<=8)||k===19||k===29||isHero(u))&&Math.cos(u.facing)<0||(k===28&&Math.cos(Number.isFinite(u.aimAngle)?u.aimAngle:0)<0))c.scale(-1,1)
  paintSprite(c,shadows[k],-w/2,-h,w,h);c.restore()
 }
 function sprite(u){
@@ -478,7 +504,7 @@ function sprite(u){
  const jetHover=k===24?clamp((bm?.walk||0)*1.3+((t-(u.powerTime??-10))<1.2?1:0),0,1):0
  const jetLift=k===24?(jetHover*(11+2.5*Math.sin(t*5+u.id))):0
  let y=k===5?u.y+h*.5-28-flightLift(u):u.y+h*.28-chokeLift-jetLift
- if(k!==5&&k!==26)ellipse(u.x,u.y+h*.235,(k===25?38:w)*.41,(k===25?38:w)*.072,'#19335426')
+ if(k!==5&&k!==2&&k!==20&&k!==26&&k!==28)ellipse(u.x,u.y+h*.235,(k===25?38:w)*.41,(k===25?38:w)*.072,'#19335426')
  if(isHero(u)&&typeof drawHeroUnderlay==='function')drawHeroUnderlay(u,w,h)
  if(sel.includes(u))ellipse(u.x,u.y+h*.15,(k===25?38:w)*.59,(k===25?38:w)*.26,u.enemy?'#ff4a3d14':'#38dfff0c',u.enemy?'#ff6557':'#00b9de')
  if(a.naturalWidth){
@@ -683,26 +709,49 @@ function hud(){
  const side=activeSide,emp=side==='empire'
  const hangarK=emp?16:13
  const hangar=units.some(u=>u.k===hangarK&&!u.build&&u.h>0)
- $('support').hidden=!hangar
+ const supBtn=$('support')
+ supBtn.hidden=!hangar
  if(!hangar&&mode==='strafe')mode=''
  if(hangar){
   const cd=airCooldown(side),craft=emp?'TIE strike':'X-wing'
-  put('support',mode==='strafe'?'Cancel strike':cd?craft+' · '+cd+'s':craft+' · 250 credits / 100 alloy')
+  const iconSrc=(emp?tieArt:xwingArt).src
+  const supIcon=$('supportIcon')
+  if(supIcon&&supIcon.getAttribute('src')!==iconSrc)supIcon.src=iconSrc
+  supBtn.classList.toggle('active',mode==='strafe')
+  const title=mode==='strafe'?'Cancel strike':craft
+  const sub=mode==='strafe'?'Click target':cd?'Ready '+cd+'s':'◉ 250 · ◈ 100'
+  const html='<b>'+title+'</b><i>'+sub+'</i>'
+  const supTxt=$('supportTxt')
+  if(supTxt&&supTxt.innerHTML!==html)supTxt.innerHTML=html
+  supBtn.title=craft+' air strike · 250 credits / 100 alloy'
  }
- if($('ionControl')&&typeof ionCannons==='function'){
+ const ionBtn=$('ionControl')
+ if(ionBtn&&typeof ionCannons==='function'){
   const hasIon=ionCannons().length>0,blk=ionBlockRemaining(),icd=ionCooldown()
-  if(!emp&&hasIon){
-   $('ionControl').hidden=false
-   $('ionControl').disabled=!!ionReady()
-   put('ionControl',blk>0?'⚡ Ion Blockade: '+blk+'s'+(icd?' · Recharge '+icd+'s':''):icd?'⚡ Ion Cannon recharging · '+icd+'s':started?'⚡ Fire Ion Cannon · Block drop ships (40s)':'⚡ Ion Cannon standing by')
-  }else if(emp&&blk>0){
-   $('ionControl').hidden=false
-   $('ionControl').disabled=true
-   put('ionControl','⚡ Rebel Ion Blockade: '+blk+'s · Drop ships locked out')
+  if((!emp&&hasIon)||(emp&&blk>0)){
+   ionBtn.hidden=false
+   const ionIcon=$('ionIcon'),ionSrc=art[26]?.src
+   if(ionIcon&&ionSrc&&ionIcon.getAttribute('src')!==ionSrc)ionIcon.src=ionSrc
+   if(!emp){
+    ionBtn.disabled=!!ionReady()
+    const title=blk>0?'Ion Blockade':'Ion Cannon'
+    const sub=blk>0?blk+'s'+(icd?' · CD '+icd+'s':''):icd?'Charge '+icd+'s':started?'Fire · 40s block':'Standby'
+    const html='<b>'+title+'</b><i>'+sub+'</i>'
+    const ionTxt=$('ionTxt')
+    if(ionTxt&&ionTxt.innerHTML!==html)ionTxt.innerHTML=html
+    ionBtn.title=blk>0?'Orbital Ion Blockade active ('+blk+'s) · Imperial drop ships blocked':icd?'Ion Cannon recharging ('+icd+'s)':started?'Fire Planetary Ion Cannon to block Imperial drop ships for 40s [Q]':'Ion Cannon standing by (available during battle)'
+   }else{
+    ionBtn.disabled=true
+    const html='<b>Ion Blockade</b><i>Drops held '+blk+'s</i>'
+    const ionTxt=$('ionTxt')
+    if(ionTxt&&ionTxt.innerHTML!==html)ionTxt.innerHTML=html
+    ionBtn.title='Rebel Orbital Ion Blockade active ('+blk+'s) · Drop ships locked out'
+   }
   }else{
-   $('ionControl').hidden=true
+   ionBtn.hidden=true
   }
  }
+ if($('objPowers'))$('objPowers').hidden=supBtn.hidden&&(!ionBtn||ionBtn.hidden)
 
  if(matchMode==='versus'){
   $('v-rebel').classList.toggle('active',side==='rebel')
@@ -985,12 +1034,12 @@ function panel(){
 function closePanel(){if(!end){$('panel').close();paused=false}}
 $('panel').oncancel=e=>{e.preventDefault();closePanel()};$('menu').onclick=panel;$('pause').onclick=()=>{paused=!paused;if(typeof SFX!=='undefined')SFX.ui('pause')}
 if($('mute'))$('mute').onclick=()=>{if(typeof SFX!=='undefined')SFX.toggleMute()}
-function hit(p){return [...units].reverse().sort((a,b)=>Number(!!D[b.k][3])-Number(!!D[a.k][3])).find(u=>{let w=D[u.k][1],a=art[u.k],h=a?.naturalWidth?w*a.height/a.width:40;let y=u.y+terrainOffset(u),top=u.k===5?u.y-28-flightLift(u)-h*.55:y-h*.75;return Math.abs(p.x-u.x)<Math.max(17/s,w*.49)&&p.y>top-15/s&&p.y<y+h*.3+12/s})}
+function hit(p){return [...units].reverse().sort((a,b)=>Number(b.k===5)-Number(a.k===5)||Number(!!D[b.k][3])-Number(!!D[a.k][3])).find(u=>{let w=D[u.k][1],a=art[u.k],h=a?.naturalWidth?w*a.height/a.width:40;if(u.k===5){const mid=u.y-28-flightLift(u);return Math.abs(p.x-u.x)<Math.max(17/s,w*.45)&&p.y>mid-h*.46-8/s&&p.y<mid+h*.24}let y=u.y+terrainOffset(u);return Math.abs(p.x-u.x)<Math.max(17/s,w*.49)&&p.y>y-h*.75-15/s&&p.y<y+h*.3+12/s})}
 function validSite(p,k){
  const side=EMPIRE_TYPES.has(k)?'empire':'rebel'
  const hq=factionBase(side)
  return isEngineer(sel[0])&&unitSide(sel[0])===side&&((hq&&dist(hq,p)<=560)||dist(sel[0],p)<=280)
-  &&!units.some(v=>dist(p,v)<(D[k][1]+D[v.k][1])*.44)
+  &&!units.some(v=>v.k!==5&&dist(p,v)<(D[k][1]+D[v.k][1])*.44)
   &&!trenchAt(p,22)&&openGround[tile(p)]&&p.y>=N+70&&p.y<=S-70&&p.x>=70&&p.x<=MW-70
 }
 function validCarrierSite(p){

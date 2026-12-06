@@ -8,7 +8,7 @@ function findClearBuildSpot(anchor,k,minR=130,maxR=390){
   const ang=step*1.18+anchor.id*.7,r=minR+(step/28)*(maxR-minR)
   const p={x:clamp(anchor.x+Math.cos(ang)*r,140,MW-140),y:clamp(anchor.y+Math.sin(ang)*r,N+120,S-120)}
   if(!openGround[tile(p)]||trenchAt(p,28))continue
-  if(units.some(v=>dist(p,v)<(D[k][1]+D[v.k][1])*.48))continue
+  if(units.some(v=>v.k!==5&&dist(p,v)<(D[k][1]+D[v.k][1])*.48))continue
   return p
  }
  return null

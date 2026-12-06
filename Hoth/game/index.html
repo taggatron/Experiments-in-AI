@@ -27,8 +27,19 @@ body.empire #modeSwitch button.active{background:#4d252b;color:#ffd0c8}
 #versusBar .vstats{font-weight:normal;color:#c9d6e2;font-size:11px}
 #versusBar #swapPause{font-size:11px;padding:5px 8px;background:#121e29}
 #versusBar #swapPause[aria-pressed="true"]{border-color:var(--gold);color:#ffda96;background:#2f3a44}
-aside{position:absolute;top:82px;left:20px;padding:14px 18px;border-left:3px solid var(--gold);line-height:1.65;background:#101b27ed;max-width:340px;z-index:3}
-aside h2{font-size:20px;margin:5px 0}#wave{color:#cfdae3;font-size:13px}
+aside{position:absolute;top:78px;left:18px;padding:11px 15px;border-left:3px solid var(--gold);line-height:1.48;background:#101b27ed;max-width:340px;z-index:3}
+aside h2{font-size:19px;margin:2px 0 3px}#wave{color:#cfdae3;font-size:13px;margin-top:2px}
+#objPowers{display:flex;gap:6px;margin-top:7px}
+#objPowers[hidden]{display:none}
+.miniPower{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:6px;padding:4px 7px;text-align:left;font-size:11px;line-height:1.22;color:#ffda96}
+.miniPower[hidden]{display:none}
+.miniPower img{width:30px;height:26px;object-fit:contain;flex-shrink:0;filter:drop-shadow(0 2px 3px #0009)}
+.miniPower span{min-width:0;overflow:hidden}
+.miniPower b{display:block;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.miniPower i{display:block;font-style:normal;font-size:10px;color:#cfdae3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.miniPower.ion{color:#8ef4ff;border-color:#44c4e8;background:#142c3b}
+.miniPower.ion:hover:not(:disabled){background:#1e4257;border-color:#7cecff;color:#d6fbff}
+.miniPower.active{border-color:var(--gold);background:#394754;box-shadow:0 0 8px #ffcf7244}
 footer{bottom:0;height:var(--dock);border-width:2px 0 0;padding:12px 18px;gap:20px;z-index:5}
 #map{width:210px;height:100%;border:1px solid var(--edge);cursor:pointer}
 #portrait,.card img{object-fit:contain;background:radial-gradient(#8194a7,#293945 75%);border:1px solid var(--edge)}
@@ -111,8 +122,10 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffcf7255}
   <div id="baseTierStatus"></div>
   <div id="wave"></div>
   <div id="landing" hidden><span id="phase"></span> &nbsp;<button id="watch"></button></div>
-  <button hidden id="support" style="margin-top:6px;color:#ffda96"></button>
-  <button hidden id="ionControl" style="margin-top:6px;color:#8ef4ff;border-color:#44c4e8"></button>
+  <div id="objPowers" hidden>
+    <button hidden id="support" class="miniPower"><img id="supportIcon" alt=""><span id="supportTxt"></span></button>
+    <button hidden id="ionControl" class="miniPower ion"><img id="ionIcon" alt=""><span id="ionTxt"></span></button>
+  </div>
   <button hidden id="following" title="Stop following"></button>
 </aside>
 <div id="zoom">

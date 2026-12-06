@@ -167,7 +167,7 @@ function makeC3PORig(img){
 function drawC3POCompanion(c,u){
  const cp=u.c3po
  if(!cp||!c3poArt.naturalWidth)return
- const w=28,h=w*c3poArt.height/c3poArt.width
+ const w=22,h=w*c3poArt.height/c3poArt.width
  const flip=Math.cos(cp.facing)<0?-1:1
  const stride=(cp.stride||0)*.24
  const walkAmp=cp.moving?1:0
@@ -232,15 +232,22 @@ function drawDroidUnit(c,u,x,y,w,h,t){
  c.scale(flip,1)
  c.rotate(tilt)
  paintSprite(c,art[29],-w/2,-h/2,w,h)
- // Scanning red/blue optical sensor pulse on R2-D2's silver dome
- const scanX=Math.sin(t*3.2+u.id)*w*.12
- glow(w*.08+scanX,-h*.28,w*.18,superMorale?'#ffe468':'#3ce8ff')
+ // Crisp pulsing holoprojector & PSI status LEDs locked directly onto the painted dome optics!
+ const psiBlink=Math.pow(Math.max(0,Math.cos(t*4.2+u.id*1.7)),10)
+ c.save();c.globalAlpha=.32+.28*pulse
+ glow(w*.19,-h*.175,w*(superMorale?.16:.10),superMorale?'#ffe468':'#42ecff')
+ c.restore()
+ if(psiBlink>.15){
+  c.save();c.globalAlpha=.55*psiBlink
+  glow(w*.42,-h*.215,w*.085,'#ff3824')
+  c.restore()
+ }
  c.restore()
 
  // 4. Active R2-D2 Arc-Welder Repair Arm + glowing beam to damaged vehicle or building!
  if(u.repairTarget&&u.repairTarget.h>0){
   const rt=u.repairTarget
-  const ax=u.x+flip*w*.34,ay=u.y-h*.18
+  const ax=u.x+flip*w*.30,ay=u.y-h*.08
   const bx=rt.x+(Math.sin(t*9)*.18*D[rt.k][1]),by=rt.y-14+(Math.cos(t*7)*8)
   c.save()
   // Extending metal utility arm
