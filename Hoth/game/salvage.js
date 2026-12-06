@@ -22,6 +22,7 @@ function collectAlloy(u,site,dt){
   const delivered=haulSeconds*rate
   job.total-=delivered
   job.receipt={time:t,amount:delivered}
+  if(side===activeSide&&typeof SFX!=='undefined')SFX.economy('alloy',u.x,u.y)
  }
 }
 function haulPhase(u){return u.salvage.elapsed/haulSeconds}

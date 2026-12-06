@@ -61,7 +61,7 @@ Object.defineProperties(window,{
  queue:{get(){return eco[activeSide].queue},set(v){eco[activeSide].queue=v},configurable:true}
 })
 
-let units=[],sel=[],shots=[],tracks=[],t=0,wave=0,next=0,started=false,end='',paused=false,mode='',cam={x:innerWidth<720?510:800,y:500},zoom=1,W,H,T,B,s,drag,mouse={x:0,y:0},keys={},toast,mark,uid=0,base=null
+let units=[],sel=[],shots=[],tracks=[],t=0,wave=0,next=0,started=false,end='',paused=false,mode='',cam={x:innerWidth<720?510:800,y:500},zoom=1,W,H,T,B,s,drag,mouse={x:0,y:0},keys={},toast,mark,selectPulse=null,lastClick={time:0,id:0,k:-1,x:0,y:0,side:''},uid=0,base=null
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),clock=v=>String(Math.floor(Math.max(0,v)/60)).padStart(2,'0')+':'+String(Math.floor(Math.max(0,v)%60)).padStart(2,'0')
 const rebelBase=()=>units.find(u=>u.k===0&&u.h>0)
 const empireBase=()=>units.find(u=>u.k===15&&u.h>0&&!u.build)
@@ -87,7 +87,7 @@ function setupBattlefield(newMode='rebel'){
  matchMode=newMode
  activeSide=newMode==='empire'?'empire':'rebel'
  eco=makeEco()
- units=[];sel=[];shots=[];tracks=[];uid=0;t=0;wave=0;next=0;end='';paused=false;mode='';mark=null;cache=''
+ units=[];sel=[];shots=[];tracks=[];uid=0;t=0;wave=0;next=0;end='';paused=false;mode='';mark=null;selectPulse=null;lastClick={time:0,id:0,k:-1,x:0,y:0,side:''};cache=''
  if(typeof landings!=='undefined'){landings.length=0;tour=null}
  if(typeof airRuns!=='undefined')airRuns.length=0
  if(typeof heroFX!=='undefined')heroFX.length=0
@@ -160,7 +160,7 @@ function switchCommander(targetSide){
  if(typeof board!=='undefined'&&board?.open)board.close()
  eco[activeSide].cam={...cam};eco[activeSide].zoom=zoom;eco[activeSide].sel=[...sel]
  activeSide=targetSide
- mode='';cancelDrag();setBox(false);tour=null;tracking=null
+ mode='';cancelDrag();setBox(false);tour=null;tracking=null;selectPulse=null;lastClick={time:0,id:0,k:-1,x:0,y:0,side:''}
  cam={...eco[activeSide].cam};zoom=eco[activeSide].zoom
  sel=eco[activeSide].sel.filter(u=>u.h>0&&units.includes(u))
  if(!sel.length){const hq=factionBase(activeSide);if(hq)sel=[hq]}
@@ -168,6 +168,7 @@ function switchCommander(targetSide){
  applyFactionTheme()
  view()
  if(typeof draw==='function'&&W)draw()
+ if(typeof SFX!=='undefined')SFX.ui('switch',{side:activeSide})
  say((activeSide==='rebel'?'Player 1 · Rebel Alliance':'Player 2 · Galactic Empire')+(paused?' (Paused)':' in command'))
 }
 
@@ -190,7 +191,7 @@ function cap(side=activeSide){
 function say(v){$('notice').textContent=v;$('notice').hidden=false;clearTimeout(toast);toast=setTimeout(()=>$('notice').hidden=true,2800)}
 function start(){if(!started){started=true;dispatch(1)}}
 function paySide(side,credits,alloy,silent=false){
- if(eco[side].cash<credits||eco[side].metal<alloy){if(!silent&&side===activeSide)say('Insufficient credits or alloy');return false}
+ if(eco[side].cash<credits||eco[side].metal<alloy){if(!silent&&side===activeSide){say('Insufficient credits or alloy');if(typeof SFX!=='undefined')SFX.ui('error',{side})}return false}
  eco[side].cash-=credits;eco[side].metal-=alloy;return true
 }
 function pay(k,side=activeSide,silent=false){return paySide(side,D[k][6],D[k][7],silent)}
@@ -212,7 +213,7 @@ function train(k,source=null,side=activeSide,silent=false){
   if(prod)prod.queue.push(item)
   else eco.empire.queue.push(item)
  }
- if(!silent&&side===activeSide)say(D[k][0]+' queued')
+ if(!silent&&side===activeSide){say(D[k][0]+' queued');if(typeof SFX!=='undefined')SFX.ui('queue',{side})}
  return true
 }
 function producesUnit(bk,uk){
@@ -232,6 +233,10 @@ function spawnFrom(producer,k){
  const ry=producer.y+48+u.id%3*26
  u.goal=isFlying(u)?{x:rx,y:ry}:accessible({x:rx,y:ry})
  if(isHero(u)&&side===activeSide)say(D[k][0]+' has entered the battle!')
+ if(typeof SFX!=='undefined'){
+  if(isHero(u))SFX.ui('hero_spawn',{side})
+  else if(side===activeSide)SFX.ui('complete',{side})
+ }
  return u
 }
 function nearest(u,list,r=Infinity){let best;for(let v of list){let d=dist(u,v);if(v.h>0&&d<r){best=v;r=d}}return best}
@@ -259,8 +264,9 @@ function tickQueues(dt){
  }
 }
 function tick(dt){
- if(paused||end)return
+ if(paused||end){if(typeof SFX!=='undefined')SFX.tick(dt);return}
  t+=dt
+ if(typeof SFX!=='undefined')SFX.tick(dt)
  for(const side of ['rebel','empire']){
   if(side==='empire'&&!started)continue
   const rate=incomeRates(side)
@@ -392,7 +398,13 @@ function tick(dt){
   if(!rbAlive)end='Player 2 · Galactic Empire wins!'
   else if(!landings.length&&!empStruct&&!units.some(u=>u.k===19&&u.h>0))end='Player 1 · Rebel Alliance wins!'
  }
- if(end)panel()
+ if(end){
+  if(typeof SFX!=='undefined'){
+   const won=matchMode==='empire'?end.includes('Imperial victory'):matchMode==='rebel'?end.includes('Evacuation'):true
+   SFX.ui(won?'victory':'defeat')
+  }
+  panel()
+ }
 }
 function resize(){W=innerWidth;H=innerHeight;T=62;B=$('info').parentElement.offsetHeight;let d=Math.min(devicePixelRatio,2);field.width=W*d;field.height=H*d;view()}
 function view(){
@@ -504,6 +516,16 @@ function draw(){
  if(typeof drawTowEffects==='function')drawTowEffects()
  drawAir()
  if(mark&&t-mark.t<.8)ellipse(mark.x,mark.y,19,9,'transparent',activeSide==='empire'?'#ff6b5c':'#00aad5')
+ if(selectPulse){
+  const age=(performance.now()-selectPulse.t)/520
+  if(age>=1)selectPulse=null
+  else{
+   const ease=1-Math.pow(1-age,3),rr=Math.max(24,selectPulse.r*ease)
+   c.save();c.globalAlpha=(1-age)*.42
+   ellipse(selectPulse.x,selectPulse.y,rr,rr*.48,selectPulse.side==='empire'?'#ff524414':'#38dfff12',selectPulse.side==='empire'?'#ff7566':'#52e6ff')
+   c.restore()
+  }
+ }
  if(buildingMode()){
   const k=+mode
   sprite({...mouse,k,h:D[k][2],build:D[k][8],enemy:EMPIRE_TYPES.has(k)})
@@ -656,7 +678,8 @@ function hud(){
  }
 
  let u=sel[0],k=u?.k,total=sel.reduce((a,v)=>a+maxHp(v),0),hp=Math.ceil(sel.reduce((a,v)=>a+v.h,0))
- put('name',sel.length>1?sel.length+' units':u?D[k][0]:'No selection')
+ const sameKind=sel.length>1&&sel.every(v=>v.k===k)
+ put('name',sel.length>1?(sameKind?sel.length+' '+D[k][0]+'s':sel.length+' units'):u?D[k][0]:'No selection')
  put('side',u?.enemy?'Galactic Empire':k===9?'Resources':'Rebel Alliance')
  $('hp').style.width=(total?100*hp/total:0)+'%'
  put('health',total&&k!==9?hp+' / '+total+' HP':'')
@@ -827,7 +850,7 @@ function panel(){
  $('panel').innerHTML='<small>Battle of Hoth · Command & Modes</small><h2>'+(end||'Battle of Hoth')+'</h2>'
   +'<p>'+(end?(end.includes('Rebel')||end.includes('Evacuation')?'The Rebel Alliance holds the ice plains of Hoth.':'The Galactic Empire dominates the Hoth battlefield.'):'Choose a faction or 2-Player Human Battle below. Imperial Carrier Ships land on Hoth and are transformed by Imperial Engineers in order: <b>Imperial Base → Imperial Hangar → Troop Barracks → Walker Factory</b>. Upgrade either Command Base to Level 2 & Level 3 to summon classic Heroes (<b>Chewbacca, Luke Skywalker, Boba Fett, Darth Vader</b>) with special powers [Q]!')+'</p>'
   +'<div class="modeGrid">'+modes.map(([id,title,desc])=>'<button data-mode="'+id+'" class="'+(matchMode===id?'active':'')+'"><strong>'+title+'</strong>'+desc+'</button>').join('')+'</div>'
-  +'<p><b>Controls:</b> Drag to pan · Click to select · Shift-drag or box icon for groups · Right-click to move, attack, harvest, or transform Carriers · <b>[Q]</b> Hero Special Power · <b>[Tab]</b> Switch commander (2P) · <b>[Home]</b> Base · <b>[Space]</b> Pause · <b>[Esc]</b> Cancel.</p>'
+  +'<p><b>Controls:</b> Drag to pan · Click to select · Double-click a troop to select nearby same type · Shift-drag or box icon for groups · Right-click to move, attack, harvest, or transform Carriers · <b>[Q]</b> Hero Special Power · <b>[Tab]</b> Switch commander (2P) · <b>[M]</b> Mute audio · <b>[Home]</b> Base · <b>[Space]</b> Pause · <b>[Esc]</b> Cancel.</p>'
   +(end?'':'<button id="resume">Resume</button>')+'<button id="reset">Restart current mode</button>'
  $('panel').showModal()
  for(const b of $('panel').querySelectorAll('[data-mode]'))b.onclick=()=>startMatch(b.dataset.mode)
@@ -835,8 +858,9 @@ function panel(){
  $('reset').onclick=()=>startMatch(matchMode)
 }
 function closePanel(){if(!end){$('panel').close();paused=false}}
-$('panel').oncancel=e=>{e.preventDefault();closePanel()};$('menu').onclick=panel;$('pause').onclick=()=>paused=!paused
-function hit(p){return [...units].reverse().sort((a,b)=>Number(!!D[b.k][3])-Number(!!D[a.k][3])).find(u=>{let w=D[u.k][1],a=art[u.k],h=a?.naturalWidth?w*a.height/a.width:40;let y=u.y+terrainOffset(u);return Math.abs(p.x-u.x)<Math.max(17/s,w*.49)&&p.y>y-h*.75-15/s&&p.y<y+h*.3+12/s})}
+$('panel').oncancel=e=>{e.preventDefault();closePanel()};$('menu').onclick=panel;$('pause').onclick=()=>{paused=!paused;if(typeof SFX!=='undefined')SFX.ui('pause')}
+if($('mute'))$('mute').onclick=()=>{if(typeof SFX!=='undefined')SFX.toggleMute()}
+function hit(p){return [...units].reverse().sort((a,b)=>Number(!!D[b.k][3])-Number(!!D[a.k][3])).find(u=>{let w=D[u.k][1],a=art[u.k],h=a?.naturalWidth?w*a.height/a.width:40;let y=u.y+terrainOffset(u),top=u.k===5?u.y-28-flightLift(u)-h*.55:y-h*.75;return Math.abs(p.x-u.x)<Math.max(17/s,w*.49)&&p.y>top-15/s&&p.y<y+h*.3+12/s})}
 function validSite(p,k){
  const side=EMPIRE_TYPES.has(k)?'empire':'rebel'
  const hq=factionBase(side)
@@ -874,6 +898,7 @@ function order(p,v){
    let b=add(k,p.x,p.y);b.build=D[k][8]
    for(const worker of sel.filter(w=>isEngineer(w)&&isOwned(w,activeSide)))assignBuild(worker,b,true)
    sel=[b];mode=''
+   if(typeof SFX!=='undefined')SFX.ui('place',{side:activeSide})
   }
   return
  }
@@ -891,7 +916,10 @@ function order(p,v){
   u.target=isEngineer(u)?(v&&(v.k===9||isOwned(v,activeSide))&&v!==u?v:null):(isHostile(u,v)?v:null)
   u.goal=u.target?null:terrainOrder(u,p,i,group.length)
  })
- if(group.length)mark={...p,t}
+ if(group.length){
+  mark={...p,t}
+  if(typeof SFX!=='undefined')SFX.ui(group.some(u=>u.target&&isHostile(u,u.target))?'attack':'order',{side:activeSide})
+ }
  mode=''
 }
 field.oncontextmenu=e=>e.preventDefault()
@@ -937,18 +965,49 @@ field.onpointermove=e=>{
  mouse=world(e);cursor()
 }
 field.onpointercancel=field.onlostpointercapture=e=>{if(drag?.id===e.pointerId)cancelDrag()}
+const DOUBLE_CLICK_MS=420,DOUBLE_CLICK_PX=30
+function troopVicinity(k){return D[k][1]>=70?780:620}
+function nearbyTroops(v){
+ if(!v||!isOwned(v,activeSide)||!D[v.k][3])return v?[v]:[]
+ const r=troopVicinity(v.k)
+ const found=units.filter(u=>u.h>0&&u.k===v.k&&isOwned(u,activeSide)&&dist(u,v)<=r)
+ found.sort((a,b)=>(a===v?-1:b===v?1:dist(a,v)-dist(b,v)))
+ return found
+}
+function resetClickTrack(){lastClick={time:0,id:0,k:-1,x:0,y:0,side:''}}
 field.onpointerup=e=>{
  if(drag?.id!==e.pointerId)return
  field.onpointermove(e)
  const a=drag,p=world(e)
  cancelDrag()
  if(a.button===1)return
- if(a.moved&&a.box){sel=boxedUnits(a,p);mode='';setBox(false);return}
- if(paused||a.moved&&a.button!==2)return
+ if(a.moved&&a.box){resetClickTrack();sel=boxedUnits(a,p);mode='';setBox(false);if(sel.length&&typeof SFX!=='undefined')SFX.ui('select_group',{side:activeSide});hud();return}
+ if(paused||a.moved&&a.button!==2){resetClickTrack();return}
  const v=hit(p)
- if(a.button===2||mode)return order(p,v)
- if(e.shiftKey&&v&&isOwned(v,activeSide)&&D[v.k][3])sel=sel.includes(v)?sel.filter(u=>u!==v):[...sel.filter(q=>isOwned(q,activeSide)&&D[q.k][3]),v]
+ if(a.button===2||mode){resetClickTrack();return order(p,v)}
+ const now=performance.now()
+ const isTroop=!!(v&&isOwned(v,activeSide)&&D[v.k][3])
+ const isDbl=isTroop&&lastClick.side===activeSide&&now-lastClick.time<=DOUBLE_CLICK_MS
+  &&(lastClick.id===v.id||(lastClick.k===v.k&&Math.hypot(e.clientX-lastClick.x,e.clientY-lastClick.y)<=DOUBLE_CLICK_PX))
+ if(isDbl){
+  resetClickTrack()
+  const group=nearbyTroops(v)
+  if(e.shiftKey){
+   const baseSel=sel.filter(q=>isOwned(q,activeSide)&&D[q.k][3])
+   sel=[...baseSel,...group.filter(u=>!baseSel.includes(u))]
+  }else sel=group
+  selectPulse={x:v.x,y:v.y,r:troopVicinity(v.k),t:now,side:activeSide}
+  say(group.length>1?group.length+' '+D[v.k][0]+'s selected nearby':'No other '+D[v.k][0]+'s nearby')
+  if(typeof SFX!=='undefined')SFX.ui('select_group',{side:activeSide})
+  hud()
+  return
+ }
+ if(isTroop)lastClick={time:now,id:v.id,k:v.k,x:e.clientX,y:e.clientY,side:activeSide}
+ else resetClickTrack()
+ if(e.shiftKey&&isTroop)sel=sel.includes(v)?sel.filter(u=>u!==v):[...sel.filter(q=>isOwned(q,activeSide)&&D[q.k][3]),v]
  else sel=v?[v]:[]
+ if(v&&typeof SFX!=='undefined')SFX.ui('select',{side:activeSide})
+ hud()
 }
 function mapPan(e){tracking=null;tour=null;let r=$('map').getBoundingClientRect();cam={x:(e.clientX-r.left)*MW/r.width,y:N+(e.clientY-r.top)*MH/r.height};view()}
 $('map').onpointerdown=e=>{$('map').setPointerCapture(e.pointerId);mapPan(e)}
@@ -992,7 +1051,8 @@ onkeydown=e=>{
   }
  }
  if(e.code==='Home')home()
- if(e.code==='Space'){e.preventDefault();if(!e.repeat)paused=!paused}
+ if(e.code==='Space'){e.preventDefault();if(!e.repeat){paused=!paused;if(typeof SFX!=='undefined')SFX.ui('pause')}}
+ if(e.code==='KeyM'&&!e.repeat&&typeof SFX!=='undefined')SFX.toggleMute()
  if(e.code==='Escape'){mode='';cancelDrag();setBox(false)}
  if(e.code==='KeyF')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.()
 }

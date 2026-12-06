@@ -31,6 +31,7 @@ function hireRoute(r,silent=false){
  if(paused||end||r.hired||!canRun(r)||eco[side].cash<r.cost||eco[side].metal<r.alloy)return
  eco[side].cash-=r.cost;eco[side].metal-=r.alloy
  Object.assign(r,{hired:true,elapsed:0,trips:0})
+ if(!silent&&typeof SFX!=='undefined')SFX.economy('hire')
  if(!silent)tradeHUD()
 }
 function tickTrade(dt){
@@ -38,7 +39,14 @@ function tickTrade(dt){
   let deposit=0
   for(const r of factionRoutes(side)){
    if(!r.hired||!canRun(r))continue
+   const prev=r.elapsed
    r.elapsed+=dt
+   if(!r.path&&typeof SFX!=='undefined'){
+    const dock=tradeDock(side)
+    if(dock&&((prev<1.6&&r.elapsed>=1.6)||(prev<r.period-r.leg&&r.elapsed>=r.period-r.leg))){
+     SFX.carrier('freighter',dock.x,dock.y)
+    }
+   }
    while(r.elapsed+1e-8>=r.period){
     r.elapsed=Math.max(0,r.elapsed-r.period)
     r.trips++;deposit+=r.pay
@@ -48,6 +56,7 @@ function tickTrade(dt){
    eco[side].cash+=deposit
    if(side===activeSide){
     say((side==='empire'?'Supply convoy arrived  ·  +':'Smugglers returned  ·  +')+deposit+' credits')
+    if(typeof SFX!=='undefined')SFX.economy('credits')
     creditButton.animate([{color:'#fff',textShadow:'0 0 12px #ffbc45'},{color:'#ffda96'}],1200)
    }
   }

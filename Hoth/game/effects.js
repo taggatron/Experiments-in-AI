@@ -29,6 +29,7 @@ function stepTrail(u,v){
   const angle=Math.atan2(dy/.69,dx)+side*.084+(noise-.5)*.19
   const r=(air?(u.k===24?7:12):heavy?15:walker?8:u.k===22?4.5:3.45)*(.92+.16*noise)
   tracks.push({x,y,r,time:t,life:air?.95:(walker?72:48)+noise*11,air,walker,angle,side,noise})
+  if(typeof SFX!=='undefined')SFX.footstep(u,x,y)
  }
 }
 const snowStamps=new Map()
@@ -220,6 +221,7 @@ function spawnExplosion(x,y,size=42,opts={}){
 
  const maxDur=Math.max(...puffs.map(p=>p.born+p.life),1.2)
  explosions.push({x,y,size:s0,start,dur:maxDur,puffs,debris,snows,big,quick,color:opts.color||null,cratered:false})
+ if(typeof SFX!=='undefined')SFX.explosion(x,y,s0,{vehicle:big,quick,delay})
 
  // 4. Staggered secondary hull/fuel-cell detonations for large vehicles & walkers!
  if(opts.secondary&&s0>=65){
@@ -399,6 +401,7 @@ function impact(u,v,color=null){
  y+=terrainOffset(u)
  let b={x:v.x,y:v.y+terrainOffset(v)-D[v.k][1]*.1}
  shots.push({a:{x,y},b,red:u.enemy,color,life:.26})
+ if(typeof SFX!=='undefined')SFX.blaster(u,x,y)
  if(v.h<=0){
   const sz=clamp(D[v.k][1]*.64,20,125)
   const isVeh=[0,1,2,3,4,5,10,13,14,15,16,17,18,20,21].includes(v.k)

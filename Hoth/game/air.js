@@ -31,6 +31,7 @@ function requestStrafe(p,side=activeSide,silent=false){
  eco[side].cash-=airCost.credits;eco[side].metal-=airCost.alloy
  eco[side].airAvailableAt=t+35
  airRuns.push({side,x:p.x,y:p.y,start:t,count:0,hit:new Set()})
+ if(typeof SFX!=='undefined')SFX.flyby(side==='empire'?'tie':'xwing',p.x,p.y)
  if(side===activeSide){
   mode=''
   if(!silent)say(side==='empire'?'Imperial TIE Bomber squadron inbound':'Red Squadron inbound')
@@ -53,6 +54,7 @@ function tickAir(dt){
    const i=run.count++,along=airLength*(i/16-.5)
    const b=airHitPoint(run,i)
    shots.push({b,life:1.45,size:26+8*Math.cos(i*2.5),color:emp?'#55ff7c':undefined})
+   if(i%2===0&&typeof SFX!=='undefined')SFX.blaster({k:emp?4:5},b.x,b.y)
    for(const u of units){
     if(u.h<=0||u.k===9||run.hit.has(u.id))continue
     if(emp?u.enemy:!u.enemy)continue

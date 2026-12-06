@@ -5,8 +5,8 @@ let shieldLevel=1,shieldOnline=true,shieldHit=-100
 function dealDamage(attacker,target,amount){
  if(!target||target.h<=0)return
  const powered=attacker?.enemy&&generators().length>0
- if(powered&&target===base)return
- if(powered&&target.k===1)shieldHit=t
+ if(powered&&target===base){if(typeof SFX!=='undefined')SFX.shield('hit',target.x,target.y);return}
+ if(powered&&target.k===1){shieldHit=t;if(typeof SFX!=='undefined')SFX.shield('hit',target.x,target.y)}
  let dmg=amount*(powered&&!target.enemy ? .75 : 1)*trenchDefence(target)
  // Imperial Reactor deflector armor reduces damage on Imperial Base & units
  if(target.enemy&&attacker&&!attacker.enemy&&imperialReactors().length>0){
@@ -24,6 +24,7 @@ function dealDamage(attacker,target,amount){
    target.deflectTime=t
    const col=target.k===23?'#46ebff':'#ff3248'
    shots.push({a:{x:target.x,y:target.y-18},b:{x:attacker.x,y:attacker.y-12},red:target.enemy,color:col,life:.26})
+   if(typeof SFX!=='undefined')SFX.lightsaber('deflect',target.x,target.y,{vader:target.k===25})
    if(typeof heroFX!=='undefined')heroFX.push({type:'spark',x:target.x,y:target.y-18,color:col,start:t,dur:.32,r:24})
    attacker.h-=24
    if(attacker.h<=0)shots.push({b:{x:attacker.x,y:attacker.y},life:1.45,size:clamp(D[attacker.k][1]*.58,17,115)})
@@ -39,6 +40,7 @@ function updateShield(dt){
  const online=generators().length>0
  if(online!==shieldOnline){
   say(online?'Echo Base shield restored':'Shield down · Echo Base is exposed')
+  if(typeof SFX!=='undefined')SFX.shield(online?'up':'down',base?.x||740,base?.y||480)
   shieldOnline=online
  }
  shieldLevel=clamp(shieldLevel+(online?1:-1)*dt*1.3,0,1)
@@ -177,6 +179,7 @@ function updateCrossings(){
    if(t-q.last>.32){
     q.last=t
     shieldWaves.push({...q,time:t,outward:q.side<0})
+    if(typeof SFX!=='undefined')SFX.shield('cross',base.x+q.x,base.y+24+q.y)
    }
    q.side=Math.sign(q.distance)||-q.side
   }else if(Math.abs(q.distance)>3)q.side=Math.sign(q.distance)

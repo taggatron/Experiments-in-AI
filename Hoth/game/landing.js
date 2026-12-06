@@ -52,6 +52,7 @@ function startTransform(carrier,targetK,preferredWorker=null,silent=false){
  }
  if(!paySide('empire',opt.credits,opt.alloy,silent))return false
  carrier.transform={targetK,total:D[targetK][8],left:D[targetK][8]}
+ if(typeof SFX!=='undefined')SFX.ui('place',{side:'empire'})
  const dispatched=[]
  if(preferredWorker&&preferredWorker.k===19&&preferredWorker.h>0){
   assignBuild(preferredWorker,carrier,false);dispatched.push(preferredWorker)
@@ -111,8 +112,9 @@ function spawnCarrierLanding(x,y,unitKs,opts={}){
   at+=heavy?2.4:scout?1.2:idx%3===2?.58:.16
  })
  const close=cargo.length?Math.max(...cargo.map(q=>q.at+q.duration))+.35:4.8
- const L={x,y,since:t,cargo,close,finish:close+.9,autoTransform:!!opts.autoTransform,targetK:opts.targetK||0,firstEmpire:!!opts.firstEmpire,releasedUnits:[]}
+ const L={x,y,since:t,cargo,close,finish:close+.9,autoTransform:!!opts.autoTransform,targetK:opts.targetK||0,firstEmpire:!!opts.firstEmpire,releasedUnits:[],touchedDown:false}
  landings.push(L)
+ if(typeof SFX!=='undefined')SFX.carrier('descent',x,y)
  if(opts.watch)watchLanding(L)
  return L
 }
@@ -172,6 +174,10 @@ function updateLanding(){
  const done=[]
  for(const L of landings){
   const age=t-L.since
+  if(!L.touchedDown&&age>=3.95){
+   L.touchedDown=true
+   if(typeof SFX!=='undefined')SFX.carrier('touchdown',L.x,L.y)
+  }
   for(const q of L.cargo){
    if(q.released||age<q.at+q.duration)continue
    const foot=exitPosition(L,q,1)

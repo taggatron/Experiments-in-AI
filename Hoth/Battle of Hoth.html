@@ -51,6 +51,7 @@ body.empire .card.power{border-color:#ff5b4d;background:linear-gradient(180deg,#
 #notice{position:absolute;bottom:calc(var(--dock) + 16px);left:50%;transform:translateX(-50%);padding:10px 18px;pointer-events:none;z-index:6;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
 #zoom{position:absolute;right:18px;bottom:calc(var(--dock) + 15px);z-index:4}
 #zoom button,header>button{min-width:39px;background:#132330;color:#fff;font-size:18px}
+#mute[aria-pressed="true"]{opacity:.62;border-color:#708090}
 dialog{color:white;width:min(490px,95vw);padding:26px;line-height:1.58;max-height:88dvh;overflow:auto}
 dialog::backdrop{background:#06132399}dialog button{margin:6px 6px 0 0}
 .modeGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
@@ -93,6 +94,7 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffcf7255}
   </div>
   <div id="stock"></div>
   <span id="time"></span>
+  <button id="mute" title="Mute sound effects (M)" aria-pressed="false">🔊</button>
   <button id="pause" title="Pause (Space)">Ⅱ</button>
   <button id="menu" title="Mission, faction modes and controls">☰</button>
 </header>
@@ -171,6 +173,1251 @@ function paintSprite(ctx, source, x, y, w, h) {
 }
 
 </script><script>
+// Procedural Web Audio API sound design engine for Battle of Hoth.
+// Synthesizes realistic spatialized Star Wars battle audio, unit footsteps, weapons,
+// hero powers, tow-cable mechanics, starfighter flybys, carrier landings, explosions,
+// shield harmonics, construction/salvage/trade cues, and arctic Hoth wind ambience
+// with zero external audio files (works 100% offline in Battle of Hoth.html and web).
+(function(){
+ const AC=window.AudioContext||window.webkitAudioContext
+ const state={
+  ctx:null,
+  master:null,
+  comp:null,
+  sfxBus:null,
+  ambBus:null,
+  uiBus:null,
+  reverb:null,
+  reverbSend:null,
+  whiteBuf:null,
+  pinkBuf:null,
+  brownBuf:null,
+  muted:false,
+  volume:.78,
+  ready:false,
+  unlocked:false,
+  voices:0,
+  maxVoices:34,
+  cd:new Map(),
+  amb:null,
+  // Telemetry for automated verification & diagnostics
+  counts:{},
+  totalPlayed:0,
+  lastEvent:null
+ }
+
+ function logEvent(name){
+  state.counts[name]=(state.counts[name]||0)+1
+  state.totalPlayed++
+  state.lastEvent=name
+ }
+
+ function ensureContext(){
+  if(state.ctx)return state.ctx
+  if(!AC)return null
+  try{
+   const ctx=new AC()
+   state.ctx=ctx
+   const comp=ctx.createDynamicsCompressor()
+   comp.threshold.value=-15
+   comp.knee.value=20
+   comp.ratio.value=6
+   comp.attack.value=.003
+   comp.release.value=.18
+
+   const master=ctx.createGain()
+   master.gain.value=state.muted?0:state.volume
+
+   const sfxBus=ctx.createGain();sfxBus.gain.value=.92
+   const ambBus=ctx.createGain();ambBus.gain.value=.55
+   const uiBus=ctx.createGain();uiBus.gain.value=.62
+
+   // Subtle cold Hoth canyon slapback/reverb convolver
+   const revLen=Math.floor(ctx.sampleRate*1.05)
+   const ir=ctx.createBuffer(2,revLen,ctx.sampleRate)
+   for(let ch=0;ch<2;ch++){
+    const d=ir.getChannelData(ch)
+    let lp=0
+    for(let i=0;i<revLen;i++){
+     const f=i/revLen
+     const n=(Math.random()*2-1)*Math.pow(1-f,2.6)
+     lp=lp*.72+n*.28
+     d[i]=lp*(i<ctx.sampleRate*.018?0:1)
+    }
+   }
+   const reverb=ctx.createConvolver();reverb.buffer=ir
+   const reverbSend=ctx.createGain();reverbSend.gain.value=.16
+
+   sfxBus.connect(comp)
+   sfxBus.connect(reverbSend)
+   reverbSend.connect(reverb)
+   reverb.connect(comp)
+   ambBus.connect(comp)
+   uiBus.connect(comp)
+   comp.connect(master)
+   master.connect(ctx.destination)
+
+   state.comp=comp;state.master=master
+   state.sfxBus=sfxBus;state.ambBus=ambBus;state.uiBus=uiBus
+   state.reverb=reverb;state.reverbSend=reverbSend
+
+   // Pre-generate shared noise buffers (white, pink, brown) — zero per-shot allocation!
+   const sr=ctx.sampleRate
+   const wLen=Math.floor(sr*2.2),pLen=Math.floor(sr*3.0),bLen=Math.floor(sr*3.0)
+   const wBuf=ctx.createBuffer(1,wLen,sr),wd=wBuf.getChannelData(0)
+   for(let i=0;i<wLen;i++)wd[i]=Math.random()*2-1
+
+   const pBuf=ctx.createBuffer(1,pLen,sr),pd=pBuf.getChannelData(0)
+   let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0
+   for(let i=0;i<pLen;i++){
+    const w=Math.random()*2-1
+    b0=.99886*b0+w*.0555179;b1=.99332*b1+w*.0750759;b2=.96900*b2+w*.1538520
+    b3=.86650*b3+w*.3104856;b4=.55000*b4+w*.5329522;b5=-.7616*b5-w*.0168980
+    pd[i]=(b0+b1+b2+b3+b4+b5+b6+w*.5362)*.11
+    b6=w*.115926
+   }
+
+   const bBuf=ctx.createBuffer(1,bLen,sr),bd=bBuf.getChannelData(0)
+   let last=0
+   for(let i=0;i<bLen;i++){
+    const w=Math.random()*2-1
+    last=(last+.02*w)/1.02
+    bd[i]=Math.max(-1,Math.min(1,last*3.4))
+   }
+   state.whiteBuf=wBuf;state.pinkBuf=pBuf;state.brownBuf=bBuf
+   state.ready=true
+   setupAmbience()
+   return ctx
+  }catch{
+   return null
+  }
+ }
+
+ function unlock(){
+  const ctx=ensureContext()
+  if(!ctx)return
+  if(ctx.state==='suspended'){
+   ctx.resume().then(()=>{state.unlocked=true}).catch(()=>{})
+  }else{
+   state.unlocked=true
+  }
+ }
+
+ // Automatically unlock audio on first user gesture
+ for(const ev of ['pointerdown','keydown','touchstart']){
+  window.addEventListener(ev,unlock,{passive:true,capture:true})
+ }
+
+ function setupAmbience(){
+  const ctx=state.ctx
+  if(!ctx||state.amb)return
+  // 1. Hoth Polar Wind (dual filtered pink noise streams)
+  const wind1=ctx.createBufferSource();wind1.buffer=state.pinkBuf;wind1.loop=true
+  const wf1=ctx.createBiquadFilter();wf1.type='bandpass';wf1.frequency.value=320;wf1.Q.value=2.4
+  const wg1=ctx.createGain();wg1.gain.value=.0001
+  wind1.connect(wf1);wf1.connect(wg1);wg1.connect(state.ambBus);wind1.start()
+
+  const wind2=ctx.createBufferSource();wind2.buffer=state.pinkBuf;wind2.loop=true
+  const wf2=ctx.createBiquadFilter();wf2.type='bandpass';wf2.frequency.value=1180;wf2.Q.value=4.5
+  const wg2=ctx.createGain();wg2.gain.value=.0001
+  wind2.connect(wf2);wf2.connect(wg2);wg2.connect(state.ambBus);wind2.start()
+
+  // 2. Echo Base Planetary Shield Generator Hum (subtle harmonic drone near Echo Base)
+  const sh1=ctx.createOscillator();sh1.type='sine';sh1.frequency.value=58
+  const sh2=ctx.createOscillator();sh2.type='triangle';sh2.frequency.value=116.4
+  const shf=ctx.createBiquadFilter();shf.type='lowpass';shf.frequency.value=260
+  const shg=ctx.createGain();shg.gain.value=.0001
+  sh1.connect(shf);sh2.connect(shf);shf.connect(shg);shg.connect(state.ambBus)
+  sh1.start();sh2.start()
+
+  // 3. Repulsor / Engine bed (active Snowspeeders / Speeder bikes near camera)
+  const rep=ctx.createOscillator();rep.type='sawtooth';rep.frequency.value=94
+  const rep2=ctx.createOscillator();rep2.type='triangle';rep2.frequency.value=189.5
+  const repf=ctx.createBiquadFilter();repf.type='bandpass';repf.frequency.value=280;repf.Q.value=2.6
+  const repg=ctx.createGain();repg.gain.value=.0001
+  rep.connect(repf);rep2.connect(repf);repf.connect(repg);repg.connect(state.ambBus)
+  rep.start();rep2.start()
+
+  // 4. Lightsaber subtle idle plasma hum (when Luke or Vader is close/selected)
+  const sab=ctx.createOscillator();sab.type='sawtooth';sab.frequency.value=96
+  const sab2=ctx.createOscillator();sab2.type='triangle';sab2.frequency.value=193
+  const sabf=ctx.createBiquadFilter();sabf.type='bandpass';sabf.frequency.value=240;sabf.Q.value=3.2
+  const sabg=ctx.createGain();sabg.gain.value=.0001
+  sab.connect(sabf);sab2.connect(sabf);sabf.connect(sabg);sabg.connect(state.ambBus)
+  sab.start();sab2.start()
+
+  state.amb={wf1,wg1,wf2,wg2,shg,rep,rep2,repf,repg,sab,sab2,sabf,sabg,vaderBreathAt:0,weldAt:0,salvageAt:0,towWhineAt:0}
+ }
+
+ function canPlay(key,minGapMs=0){
+  if(state.muted)return false
+  const ctx=state.ctx
+  if(!ctx||ctx.state!=='running')return false
+  if(state.voices>=state.maxVoices)return false
+  if(minGapMs>0){
+   const now=performance.now()
+   const prev=state.cd.get(key)||0
+   if(now-prev<minGapMs)return false
+   state.cd.set(key,now)
+  }
+  return true
+ }
+
+ // Compute camera-relative spatial gain (0..1), stereo pan (-0.88..0.88), and distance low-pass freq
+ function spatial(x,y,maxDist=1550){
+  if(typeof cam==='undefined'||!Number.isFinite(x)||!Number.isFinite(y))return {gain:1,pan:0,lp:18000,dist:0}
+  const dx=x-cam.x,dy=y-cam.y,d=Math.hypot(dx,dy)
+  const z=typeof zoom==='number'?zoom:1
+  const reach=maxDist/Math.sqrt(clamp(z,.45,1.5))
+  if(d>=reach)return {gain:0,pan:0,lp:800,dist:d}
+  const near=Math.max(0,1-d/reach)
+  const gain=Math.pow(near,1.45)
+  const halfW=(typeof W==='number'&&typeof s==='number'&&s>0)?W/(2*s):800
+  const pan=clamp(dx/(halfW*1.08),-.88,.88)
+  const lp=1800+16200*Math.pow(near,1.2)
+  return {gain,pan,lp,dist:d}
+ }
+
+ function makeOut(bus,sp,baseGain,startTime,dur){
+  const ctx=state.ctx
+  const g=ctx.createGain()
+  g.gain.setValueAtTime(Math.max(.0001,baseGain*(sp?sp.gain:1)),startTime)
+  let tail=g
+  if(sp&&sp.lp<14000){
+   const f=ctx.createBiquadFilter();f.type='lowpass';f.frequency.setValueAtTime(sp.lp,startTime)
+   g.connect(f);tail=f
+  }
+  if(sp&&ctx.createStereoPanner){
+   const p=ctx.createStereoPanner();p.pan.setValueAtTime(sp.pan,startTime)
+   tail.connect(p);p.connect(bus)
+  }else{
+   tail.connect(bus)
+  }
+  state.voices++
+  const ms=Math.max(60,Math.ceil((dur+.12)*1000))
+  setTimeout(()=>{state.voices=Math.max(0,state.voices-1)},ms)
+  return g
+ }
+
+ function noiseSrc(buf,startTime,dur,rate=1){
+  const ctx=state.ctx,src=ctx.createBufferSource()
+  src.buffer=buf
+  src.playbackRate.setValueAtTime(rate,startTime)
+  const maxOff=Math.max(0,buf.duration-Math.min(dur+.05,buf.duration*.9))
+  src.start(startTime,Math.random()*maxOff,dur+.04)
+  return src
+ }
+
+ // ==========================================================================
+ // 1. WEAPON & COMBAT SOUND EFFECTS (per unit kind)
+ // ==========================================================================
+ function playBlaster(u,x,y,opts={}){
+  const k=u?.k??opts.k??6
+  logEvent('weapon_'+k)
+  const gap=k===3?95:k===4?75:k===11||k===12?85:k===5?65:42
+  if(!canPlay('w'+k,gap))return
+  const sp=spatial(x,y,k===3||k===11||k===12?2050:1550)
+  if(sp.gain<.025)return
+  const ctx=state.ctx,now=ctx.currentTime+(opts.delay||0)
+  const jit=.93+Math.random()*.14
+
+  if(k===3){
+   // AT-AT Heavy Twin Chin Laser Cannon: iconic low-end twin "KCHOOOW-KCHOOOW!"
+   const out=makeOut(state.sfxBus,sp,.44,now,.52)
+   for(const off of [0,.062]){
+    const t0=now+off
+    const osc=ctx.createOscillator();osc.type='sawtooth'
+    osc.frequency.setValueAtTime(420*jit,t0)
+    osc.frequency.exponentialRampToValueAtTime(54*jit,t0+.28)
+    const sub=ctx.createOscillator();sub.type='sine'
+    sub.frequency.setValueAtTime(140,t0);sub.frequency.exponentialRampToValueAtTime(34,t0+.32)
+    const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(780*jit,t0)
+    f.frequency.exponentialRampToValueAtTime(130,t0+.28);f.Q.value=2.4
+    const eg=ctx.createGain();eg.gain.setValueAtTime(.85,t0);eg.gain.exponentialRampToValueAtTime(.001,t0+.34)
+    osc.connect(f);f.connect(eg);sub.connect(eg);eg.connect(out)
+    osc.start(t0);osc.stop(t0+.36);sub.start(t0);sub.stop(t0+.36)
+    // Metallic recoil crack
+    const ns=noiseSrc(state.pinkBuf,t0,.18,1.1)
+    const nf=ctx.createBiquadFilter();nf.type='bandpass';nf.frequency.setValueAtTime(1100,t0);nf.Q.value=1.2
+    const ng=ctx.createGain();ng.gain.setValueAtTime(.42,t0);ng.gain.exponentialRampToValueAtTime(.001,t0+.16)
+    ns.connect(nf);nf.connect(ng);ng.connect(out)
+   }
+  }else if(k===4){
+   // AT-ST Twin Medium Blasters: punchy mid-low mechanical double bark
+   const out=makeOut(state.sfxBus,sp,.34,now,.32)
+   for(const off of [0,.052]){
+    const t0=now+off
+    const osc=ctx.createOscillator();osc.type='sawtooth'
+    osc.frequency.setValueAtTime(740*jit,t0);osc.frequency.exponentialRampToValueAtTime(115*jit,t0+.18)
+    const f=ctx.createBiquadFilter();f.type='lowpass';f.frequency.setValueAtTime(2200,t0);f.frequency.exponentialRampToValueAtTime(280,t0+.19)
+    const eg=ctx.createGain();eg.gain.setValueAtTime(.75,t0);eg.gain.exponentialRampToValueAtTime(.001,t0+.20)
+    osc.connect(f);f.connect(eg);eg.connect(out)
+    osc.start(t0);osc.stop(t0+.21)
+    const ns=noiseSrc(state.whiteBuf,t0,.07,1.4)
+    const ng=ctx.createGain();ng.gain.setValueAtTime(.25,t0);ng.gain.exponentialRampToValueAtTime(.001,t0+.065)
+    ns.connect(ng);ng.connect(out)
+   }
+  }else if(k===2||k===20){
+   // Hoth Dish Laser Turret / Imperial Turret: iconic dish charge chirp + resonant heavy blast!
+   const emp=k===20
+   const out=makeOut(state.sfxBus,sp,.35,now,.36)
+   const osc=ctx.createOscillator();osc.type='sawtooth'
+   osc.frequency.setValueAtTime((emp?860:640)*jit,now)
+   osc.frequency.exponentialRampToValueAtTime((emp?110:82)*jit,now+.25)
+   const chime=ctx.createOscillator();chime.type='triangle'
+   chime.frequency.setValueAtTime((emp?1620:1340)*jit,now)
+   chime.frequency.exponentialRampToValueAtTime(210*jit,now+.14)
+   const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(1250,now)
+   f.frequency.exponentialRampToValueAtTime(220,now+.25);f.Q.value=2.1
+   const eg=ctx.createGain();eg.gain.setValueAtTime(.85,now);eg.gain.exponentialRampToValueAtTime(.001,now+.28)
+   osc.connect(f);chime.connect(f);f.connect(eg);eg.connect(out)
+   osc.start(now);osc.stop(now+.29);chime.start(now);chime.stop(now+.16)
+   const ns=noiseSrc(state.pinkBuf,now,.11,1.3)
+   const ng=ctx.createGain();ng.gain.setValueAtTime(.32,now);ng.gain.exponentialRampToValueAtTime(.001,now+.10)
+   ns.connect(ng);ng.connect(out)
+  }else if(k===5){
+   // Snowspeeder Forward Twin Laser Cannons: crisp, piercing Rebel fighter twin lasers!
+   const out=makeOut(state.sfxBus,sp,.30,now,.25)
+   for(const off of [0,.032]){
+    const t0=now+off
+    const osc=ctx.createOscillator();osc.type='sawtooth'
+    osc.frequency.setValueAtTime(1480*jit,t0);osc.frequency.exponentialRampToValueAtTime(210*jit,t0+.16)
+    const ring=ctx.createOscillator();ring.type='sine'
+    ring.frequency.setValueAtTime(2250*jit,t0);ring.frequency.exponentialRampToValueAtTime(340*jit,t0+.12)
+    const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(1600,t0)
+    f.frequency.exponentialRampToValueAtTime(350,t0+.16);f.Q.value=1.9
+    const eg=ctx.createGain();eg.gain.setValueAtTime(.68,t0);eg.gain.exponentialRampToValueAtTime(.001,t0+.18)
+    osc.connect(f);ring.connect(f);f.connect(eg);eg.connect(out)
+    osc.start(t0);osc.stop(t0+.19);ring.start(t0);ring.stop(t0+.14)
+   }
+  }else if(k===11||k===12){
+   // Rebel & Imperial Sniper: razor supersonic rail/plasma crack + canyon snap!
+   const emp=k===12
+   const out=makeOut(state.sfxBus,sp,.36,now,.42)
+   const osc=ctx.createOscillator();osc.type='sawtooth'
+   osc.frequency.setValueAtTime((emp?2400:2850)*jit,now)
+   osc.frequency.exponentialRampToValueAtTime(135*jit,now+.19)
+   const sub=ctx.createOscillator();sub.type='sine'
+   sub.frequency.setValueAtTime(195,now);sub.frequency.exponentialRampToValueAtTime(48,now+.16)
+   const f=ctx.createBiquadFilter();f.type='highpass';f.frequency.setValueAtTime(240,now)
+   const eg=ctx.createGain();eg.gain.setValueAtTime(.72,now);eg.gain.exponentialRampToValueAtTime(.001,now+.22)
+   osc.connect(f);f.connect(eg);sub.connect(eg);eg.connect(out)
+   osc.start(now);osc.stop(now+.23);sub.start(now);sub.stop(now+.18)
+   const snap=noiseSrc(state.whiteBuf,now,.12,1.8)
+   const sf=ctx.createBiquadFilter();sf.type='bandpass';sf.frequency.setValueAtTime(3200,now);sf.Q.value=1.5
+   const sg=ctx.createGain();sg.gain.setValueAtTime(.65,now);sg.gain.exponentialRampToValueAtTime(.001,now+.11)
+   snap.connect(sf);sf.connect(sg);sg.connect(out)
+  }else if(k===10){
+   // Snow Speeder Bike twin light blaster
+   const out=makeOut(state.sfxBus,sp,.22,now,.18)
+   const osc=ctx.createOscillator();osc.type='square'
+   osc.frequency.setValueAtTime(1620*jit,now);osc.frequency.exponentialRampToValueAtTime(260*jit,now+.11)
+   const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(1400,now);f.Q.value=2.0
+   const eg=ctx.createGain();eg.gain.setValueAtTime(.55,now);eg.gain.exponentialRampToValueAtTime(.001,now+.13)
+   osc.connect(f);f.connect(eg);eg.connect(out)
+   osc.start(now);osc.stop(now+.14)
+  }else if(k===22){
+   // Chewbacca Bowcaster: iconic mechanical crossbow twang + heavy emerald plasma blast!
+   const out=makeOut(state.sfxBus,sp,.40,now,.36)
+   const twang=ctx.createOscillator();twang.type='triangle'
+   twang.frequency.setValueAtTime(290*jit,now);twang.frequency.exponentialRampToValueAtTime(680*jit,now+.028)
+   twang.frequency.exponentialRampToValueAtTime(92*jit,now+.26)
+   const plasma=ctx.createOscillator();plasma.type='sawtooth'
+   plasma.frequency.setValueAtTime(1120*jit,now+.015);plasma.frequency.exponentialRampToValueAtTime(145*jit,now+.22)
+   const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(950,now);f.Q.value=1.8
+   const eg=ctx.createGain();eg.gain.setValueAtTime(.88,now);eg.gain.exponentialRampToValueAtTime(.001,now+.29)
+   twang.connect(eg);plasma.connect(f);f.connect(eg);eg.connect(out)
+   twang.start(now);twang.stop(now+.30);plasma.start(now+.015);plasma.stop(now+.24)
+   const ns=noiseSrc(state.pinkBuf,now,.10,1.5)
+   const ng=ctx.createGain();ng.gain.setValueAtTime(.35,now);ng.gain.exponentialRampToValueAtTime(.001,now+.095)
+   ns.connect(ng);ng.connect(out)
+  }else if(k===24){
+   // Boba Fett EE-3 Carbine: tight Mandalorian twin burst
+   const out=makeOut(state.sfxBus,sp,.30,now,.24)
+   for(const off of [0,.055]){
+    const t0=now+off
+    const osc=ctx.createOscillator();osc.type='sawtooth'
+    osc.frequency.setValueAtTime(1420*jit,t0);osc.frequency.exponentialRampToValueAtTime(240*jit,t0+.11)
+    const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(1550,t0);f.Q.value=2.3
+    const eg=ctx.createGain();eg.gain.setValueAtTime(.68,t0);eg.gain.exponentialRampToValueAtTime(.001,t0+.13)
+    osc.connect(f);f.connect(eg);eg.connect(out)
+    osc.start(t0);osc.stop(t0+.14)
+   }
+  }else{
+   // Rebel Trooper (k=6) A280 / Imperial Snowtrooper (k=7) E-11 Blaster Rifle
+   const emp=k===7
+   const out=makeOut(state.sfxBus,sp,.20,now,.16)
+   const osc=ctx.createOscillator();osc.type='sawtooth'
+   osc.frequency.setValueAtTime((emp?1220:1540)*jit,now)
+   osc.frequency.exponentialRampToValueAtTime((emp?175:235)*jit,now+.095)
+   const f=ctx.createBiquadFilter();f.type='bandpass'
+   f.frequency.setValueAtTime(emp?1150:1580,now)
+   f.frequency.exponentialRampToValueAtTime(320,now+.10);f.Q.value=2.4
+   const eg=ctx.createGain();eg.gain.setValueAtTime(.62,now);eg.gain.exponentialRampToValueAtTime(.001,now+.11)
+   osc.connect(f);f.connect(eg);eg.connect(out)
+   osc.start(now);osc.stop(now+.12)
+   const pop=noiseSrc(state.whiteBuf,now,.038,2.0)
+   const pf=ctx.createBiquadFilter();pf.type='highpass';pf.frequency.value=1800
+   const pg=ctx.createGain();pg.gain.setValueAtTime(.22,now);pg.gain.exponentialRampToValueAtTime(.001,now+.035)
+   pop.connect(pf);pf.connect(pg);pg.connect(out)
+  }
+ }
+
+ // ==========================================================================
+ // 2. LIGHTSABER & HERO SPECIAL POWERS
+ // ==========================================================================
+ function playLightsaber(kind,x,y,opts={}){
+  const isVader=!!opts.vader
+  logEvent('saber_'+kind)
+  if(!canPlay('sab_'+kind,kind==='deflect'?55:80))return
+  const sp=spatial(x,y,1500)
+  if(sp.gain<.025)return
+  const ctx=state.ctx,now=ctx.currentTime
+  const baseF=isVader?84:102
+
+  if(kind==='deflect'){
+   // Iconic sharp lightsaber blaster deflection "PZINGGG!"
+   const out=makeOut(state.sfxBus,sp,.38,now,.32)
+   const ping=ctx.createOscillator();ping.type='sine'
+   ping.frequency.setValueAtTime(2480*(.92+Math.random()*.16),now)
+   ping.frequency.exponentialRampToValueAtTime(520,now+.22)
+   const buzz=ctx.createOscillator();buzz.type='sawtooth'
+   buzz.frequency.setValueAtTime(baseF*2.2,now);buzz.frequency.exponentialRampToValueAtTime(baseF,now+.18)
+   const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(1900,now);f.Q.value=3.0
+   const eg=ctx.createGain();eg.gain.setValueAtTime(.85,now);eg.gain.exponentialRampToValueAtTime(.001,now+.26)
+   ping.connect(eg);buzz.connect(f);f.connect(eg);eg.connect(out)
+   ping.start(now);ping.stop(now+.27);buzz.start(now);buzz.stop(now+.22)
+   const spk=noiseSrc(state.whiteBuf,now,.09,1.8)
+   const sf=ctx.createBiquadFilter();sf.type='highpass';sf.frequency.value=2600
+   const sg=ctx.createGain();sg.gain.setValueAtTime(.45,now);sg.gain.exponentialRampToValueAtTime(.001,now+.085)
+   spk.connect(sf);sf.connect(sg);sg.connect(out)
+  }else if(kind==='throw'){
+   // Spinning thrown lightsaber: rapid rotary Doppler "woom-woom-woom-woom"
+   const dur=.44
+   const out=makeOut(state.sfxBus,sp,.36,now,dur)
+   const o1=ctx.createOscillator();o1.type='sawtooth';o1.frequency.setValueAtTime(baseF*1.35,now)
+   const o2=ctx.createOscillator();o2.type='triangle';o2.frequency.setValueAtTime(baseF*2.72,now)
+   const lfo=ctx.createOscillator();lfo.type='sine';lfo.frequency.value=15.5
+   const lfoG=ctx.createGain();lfoG.gain.value=26
+   lfo.connect(lfoG);lfoG.connect(o1.frequency)
+   const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(480,now);f.Q.value=2.5
+   const lfoF=ctx.createGain();lfoF.gain.value=210;lfo.connect(lfoF);lfoF.connect(f.frequency)
+   const eg=ctx.createGain()
+   eg.gain.setValueAtTime(.01,now);eg.gain.linearRampToValueAtTime(.78,now+.06)
+   eg.gain.setValueAtTime(.72,now+.30);eg.gain.exponentialRampToValueAtTime(.001,now+dur)
+   o1.connect(f);o2.connect(f);f.connect(eg);eg.connect(out)
+   o1.start(now);o2.start(now);lfo.start(now)
+   o1.stop(now+dur+.02);o2.stop(now+dur+.02);lfo.stop(now+dur+.02)
+  }else{
+   // Melee Lightsaber Swing + Plasma Slash Impact
+   const dur=.34,combo=opts.combo||0,pitch=[1,1.12,.92][combo%3]
+   const out=makeOut(state.sfxBus,sp,.38,now,dur)
+   const o1=ctx.createOscillator();o1.type='sawtooth'
+   o1.frequency.setValueAtTime(baseF*pitch,now)
+   o1.frequency.linearRampToValueAtTime(baseF*1.65*pitch,now+.09)
+   o1.frequency.exponentialRampToValueAtTime(baseF*.88*pitch,now+dur)
+   const o2=ctx.createOscillator();o2.type='triangle'
+   o2.frequency.setValueAtTime(baseF*2.02*pitch,now)
+   o2.frequency.linearRampToValueAtTime(baseF*3.35*pitch,now+.09)
+   o2.frequency.exponentialRampToValueAtTime(baseF*1.75*pitch,now+dur)
+   const f=ctx.createBiquadFilter();f.type='bandpass'
+   f.frequency.setValueAtTime(260,now);f.frequency.exponentialRampToValueAtTime(860,now+.08)
+   f.frequency.exponentialRampToValueAtTime(210,now+dur);f.Q.value=2.2
+   const eg=ctx.createGain()
+   eg.gain.setValueAtTime(.02,now);eg.gain.linearRampToValueAtTime(.85,now+.06)
+   eg.gain.exponentialRampToValueAtTime(.001,now+dur)
+   o1.connect(f);o2.connect(f);f.connect(eg);eg.connect(out)
+   o1.start(now);o2.start(now);o1.stop(now+dur+.02);o2.stop(now+dur+.02)
+   // Plasma sizzle crackle on contact
+   const sizz=noiseSrc(state.whiteBuf,now+.04,.16,1.6)
+   const sf=ctx.createBiquadFilter();sf.type='bandpass';sf.frequency.setValueAtTime(3600,now+.04);sf.Q.value=2.0
+   const sg=ctx.createGain();sg.gain.setValueAtTime(.32,now+.04);sg.gain.exponentialRampToValueAtTime(.001,now+.19)
+   sizz.connect(sf);sf.connect(sg);sg.connect(out)
+  }
+ }
+
+ function playHeroPower(k,x,y,tx,ty){
+  logEvent('hero_power_'+k)
+  if(!canPlay('hp_'+k,120))return
+  const sp=spatial((x+tx)/2,(y+ty)/2,2200)
+  if(sp.gain<.04)return
+  const ctx=state.ctx,now=ctx.currentTime
+
+  if(k===22){
+   // CHEWBACCA: Wookiee War Roar + Triple Bowcaster Overload!
+   const out=makeOut(state.sfxBus,sp,.48,now,1.15)
+   // Synthesized throaty Wookiee formant roar
+   const growl=ctx.createOscillator();growl.type='sawtooth'
+   growl.frequency.setValueAtTime(145,now)
+   growl.frequency.linearRampToValueAtTime(285,now+.22)
+   growl.frequency.linearRampToValueAtTime(240,now+.55)
+   growl.frequency.exponentialRampToValueAtTime(112,now+.92)
+   const vib=ctx.createOscillator();vib.frequency.value=27
+   const vibG=ctx.createGain();vibG.gain.value=18
+   vib.connect(vibG);vibG.connect(growl.frequency)
+   const f1=ctx.createBiquadFilter();f1.type='bandpass';f1.frequency.setValueAtTime(520,now)
+   f1.frequency.linearRampToValueAtTime(920,now+.3);f1.frequency.linearRampToValueAtTime(420,now+.9);f1.Q.value=3.2
+   const f2=ctx.createBiquadFilter();f2.type='bandpass';f2.frequency.setValueAtTime(1350,now)
+   f2.frequency.linearRampToValueAtTime(1900,now+.28);f2.Q.value=3.8
+   const eg=ctx.createGain()
+   eg.gain.setValueAtTime(.01,now);eg.gain.linearRampToValueAtTime(.72,now+.09)
+   eg.gain.setValueAtTime(.65,now+.58);eg.gain.exponentialRampToValueAtTime(.001,now+.96)
+   growl.connect(f1);growl.connect(f2);f1.connect(eg);f2.connect(eg);eg.connect(out)
+   growl.start(now);vib.start(now);growl.stop(now+.98);vib.stop(now+.98)
+   // Triple emerald plasma salvo + shock boom
+   for(const off of [.06,.14,.22])playBlaster({k:22},x,y,{delay:off})
+   playExplosion(tx,ty,64,{delay:.24})
+  }else if(k===23){
+   // LUKE SKYWALKER: Force Dash + Telekinetic Force Push Shockwave!
+   const out=makeOut(state.sfxBus,sp,.50,now,1.05)
+   // Sub-bass Force compression & telekinetic push boom
+   const sub=ctx.createOscillator();sub.type='sine'
+   sub.frequency.setValueAtTime(190,now);sub.frequency.exponentialRampToValueAtTime(34,now+.58)
+   const sg=ctx.createGain();sg.gain.setValueAtTime(.95,now);sg.gain.exponentialRampToValueAtTime(.001,now+.65)
+   sub.connect(sg);sg.connect(out);sub.start(now);sub.stop(now+.68)
+   // Ethereal shimmering cyan Force wave whoosh
+   const ns=noiseSrc(state.pinkBuf,now,.75,1.0)
+   const nf=ctx.createBiquadFilter();nf.type='bandpass'
+   nf.frequency.setValueAtTime(2200,now);nf.frequency.exponentialRampToValueAtTime(180,now+.68);nf.Q.value=2.0
+   const ng=ctx.createGain();ng.gain.setValueAtTime(.85,now);ng.gain.exponentialRampToValueAtTime(.001,now+.72)
+   ns.connect(nf);nf.connect(ng);ng.connect(out)
+   // Shimmering Jedi harmonic chord
+   for(const freq of [330,495,660]){
+    const h=ctx.createOscillator();h.type='triangle';h.frequency.setValueAtTime(freq,now)
+    h.frequency.exponentialRampToValueAtTime(freq*.72,now+.72)
+    const hg=ctx.createGain();hg.gain.setValueAtTime(.14,now);hg.gain.exponentialRampToValueAtTime(.001,now+.74)
+    h.connect(hg);hg.connect(out);h.start(now);h.stop(now+.76)
+   }
+  }else if(k===24){
+   // BOBA FETT: Jetpack Thruster Burst + Concussion Rocket Salvo + Thermal Fire!
+   const out=makeOut(state.sfxBus,sp,.48,now,1.2)
+   // Rocket launch shriek + propellant hiss
+   const jet=noiseSrc(state.pinkBuf,now,.52,1.2)
+   const jf=ctx.createBiquadFilter();jf.type='bandpass'
+   jf.frequency.setValueAtTime(1800,now);jf.frequency.exponentialRampToValueAtTime(520,now+.48);jf.Q.value=1.4
+   const jg=ctx.createGain();jg.gain.setValueAtTime(.72,now);jg.gain.exponentialRampToValueAtTime(.001,now+.50)
+   jet.connect(jf);jf.connect(jg);jg.connect(out)
+   for(const off of [0,.09,.17]){
+    const w=ctx.createOscillator();w.type='sawtooth'
+    w.frequency.setValueAtTime(980,now+off);w.frequency.exponentialRampToValueAtTime(340,now+off+.26)
+    const wg=ctx.createGain();wg.gain.setValueAtTime(.22,now+off);wg.gain.exponentialRampToValueAtTime(.001,now+off+.27)
+    w.connect(wg);wg.connect(out);w.start(now+off);w.stop(now+off+.29)
+   }
+   playExplosion(tx,ty,74,{delay:.24})
+  }else if(k===25){
+   // DARTH VADER: Dark Side Force Choke & Telekinetic Crush!
+   const out=makeOut(state.sfxBus,sp,.52,now,1.55)
+   // Deep Dark Side ominous sub-bass gravity vortex
+   const sub=ctx.createOscillator();sub.type='sine'
+   sub.frequency.setValueAtTime(62,now);sub.frequency.linearRampToValueAtTime(36,now+1.35)
+   const sg=ctx.createGain()
+   sg.gain.setValueAtTime(.01,now);sg.gain.linearRampToValueAtTime(.95,now+.16)
+   sg.gain.setValueAtTime(.85,now+1.05);sg.gain.exponentialRampToValueAtTime(.001,now+1.45)
+   sub.connect(sg);sg.connect(out);sub.start(now);sub.stop(now+1.48)
+   // Ominous dissonant dark tritone + pressurized metallic hull/armor crush
+   for(const [freq,endF] of [[110,82],[155.5,116]]){
+    const o=ctx.createOscillator();o.type='sawtooth'
+    o.frequency.setValueAtTime(freq,now);o.frequency.linearRampToValueAtTime(endF,now+1.35)
+    const f=ctx.createBiquadFilter();f.type='lowpass';f.frequency.setValueAtTime(420,now)
+    f.frequency.linearRampToValueAtTime(160,now+1.35)
+    const og=ctx.createGain();og.gain.setValueAtTime(.01,now);og.gain.linearRampToValueAtTime(.28,now+.22)
+    og.gain.exponentialRampToValueAtTime(.001,now+1.42)
+    o.connect(f);f.connect(og);og.connect(out);o.start(now);o.stop(now+1.44)
+   }
+   const crush=noiseSrc(state.brownBuf,now+.08,1.25,.8)
+   const cf=ctx.createBiquadFilter();cf.type='bandpass';cf.frequency.setValueAtTime(280,now+.08);cf.Q.value=2.4
+   const cg=ctx.createGain();cg.gain.setValueAtTime(.01,now+.08);cg.gain.linearRampToValueAtTime(.65,now+.35)
+   cg.gain.exponentialRampToValueAtTime(.001,now+1.32)
+   crush.connect(cf);cf.connect(cg);cg.connect(out)
+  }
+ }
+
+ function playVaderBreath(x,y){
+  logEvent('vader_breath')
+  if(!canPlay('vader_breath',3100))return
+  const sp=spatial(x,y,950)
+  if(sp.gain<.12)return
+  const ctx=state.ctx,now=ctx.currentTime
+  const out=makeOut(state.sfxBus,sp,.22,now,2.1)
+  // Classic mechanical respirator: hollow metallic inhale (0..0.78s), pause, darker exhale (0.98..1.85s)
+  for(const [t0,dur,f0,f1,vol] of [[now,.76,740,920,.65],[now+.96,.85,560,410,.58]]){
+   const ns=noiseSrc(state.pinkBuf,t0,dur,1)
+   const bp=ctx.createBiquadFilter();bp.type='bandpass';bp.frequency.setValueAtTime(f0,t0)
+   bp.frequency.linearRampToValueAtTime(f1,t0+dur);bp.Q.value=5.2
+   const bp2=ctx.createBiquadFilter();bp2.type='bandpass';bp2.frequency.setValueAtTime(f0*2.15,t0);bp2.Q.value=6.0
+   const g=ctx.createGain()
+   g.gain.setValueAtTime(.001,t0);g.gain.linearRampToValueAtTime(vol,t0+.14)
+   g.gain.setValueAtTime(vol*.85,t0+dur-.18);g.gain.exponentialRampToValueAtTime(.001,t0+dur)
+   ns.connect(bp);ns.connect(bp2);bp.connect(g);bp2.connect(g);g.connect(out)
+  }
+ }
+
+ // ==========================================================================
+ // 3. LOCOMOTION & FOOTSTEP ANIMATIONS (synced to stepTrail!)
+ // ==========================================================================
+ function playFootstep(u,x,y){
+  const k=u.k
+  if(k===3){
+   // AT-AT MASSIVE HYDRAULIC WALKING STOMP!
+   logEvent('step_atat')
+   if(!canPlay('st_atat_'+u.id,240))return
+   const sp=spatial(x,y,1950)
+   if(sp.gain<.025)return
+   const ctx=state.ctx,now=ctx.currentTime
+   const out=makeOut(state.sfxBus,sp,.40,now,.52)
+   // 1. Sub-bass seismic ground impact
+   const sub=ctx.createOscillator();sub.type='sine'
+   sub.frequency.setValueAtTime(76*(.94+Math.random()*.12),now)
+   sub.frequency.exponentialRampToValueAtTime(25,now+.34)
+   const sg=ctx.createGain();sg.gain.setValueAtTime(.95,now);sg.gain.exponentialRampToValueAtTime(.001,now+.38)
+   sub.connect(sg);sg.connect(out);sub.start(now);sub.stop(now+.40)
+   // 2. Heavy hydraulic leg servo / mechanical gear grind
+   const hyd=ctx.createOscillator();hyd.type='sawtooth'
+   hyd.frequency.setValueAtTime(162,now);hyd.frequency.exponentialRampToValueAtTime(82,now+.22)
+   const hf=ctx.createBiquadFilter();hf.type='bandpass';hf.frequency.setValueAtTime(340,now);hf.Q.value=3.0
+   const hg=ctx.createGain();hg.gain.setValueAtTime(.22,now);hg.gain.exponentialRampToValueAtTime(.001,now+.24)
+   hyd.connect(hf);hf.connect(hg);hg.connect(out);hyd.start(now);hyd.stop(now+.26)
+   // 3. Packed snow crush + metallic footplate clank
+   const cr=noiseSrc(state.brownBuf,now,.26,.85)
+   const cf=ctx.createBiquadFilter();cf.type='lowpass';cf.frequency.setValueAtTime(420,now)
+   const cg=ctx.createGain();cg.gain.setValueAtTime(.55,now);cg.gain.exponentialRampToValueAtTime(.001,now+.25)
+   cr.connect(cf);cf.connect(cg);cg.connect(out)
+  }else if(k===4){
+   // AT-ST Mechanical Scout Walker Step
+   logEvent('step_atst')
+   if(!canPlay('st_atst',160))return
+   const sp=spatial(x,y,1350)
+   if(sp.gain<.035)return
+   const ctx=state.ctx,now=ctx.currentTime
+   const out=makeOut(state.sfxBus,sp,.24,now,.24)
+   const sub=ctx.createOscillator();sub.type='sine'
+   sub.frequency.setValueAtTime(125,now);sub.frequency.exponentialRampToValueAtTime(44,now+.15)
+   const sg=ctx.createGain();sg.gain.setValueAtTime(.72,now);sg.gain.exponentialRampToValueAtTime(.001,now+.17)
+   sub.connect(sg);sg.connect(out);sub.start(now);sub.stop(now+.18)
+   const cl=noiseSrc(state.pinkBuf,now,.09,1.2)
+   const cf=ctx.createBiquadFilter();cf.type='bandpass';cf.frequency.value=680;cf.Q.value=2.0
+   const cg=ctx.createGain();cg.gain.setValueAtTime(.28,now);cg.gain.exponentialRampToValueAtTime(.001,now+.085)
+   cl.connect(cf);cf.connect(cg);cg.connect(out)
+  }else if(k===5||k===10||k===24){
+   // Repulsor / Jetpack glide pulse (very subtle, heavily throttled)
+   logEvent('step_air')
+   if(!canPlay('st_air',280))return
+   const sp=spatial(x,y,1100)
+   if(sp.gain<.08)return
+   const ctx=state.ctx,now=ctx.currentTime
+   const out=makeOut(state.sfxBus,sp,k===24?.10:.13,now,.24)
+   const ns=noiseSrc(state.pinkBuf,now,.20,k===5?1.45:1.15)
+   const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.value=k===5?740:k===24?1120:540;f.Q.value=1.8
+   const g=ctx.createGain();g.gain.setValueAtTime(.01,now);g.gain.linearRampToValueAtTime(.32,now+.05)
+   g.gain.exponentialRampToValueAtTime(.001,now+.21)
+   ns.connect(f);f.connect(g);g.connect(out)
+  }else{
+   // Infantry & Hero Snow Boot Crunch (soft, crisp, only audible when nearby/zoomed in)
+   logEvent('step_snow')
+   if(!canPlay('st_snow',115))return
+   const sp=spatial(x,y,720)
+   if(sp.gain<.12)return
+   const ctx=state.ctx,now=ctx.currentTime
+   const heavy=k===22||k===25
+   const out=makeOut(state.sfxBus,sp,heavy?.11:.065,now,.08)
+   const cr=noiseSrc(state.pinkBuf,now,.055,heavy?.95:1.35)
+   const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(heavy?1450:2300,now);f.Q.value=1.5
+   const g=ctx.createGain();g.gain.setValueAtTime(.55,now);g.gain.exponentialRampToValueAtTime(.001,now+.052)
+   cr.connect(f);f.connect(g);g.connect(out)
+  }
+ }
+
+ // ==========================================================================
+ // 4. PHOTOREALISTIC MULTI-STAGE VEHICLE EXPLOSIONS
+ // ==========================================================================
+ function playExplosion(x,y,size=42,opts={}){
+  const big=size>=58||!!opts.vehicle
+  logEvent(big?'explosion_big':'explosion_small')
+  const delay=Math.max(0,opts.delay||0)
+  if(!canPlay(big?'exp_big':'exp_sm',big?55:45))return
+  const sp=spatial(x,y,big?2700:1800)
+  if(sp.gain<.02)return
+  const ctx=state.ctx,now=ctx.currentTime+delay
+  const scale=clamp(size/85,.35,1.55)
+  const dur=(opts.quick?.55:big?2.1:1.25)*Math.min(1.25,scale+.25)
+  const out=makeOut(state.sfxBus,sp,clamp(.28+.32*scale,.26,.68),now,dur)
+
+  // 1. Supersonic initial crack transient
+  const crk=noiseSrc(state.whiteBuf,now,.09,1.3)
+  const cf=ctx.createBiquadFilter();cf.type='bandpass';cf.frequency.setValueAtTime(2400,now)
+  cf.frequency.exponentialRampToValueAtTime(320,now+.085);cf.Q.value=.9
+  const cg=ctx.createGain();cg.gain.setValueAtTime(.85,now);cg.gain.exponentialRampToValueAtTime(.001,now+.088)
+  crk.connect(cf);cf.connect(cg);cg.connect(out)
+
+  // 2. Deep chest-thumping sub-bass shockwave drop
+  const sub=ctx.createOscillator();sub.type='sine'
+  sub.frequency.setValueAtTime(big?108:145,now)
+  sub.frequency.exponentialRampToValueAtTime(big?22:36,now+Math.min(.95,dur*.55))
+  const sg=ctx.createGain()
+  sg.gain.setValueAtTime(big?1.0:.75,now);sg.gain.exponentialRampToValueAtTime(.001,now+Math.min(1.2,dur*.65))
+  sub.connect(sg);sg.connect(out);sub.start(now);sub.stop(now+Math.min(1.25,dur*.7))
+
+  // 3. Roiling fireball & diesel fuel detonation bloom (layered brown + pink noise)
+  const boom=noiseSrc(state.brownBuf,now+.01,dur,big?.75:1.0)
+  const bf=ctx.createBiquadFilter();bf.type='lowpass'
+  bf.frequency.setValueAtTime(big?950:1300,now+.01)
+  bf.frequency.exponentialRampToValueAtTime(110,now+dur)
+  const bg=ctx.createGain()
+  bg.gain.setValueAtTime(.05,now+.01);bg.gain.linearRampToValueAtTime(.95,now+.05)
+  bg.gain.exponentialRampToValueAtTime(.001,now+dur)
+  boom.connect(bf);bf.connect(bg);bg.connect(out)
+
+  const roar=noiseSrc(state.pinkBuf,now+.02,dur*.82,1.0)
+  const rf=ctx.createBiquadFilter();rf.type='bandpass'
+  rf.frequency.setValueAtTime(680,now+.02);rf.frequency.exponentialRampToValueAtTime(140,now+dur*.8)
+  rf.Q.value=.8
+  const rg=ctx.createGain();rg.gain.setValueAtTime(.55,now+.02);rg.gain.exponentialRampToValueAtTime(.001,now+dur*.82)
+  roar.connect(rf);rf.connect(rg);rg.connect(out)
+
+  // 4. Metallic hull tearing & whistling shrapnel debris pings for vehicles/walkers
+  if(big&&!opts.quick){
+   for(let i=0;i<3;i++){
+    const t0=now+.06+i*.11+Math.random()*.06
+    const sh=ctx.createOscillator();sh.type='triangle'
+    const f0=900+Math.random()*1400
+    sh.frequency.setValueAtTime(f0,t0);sh.frequency.exponentialRampToValueAtTime(f0*.42,t0+.22)
+    const shg=ctx.createGain();shg.gain.setValueAtTime(.14,t0);shg.gain.exponentialRampToValueAtTime(.001,t0+.24)
+    sh.connect(shg);shg.connect(out);sh.start(t0);sh.stop(t0+.25)
+   }
+  }
+ }
+
+ // ==========================================================================
+ // 5. SNOWSPEEDER TOW CABLE, AT-AT KNEELING COLLAPSE & A-WING KILL PASS
+ // ==========================================================================
+ function playTow(stage,x,y){
+  logEvent('tow_'+stage)
+  if(!canPlay('tow_'+stage,80))return
+  const sp=spatial(x,y,2400)
+  if(sp.gain<.03)return
+  const ctx=state.ctx,now=ctx.currentTime
+
+  if(stage==='harpoon'){
+   // Pneumatic harpoon launch + steel cable zip + heavy metallic leg clang!
+   const out=makeOut(state.sfxBus,sp,.44,now,.52)
+   const thump=ctx.createOscillator();thump.type='sine'
+   thump.frequency.setValueAtTime(220,now);thump.frequency.exponentialRampToValueAtTime(58,now+.11)
+   const tg=ctx.createGain();tg.gain.setValueAtTime(.85,now);tg.gain.exponentialRampToValueAtTime(.001,now+.13)
+   thump.connect(tg);tg.connect(out);thump.start(now);thump.stop(now+.14)
+   // Steel cable zip + metallic anchor clang
+   const zip=noiseSrc(state.whiteBuf,now+.02,.18,2.2)
+   const zf=ctx.createBiquadFilter();zf.type='bandpass';zf.frequency.setValueAtTime(3600,now+.02)
+   zf.frequency.exponentialRampToValueAtTime(1400,now+.18);zf.Q.value=4.5
+   const zg=ctx.createGain();zg.gain.setValueAtTime(.45,now+.02);zg.gain.exponentialRampToValueAtTime(.001,now+.19)
+   zip.connect(zf);zf.connect(zg);zg.connect(out)
+   for(const f of [1180,1740,2620]){
+    const m=ctx.createOscillator();m.type='triangle';m.frequency.setValueAtTime(f,now+.07)
+    const mg=ctx.createGain();mg.gain.setValueAtTime(.22,now+.07);mg.gain.exponentialRampToValueAtTime(.001,now+.42)
+    m.connect(mg);mg.connect(out);m.start(now+.07);m.stop(now+.44)
+   }
+  }else if(stage==='lap'){
+   // Taut braided steel cable tension creak + winch ratchet click
+   const out=makeOut(state.sfxBus,sp,.26,now,.35)
+   const wire=ctx.createOscillator();wire.type='sawtooth'
+   wire.frequency.setValueAtTime(340,now);wire.frequency.exponentialRampToValueAtTime(520,now+.22)
+   const wf=ctx.createBiquadFilter();wf.type='bandpass';wf.frequency.value=920;wf.Q.value=5.5
+   const wg=ctx.createGain();wg.gain.setValueAtTime(.26,now);wg.gain.exponentialRampToValueAtTime(.001,now+.26)
+   wire.connect(wf);wf.connect(wg);wg.connect(out);wire.start(now);wire.stop(now+.28)
+  }else if(stage==='detach'){
+   // Cable release snap + AT-AT stressed hydraulic buckling groan as legs lose balance!
+   const out=makeOut(state.sfxBus,sp,.48,now,1.15)
+   // Sharp metallic release snap
+   const snap=ctx.createOscillator();snap.type='triangle'
+   snap.frequency.setValueAtTime(1950,now);snap.frequency.exponentialRampToValueAtTime(380,now+.12)
+   const snG=ctx.createGain();snG.gain.setValueAtTime(.55,now);snG.gain.exponentialRampToValueAtTime(.001,now+.14)
+   snap.connect(snG);snG.connect(out);snap.start(now);snap.stop(now+.15)
+   // Heavy buckling industrial hydraulic groan descending over 1.0s
+   const gr1=ctx.createOscillator();gr1.type='sawtooth'
+   gr1.frequency.setValueAtTime(195,now+.05);gr1.frequency.exponentialRampToValueAtTime(52,now+1.05)
+   const gr2=ctx.createOscillator();gr2.type='sawtooth'
+   gr2.frequency.setValueAtTime(142,now+.05);gr2.frequency.exponentialRampToValueAtTime(39,now+1.05)
+   const gf=ctx.createBiquadFilter();gf.type='bandpass';gf.frequency.setValueAtTime(480,now+.05)
+   gf.frequency.exponentialRampToValueAtTime(110,now+1.05);gf.Q.value=3.2
+   const gg=ctx.createGain();gg.gain.setValueAtTime(.01,now+.05);gg.gain.linearRampToValueAtTime(.62,now+.22)
+   gg.gain.exponentialRampToValueAtTime(.001,now+1.10)
+   gr1.connect(gf);gr2.connect(gf);gf.connect(gg);gg.connect(out)
+   gr1.start(now+.05);gr2.start(now+.05);gr1.stop(now+1.12);gr2.stop(now+1.12)
+  }else if(stage==='kneel'){
+   // MASSIVE AT-AT KNEE SLAM INTO HOTH SNOW: seismic crunch + heavy steel impact + snow plume!
+   const out=makeOut(state.sfxBus,sp,.62,now,1.35)
+   const sub=ctx.createOscillator();sub.type='sine'
+   sub.frequency.setValueAtTime(92,now);sub.frequency.exponentialRampToValueAtTime(20,now+.72)
+   const sg=ctx.createGain();sg.gain.setValueAtTime(1.0,now);sg.gain.exponentialRampToValueAtTime(.001,now+.78)
+   sub.connect(sg);sg.connect(out);sub.start(now);sub.stop(now+.80)
+   // Heavy metallic knee-plate slam & armor shudder
+   const cr=noiseSrc(state.brownBuf,now,.95,.7)
+   const cf=ctx.createBiquadFilter();cf.type='lowpass';cf.frequency.setValueAtTime(620,now)
+   cf.frequency.exponentialRampToValueAtTime(95,now+.90)
+   const cg=ctx.createGain();cg.gain.setValueAtTime(.92,now);cg.gain.exponentialRampToValueAtTime(.001,now+.92)
+   cr.connect(cf);cf.connect(cg);cg.connect(out)
+   // Snow blast plume whoosh
+   const snow=noiseSrc(state.pinkBuf,now+.03,.72,1.1)
+   const sf=ctx.createBiquadFilter();sf.type='bandpass';sf.frequency.setValueAtTime(1250,now+.03)
+   sf.frequency.exponentialRampToValueAtTime(340,now+.72);sf.Q.value=.9
+   const sng=ctx.createGain();sng.gain.setValueAtTime(.55,now+.03);sng.gain.exponentialRampToValueAtTime(.001,now+.72)
+   snow.connect(sf);sf.connect(sng);sng.connect(out)
+   for(const f of [260,415,610]){
+    const m=ctx.createOscillator();m.type='square';m.frequency.setValueAtTime(f,now)
+    m.frequency.exponentialRampToValueAtTime(f*.72,now+.35)
+    const mf=ctx.createBiquadFilter();mf.type='bandpass';mf.frequency.value=f;mf.Q.value=4.5
+    const mg=ctx.createGain();mg.gain.setValueAtTime(.16,now);mg.gain.exponentialRampToValueAtTime(.001,now+.38)
+    m.connect(mf);mf.connect(mg);mg.connect(out);m.start(now);m.stop(now+.40)
+   }
+  }
+ }
+
+ // ==========================================================================
+ // 6. STARFIGHTER FLYBYS (X-WING, A-WING, TIE BOMBER) & CARRIER LANDINGS
+ // ==========================================================================
+ function playFlyby(kind,x,y){
+  logEvent('flyby_'+kind)
+  if(!canPlay('fly_'+kind,300))return
+  const sp=spatial(x,y,3400)
+  const effSp={gain:Math.max(.26,sp.gain),pan:sp.pan,lp:Math.max(4200,sp.lp)}
+  const ctx=state.ctx,now=ctx.currentTime
+  const dur=kind==='awing'?3.3:4.2
+  const out=makeOut(state.sfxBus,effSp,.46,now,dur)
+  const pan=ctx.createStereoPanner?ctx.createStereoPanner():null
+  const dest=pan||out
+  if(pan){
+   const dir=kind==='tie'?1:-1
+   pan.pan.setValueAtTime(dir*.85,now)
+   pan.pan.linearRampToValueAtTime(-dir*.85,now+dur)
+   pan.connect(out)
+  }
+
+  if(kind==='tie'){
+   // ICONIC TIE FIGHTER / BOMBER TWIN-ION SCREECH!
+   const peak=now+2.1
+   const o1=ctx.createOscillator();o1.type='sawtooth'
+   const o2=ctx.createOscillator();o2.type='sawtooth'
+   o1.frequency.setValueAtTime(640,now);o1.frequency.linearRampToValueAtTime(590,peak)
+   o1.frequency.exponentialRampToValueAtTime(220,now+dur)
+   o2.frequency.setValueAtTime(698,now);o2.frequency.linearRampToValueAtTime(642,peak)
+   o2.frequency.exponentialRampToValueAtTime(244,now+dur)
+   const f=ctx.createBiquadFilter();f.type='bandpass'
+   f.frequency.setValueAtTime(1450,now);f.frequency.linearRampToValueAtTime(1950,peak)
+   f.frequency.exponentialRampToValueAtTime(480,now+dur);f.Q.value=4.8
+   const g=ctx.createGain()
+   g.gain.setValueAtTime(.001,now);g.gain.exponentialRampToValueAtTime(.52,peak-.15)
+   g.gain.exponentialRampToValueAtTime(.001,now+dur)
+   o1.connect(f);o2.connect(f);f.connect(g);g.connect(dest)
+   o1.start(now);o2.start(now);o1.stop(now+dur+.04);o2.stop(now+dur+.04)
+   const air=noiseSrc(state.pinkBuf,now,dur,1.3)
+   const af=ctx.createBiquadFilter();af.type='bandpass';af.frequency.setValueAtTime(980,now)
+   af.frequency.linearRampToValueAtTime(1650,peak);af.frequency.exponentialRampToValueAtTime(340,now+dur);af.Q.value=2.0
+   const ag=ctx.createGain();ag.gain.setValueAtTime(.001,now);ag.gain.exponentialRampToValueAtTime(.48,peak)
+   ag.gain.exponentialRampToValueAtTime(.001,now+dur)
+   air.connect(af);af.connect(ag);ag.connect(dest)
+  }else{
+   // X-wing (4-engine) or A-wing (razor-fast twin interceptor) roaring starfighter Doppler pass!
+   const isA=kind==='awing',peak=now+(isA?1.85:2.25)
+   const jet=noiseSrc(state.pinkBuf,now,dur,isA?1.45:1.15)
+   const jf=ctx.createBiquadFilter();jf.type='bandpass'
+   jf.frequency.setValueAtTime(isA?1350:920,now)
+   jf.frequency.linearRampToValueAtTime(isA?2400:1700,peak)
+   jf.frequency.exponentialRampToValueAtTime(260,now+dur);jf.Q.value=1.6
+   const jg=ctx.createGain()
+   jg.gain.setValueAtTime(.001,now);jg.gain.exponentialRampToValueAtTime(.85,peak)
+   jg.gain.exponentialRampToValueAtTime(.001,now+dur)
+   jet.connect(jf);jf.connect(jg);jg.connect(dest)
+
+   const turb=ctx.createOscillator();turb.type='sawtooth'
+   turb.frequency.setValueAtTime(isA?420:290,now)
+   turb.frequency.linearRampToValueAtTime(isA?460:315,peak-.1)
+   turb.frequency.exponentialRampToValueAtTime(isA?160:115,now+dur)
+   const tf=ctx.createBiquadFilter();tf.type='bandpass';tf.frequency.setValueAtTime(isA?1100:680,now);tf.Q.value=3.2
+   const tg=ctx.createGain();tg.gain.setValueAtTime(.001,now);tg.gain.exponentialRampToValueAtTime(.24,peak)
+   tg.gain.exponentialRampToValueAtTime(.001,now+dur)
+   turb.connect(tf);tf.connect(tg);tg.connect(dest)
+   turb.start(now);turb.stop(now+dur+.04)
+  }
+ }
+
+ function playAwingShot(x,y){
+  logEvent('awing_shot')
+  if(!canPlay('aw_shot',45))return
+  const sp=spatial(x,y,2400)
+  if(sp.gain<.04)return
+  const ctx=state.ctx,now=ctx.currentTime
+  const out=makeOut(state.sfxBus,sp,.34,now,.22)
+  const jit=.94+Math.random()*.12
+  const osc=ctx.createOscillator();osc.type='sawtooth'
+  osc.frequency.setValueAtTime(1880*jit,now);osc.frequency.exponentialRampToValueAtTime(260*jit,now+.15)
+  const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(1950,now)
+  f.frequency.exponentialRampToValueAtTime(420,now+.15);f.Q.value=1.8
+  const eg=ctx.createGain();eg.gain.setValueAtTime(.75,now);eg.gain.exponentialRampToValueAtTime(.001,now+.17)
+  osc.connect(f);f.connect(eg);eg.connect(out);osc.start(now);osc.stop(now+.18)
+ }
+
+ function playCarrier(stage,x,y){
+  logEvent('carrier_'+stage)
+  if(!canPlay('car_'+stage,250))return
+  const sp=spatial(x,y,3200)
+  const effSp={gain:Math.max(.18,sp.gain),pan:sp.pan,lp:Math.max(2400,sp.lp)}
+  const ctx=state.ctx,now=ctx.currentTime
+
+  if(stage==='descent'){
+   // Deep atmospheric retro-thruster descent roar (~3.9s)
+   const dur=3.9
+   const out=makeOut(state.sfxBus,effSp,.42,now,dur)
+   const thr=noiseSrc(state.brownBuf,now,dur,.75)
+   const f=ctx.createBiquadFilter();f.type='lowpass'
+   f.frequency.setValueAtTime(220,now);f.frequency.linearRampToValueAtTime(640,now+3.2)
+   f.frequency.exponentialRampToValueAtTime(140,now+dur)
+   const g=ctx.createGain();g.gain.setValueAtTime(.01,now);g.gain.linearRampToValueAtTime(.85,now+1.6)
+   g.gain.setValueAtTime(.75,now+3.3);g.gain.exponentialRampToValueAtTime(.001,now+dur)
+   thr.connect(f);f.connect(g);g.connect(out)
+   // Turbine whistle
+   const wh=ctx.createOscillator();wh.type='triangle'
+   wh.frequency.setValueAtTime(340,now);wh.frequency.exponentialRampToValueAtTime(115,now+dur)
+   const wg=ctx.createGain();wg.gain.setValueAtTime(.005,now);wg.gain.linearRampToValueAtTime(.14,now+2.2)
+   wg.gain.exponentialRampToValueAtTime(.001,now+dur)
+   wh.connect(wg);wg.connect(out);wh.start(now);wh.stop(now+dur+.03)
+  }else if(stage==='touchdown'){
+   // Massive carrier landing struts compressing + hydraulic ramp hiss!
+   const out=makeOut(state.sfxBus,effSp,.52,now,1.15)
+   const sub=ctx.createOscillator();sub.type='sine'
+   sub.frequency.setValueAtTime(74,now);sub.frequency.exponentialRampToValueAtTime(22,now+.55)
+   const sg=ctx.createGain();sg.gain.setValueAtTime(.95,now);sg.gain.exponentialRampToValueAtTime(.001,now+.62)
+   sub.connect(sg);sg.connect(out);sub.start(now);sub.stop(now+.64)
+   // Hydraulic air-brake hiss as ramp lowers
+   const hiss=noiseSrc(state.pinkBuf,now+.16,.85,1.4)
+   const hf=ctx.createBiquadFilter();hf.type='highpass';hf.frequency.value=1400
+   const hg=ctx.createGain();hg.gain.setValueAtTime(.01,now+.16);hg.gain.linearRampToValueAtTime(.32,now+.30)
+   hg.gain.exponentialRampToValueAtTime(.001,now+1.0)
+   hiss.connect(hf);hf.connect(hg);hg.connect(out)
+  }else if(stage==='freighter'){
+   // Millennium Falcon / Light Freighter / Imperial Shuttle sublight thruster whoosh
+   const dur=2.2
+   const out=makeOut(state.sfxBus,sp,.30,now,dur)
+   const thr=noiseSrc(state.pinkBuf,now,dur,.95)
+   const f=ctx.createBiquadFilter();f.type='bandpass'
+   f.frequency.setValueAtTime(240,now);f.frequency.exponentialRampToValueAtTime(760,now+.9)
+   f.frequency.exponentialRampToValueAtTime(190,now+dur);f.Q.value=1.5
+   const g=ctx.createGain();g.gain.setValueAtTime(.01,now);g.gain.linearRampToValueAtTime(.72,now+.65)
+   g.gain.exponentialRampToValueAtTime(.001,now+dur)
+   thr.connect(f);f.connect(g);g.connect(out)
+  }else if(stage==='transform_complete'){
+   // Heavy industrial hydraulic lock + Imperial completion chord
+   const out=makeOut(state.sfxBus,effSp,.42,now,.95)
+   const clunk=ctx.createOscillator();clunk.type='sine'
+   clunk.frequency.setValueAtTime(135,now);clunk.frequency.exponentialRampToValueAtTime(42,now+.22)
+   const cg=ctx.createGain();cg.gain.setValueAtTime(.75,now);cg.gain.exponentialRampToValueAtTime(.001,now+.24)
+   clunk.connect(cg);cg.connect(out);clunk.start(now);clunk.stop(now+.25)
+   for(const [off,freq] of [[.08,220],[.20,261.6],[.32,329.6]]){
+    const o=ctx.createOscillator();o.type='triangle';o.frequency.setValueAtTime(freq,now+off)
+    const og=ctx.createGain();og.gain.setValueAtTime(.22,now+off);og.gain.exponentialRampToValueAtTime(.001,now+off+.55)
+    o.connect(og);og.connect(out);o.start(now+off);o.stop(now+off+.58)
+   }
+  }
+ }
+
+ // ==========================================================================
+ // 7. PLANETARY SHIELD, CONSTRUCTION, SALVAGE, LOGISTICS & UI CUES
+ // ==========================================================================
+ function playShield(kind,x,y){
+  logEvent('shield_'+kind)
+  if(!canPlay('sh_'+kind,kind==='cross'?180:kind==='hit'?140:300))return
+  const sp=spatial(x,y,kind==='down'||kind==='up'?3600:1500)
+  const effSp=kind==='down'||kind==='up'?{gain:Math.max(.32,sp.gain),pan:sp.pan,lp:14000}:sp
+  if(effSp.gain<.04)return
+  const ctx=state.ctx,now=ctx.currentTime
+
+  if(kind==='cross'){
+   // Electric force-field shimmer ripple as Rebel troops/speeders pass through the shield
+   const out=makeOut(state.sfxBus,effSp,.20,now,.42)
+   const o=ctx.createOscillator();o.type='sine'
+   o.frequency.setValueAtTime(280,now);o.frequency.exponentialRampToValueAtTime(640,now+.16)
+   o.frequency.exponentialRampToValueAtTime(190,now+.38)
+   const g=ctx.createGain();g.gain.setValueAtTime(.01,now);g.gain.linearRampToValueAtTime(.55,now+.08)
+   g.gain.exponentialRampToValueAtTime(.001,now+.40)
+   o.connect(g);g.connect(out);o.start(now);o.stop(now+.41)
+  }else if(kind==='hit'){
+   // Force-field deflection electric crackle
+   const out=makeOut(state.sfxBus,effSp,.26,now,.28)
+   const o=ctx.createOscillator();o.type='sawtooth'
+   o.frequency.setValueAtTime(480,now);o.frequency.exponentialRampToValueAtTime(125,now+.22)
+   const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.value=1100;f.Q.value=4.0
+   const g=ctx.createGain();g.gain.setValueAtTime(.55,now);g.gain.exponentialRampToValueAtTime(.001,now+.24)
+   o.connect(f);f.connect(g);g.connect(out);o.start(now);o.stop(now+.25)
+  }else if(kind==='down'||kind==='up'){
+   const up=kind==='up',dur=1.15
+   const out=makeOut(state.sfxBus,effSp,.44,now,dur)
+   const o1=ctx.createOscillator();o1.type='sawtooth'
+   o1.frequency.setValueAtTime(up?75:320,now);o1.frequency.exponentialRampToValueAtTime(up?310:42,now+dur)
+   const o2=ctx.createOscillator();o2.type='triangle'
+   o2.frequency.setValueAtTime(up?150:640,now);o2.frequency.exponentialRampToValueAtTime(up?620:84,now+dur)
+   const f=ctx.createBiquadFilter();f.type='lowpass';f.frequency.setValueAtTime(up?950:1200,now)
+   f.frequency.exponentialRampToValueAtTime(up?1400:180,now+dur)
+   const g=ctx.createGain();g.gain.setValueAtTime(.02,now);g.gain.linearRampToValueAtTime(.65,now+.15)
+   g.gain.exponentialRampToValueAtTime(.001,now+dur)
+   o1.connect(f);o2.connect(f);f.connect(g);g.connect(out)
+   o1.start(now);o2.start(now);o1.stop(now+dur+.03);o2.stop(now+dur+.03)
+  }
+ }
+
+ function playWeldSpark(x,y){
+  logEvent('weld_spark')
+  if(!canPlay('weld',210))return
+  const sp=spatial(x,y,950)
+  if(sp.gain<.08)return
+  const ctx=state.ctx,now=ctx.currentTime
+  const out=makeOut(state.sfxBus,sp,.16,now,.18)
+  const ns=noiseSrc(state.whiteBuf,now,.14,1.8)
+  const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(3200+Math.random()*2400,now);f.Q.value=4.5
+  const g=ctx.createGain();g.gain.setValueAtTime(.52,now);g.gain.exponentialRampToValueAtTime(.001,now+.13)
+  ns.connect(f);f.connect(g);g.connect(out)
+ }
+
+ function playEconomy(kind,x,y){
+  logEvent('eco_'+kind)
+  if(!canPlay('eco_'+kind,160))return
+  const ctx=state.ctx,now=ctx.currentTime
+  if(kind==='alloy'){
+   const sp=spatial(x,y,1050)
+   if(sp.gain<.12)return
+   const out=makeOut(state.sfxBus,sp,.18,now,.28)
+   for(const [off,f] of [[0,880],[.06,1320]]){
+    const o=ctx.createOscillator();o.type='sine';o.frequency.setValueAtTime(f,now+off)
+    const g=ctx.createGain();g.gain.setValueAtTime(.45,now+off);g.gain.exponentialRampToValueAtTime(.001,now+off+.18)
+    o.connect(g);g.connect(out);o.start(now+off);o.stop(now+off+.20)
+   }
+  }else if(kind==='credits'||kind==='hire'){
+   const out=makeOut(state.uiBus,null,.24,now,.42)
+   const notes=kind==='credits'?[[0,587.3],[.07,740],[.14,880],[.21,1174.6]]:[[0,523.3],[.07,659.3]]
+   for(const [off,f] of notes){
+    const o=ctx.createOscillator();o.type='triangle';o.frequency.setValueAtTime(f,now+off)
+    const g=ctx.createGain();g.gain.setValueAtTime(.42,now+off);g.gain.exponentialRampToValueAtTime(.001,now+off+.22)
+    o.connect(g);g.connect(out);o.start(now+off);o.stop(now+off+.24)
+   }
+  }
+ }
+
+ function playUI(kind,opts={}){
+  logEvent('ui_'+kind)
+  const gap=kind==='select'||kind==='order'?45:90
+  if(!canPlay('ui_'+kind,gap))return
+  const ctx=state.ctx,now=ctx.currentTime
+  const emp=(opts.side||activeSide)==='empire'
+
+  if(kind==='select'||kind==='select_group'){
+   const out=makeOut(state.uiBus,null,.22,now,.22)
+   const freqs=kind==='select_group'?(emp?[370,554,740]:[440,659,880]):(emp?[420,540]:[520,690])
+   freqs.forEach((f,i)=>{
+    const t0=now+i*.036
+    const o=ctx.createOscillator();o.type='triangle';o.frequency.setValueAtTime(f,t0)
+    const g=ctx.createGain();g.gain.setValueAtTime(.36,t0);g.gain.exponentialRampToValueAtTime(.001,t0+.11)
+    o.connect(g);g.connect(out);o.start(t0);o.stop(t0+.12)
+   })
+  }else if(kind==='order'||kind==='attack'){
+   const out=makeOut(state.uiBus,null,.20,now,.18)
+   const freqs=kind==='attack'?(emp?[340,260]:[620,440]):(emp?[460,390]:[580,720])
+   freqs.forEach((f,i)=>{
+    const t0=now+i*.038
+    const o=ctx.createOscillator();o.type=kind==='attack'?'sawtooth':'sine';o.frequency.setValueAtTime(f,t0)
+    const flt=ctx.createBiquadFilter();flt.type='lowpass';flt.frequency.value=1800
+    const g=ctx.createGain();g.gain.setValueAtTime(.32,t0);g.gain.exponentialRampToValueAtTime(.001,t0+.09)
+    o.connect(flt);flt.connect(g);g.connect(out);o.start(t0);o.stop(t0+.10)
+   })
+  }else if(kind==='queue'||kind==='place'){
+   const out=makeOut(state.uiBus,null,.24,now,.22)
+   const f0=kind==='place'?240:emp?380:490
+   const o=ctx.createOscillator();o.type='triangle';o.frequency.setValueAtTime(f0,now)
+   o.frequency.exponentialRampToValueAtTime(f0*(kind==='place'?.6:1.35),now+.12)
+   const g=ctx.createGain();g.gain.setValueAtTime(.45,now);g.gain.exponentialRampToValueAtTime(.001,now+.16)
+   o.connect(g);g.connect(out);o.start(now);o.stop(now+.17)
+  }else if(kind==='complete'||kind==='upgrade'){
+   const out=makeOut(state.uiBus,null,.28,now,.65)
+   const notes=kind==='upgrade'?(emp?[220,261.6,329.6,440]:[293.7,370,440,587.3]):(emp?[330,440]:[440,554.4,659.3])
+   notes.forEach((f,i)=>{
+    const t0=now+i*.075
+    const o=ctx.createOscillator();o.type='triangle';o.frequency.setValueAtTime(f,t0)
+    const g=ctx.createGain();g.gain.setValueAtTime(.38,t0);g.gain.exponentialRampToValueAtTime(.001,t0+.34)
+    o.connect(g);g.connect(out);o.start(t0);o.stop(t0+.36)
+   })
+  }else if(kind==='hero_spawn'){
+   // Cinematic Hero Arrival Fanfare (uplifting Rebel brass vs ominous Imperial minor brass!)
+   const out=makeOut(state.uiBus,null,.36,now,1.35)
+   const chord=emp?[[0,196,.45],[.18,196,.45],[.36,155.6,.55],[.58,233.1,.72]]:[[0,293.7,.42],[.14,440,.46],[.30,587.3,.78],[.30,370,.78]]
+   for(const [off,freq,dur] of chord){
+    const o=ctx.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(freq,now+off)
+    const flt=ctx.createBiquadFilter();flt.type='lowpass';flt.frequency.setValueAtTime(1400,now+off)
+    flt.frequency.exponentialRampToValueAtTime(480,now+off+dur)
+    const g=ctx.createGain();g.gain.setValueAtTime(.01,now+off);g.gain.linearRampToValueAtTime(.32,now+off+.04)
+    g.gain.exponentialRampToValueAtTime(.001,now+off+dur)
+    o.connect(flt);flt.connect(g);g.connect(out);o.start(now+off);o.stop(now+off+dur+.03)
+   }
+  }else if(kind==='error'){
+   const out=makeOut(state.uiBus,null,.24,now,.22)
+   for(const [off,f] of [[0,195],[.075,155]]){
+    const o=ctx.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(f,now+off)
+    const flt=ctx.createBiquadFilter();flt.type='lowpass';flt.frequency.value=650
+    const g=ctx.createGain();g.gain.setValueAtTime(.35,now+off);g.gain.exponentialRampToValueAtTime(.001,now+off+.09)
+    o.connect(flt);flt.connect(g);g.connect(out);o.start(now+off);o.stop(now+off+.10)
+   }
+  }else if(kind==='switch'||kind==='pause'){
+   const out=makeOut(state.uiBus,null,.20,now,.20)
+   const o=ctx.createOscillator();o.type='sine'
+   o.frequency.setValueAtTime(kind==='pause'?360:emp?320:520,now)
+   o.frequency.exponentialRampToValueAtTime(kind==='pause'?260:emp?480:360,now+.12)
+   const g=ctx.createGain();g.gain.setValueAtTime(.35,now);g.gain.exponentialRampToValueAtTime(.001,now+.14)
+   o.connect(g);g.connect(out);o.start(now);o.stop(now+.15)
+  }else if(kind==='victory'||kind==='defeat'){
+   const out=makeOut(state.uiBus,null,.38,now,1.9)
+   const win=kind==='victory'
+   const seq=win?[[0,261.6,.5],[.18,329.6,.5],[.36,392,.6],[.54,523.3,1.2],[.54,392,1.2]]:[[0,220,.5],[.22,207.7,.5],[.44,196,.6],[.68,146.8,1.1]]
+   for(const [off,freq,dur] of seq){
+    const o=ctx.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(freq,now+off)
+    const flt=ctx.createBiquadFilter();flt.type='lowpass';flt.frequency.setValueAtTime(win?1600:780,now+off)
+    const g=ctx.createGain();g.gain.setValueAtTime(.01,now+off);g.gain.linearRampToValueAtTime(.30,now+off+.05)
+    g.gain.exponentialRampToValueAtTime(.001,now+off+dur)
+    o.connect(flt);flt.connect(g);g.connect(out);o.start(now+off);o.stop(now+off+dur+.03)
+   }
+  }
+ }
+
+ // ==========================================================================
+ // 8. CONTINUOUS AMBIENT UPDATE LOOP (wind, shield hum, repulsors, welding, Vader breath)
+ // ==========================================================================
+ function tickAudio(dt){
+  const ctx=state.ctx,a=state.amb
+  if(!ctx||!a||ctx.state!=='running')return
+  const now=ctx.currentTime
+  const mutedOrPaused=state.muted||paused
+  if(mutedOrPaused){
+   a.wg1.gain.setTargetAtTime(.0001,now,.15)
+   a.wg2.gain.setTargetAtTime(.0001,now,.15)
+   a.shg.gain.setTargetAtTime(.0001,now,.15)
+   a.repg.gain.setTargetAtTime(.0001,now,.15)
+   a.sabg.gain.setTargetAtTime(.0001,now,.15)
+   return
+  }
+
+  if(t<a.vaderBreathAt-6)a.vaderBreathAt=t
+  if(t<a.weldAt-4)a.weldAt=t
+
+  // 1. Hoth Arctic Wind gusts
+  const gust=.55+.45*Math.sin(t*.43)+.22*Math.sin(t*1.17)
+  const zoomOpen=clamp(1.15-zoom*.18,.45,1.15)
+  a.wf1.frequency.setTargetAtTime(260+180*gust,now,.25)
+  a.wg1.gain.setTargetAtTime(.055*gust*zoomOpen,now,.25)
+  a.wf2.frequency.setTargetAtTime(980+620*Math.max(0,gust-.35),now,.25)
+  a.wg2.gain.setTargetAtTime(.022*Math.max(0,gust-.2)*zoomOpen,now,.25)
+
+  // 2. Echo Base Planetary Shield Generator hum (spatialized to Echo Base)
+  let shGain=.0001
+  if(typeof shieldOnline!=='undefined'&&shieldOnline&&base&&base.h>0){
+   const sp=spatial(base.x,base.y,1100)
+   shGain=Math.max(.0001,.052*sp.gain*shieldLevel)
+  }
+  a.shg.gain.setTargetAtTime(shGain,now,.20)
+
+  // 3. Repulsor / Engine bed for nearby flying Snowspeeders & moving Speeder bikes
+  let repGain=.0001,repFreq=94
+  for(const u of units){
+   if(u.h<=0||(u.k!==5&&u.k!==10))continue
+   const sp=spatial(u.x,u.y,950)
+   if(sp.gain>.08){
+    const g=(u.k===5?.055:.035)*sp.gain*(u.moving?1.35:.65)
+    if(g>repGain){repGain=g;repFreq=u.k===5?(u.tow?132:108):82}
+   }
+  }
+  a.rep.frequency.setTargetAtTime(repFreq,now,.12)
+  a.rep2.frequency.setTargetAtTime(repFreq*2.02,now,.12)
+  a.repg.gain.setTargetAtTime(repGain,now,.14)
+
+  // 4. Lightsaber subtle idle hum & Darth Vader mechanical respirator breath
+  let sabGain=.0001,sabFreq=96
+  for(const u of units){
+   if(u.h<=0||(u.k!==23&&u.k!==25))continue
+   const sp=spatial(u.x,u.y,780)
+   if(sp.gain>.14){
+    const g=.042*sp.gain*(sel.includes(u)?1.35:1)
+    if(g>sabGain){sabGain=g;sabFreq=u.k===25?84:102}
+   }
+   if(u.k===25&&sp.gain>.22&&t>=a.vaderBreathAt){
+    a.vaderBreathAt=t+3.6+Math.random()*.8
+    playVaderBreath(u.x,u.y)
+   }
+  }
+  a.sab.frequency.setTargetAtTime(sabFreq,now,.12)
+  a.sab2.frequency.setTargetAtTime(sabFreq*2.01,now,.12)
+  a.sabg.gain.setTargetAtTime(sabGain,now,.16)
+
+  // 5. Active construction / transformation droid welding arc sparks
+  if(typeof constructionDrones!=='undefined'&&constructionDrones.size>0&&t>=a.weldAt){
+   for(const d of constructionDrones.values()){
+    if(d.site&&d.reach>.55&&d.point){
+     const sp=spatial(d.point.x,d.point.y,950)
+     if(sp.gain>.10){
+      a.weldAt=t+.28+Math.random()*.35
+      playWeldSpark(d.point.x,d.point.y)
+      break
+     }
+    }
+   }
+  }
+ }
+
+ function setMuted(m){
+  state.muted=!!m
+  if(state.master&&state.ctx){
+   state.master.gain.setTargetAtTime(state.muted?0:state.volume,state.ctx.currentTime,.04)
+  }
+  updateAudioButton()
+  return state.muted
+ }
+ function toggleMute(){
+  unlock()
+  return setMuted(!state.muted)
+ }
+ function setVolume(v){
+  state.volume=clamp(v,0,1)
+  if(state.master&&state.ctx&&!state.muted){
+   state.master.gain.setTargetAtTime(state.volume,state.ctx.currentTime,.04)
+  }
+ }
+ function updateAudioButton(){
+  const b=document.getElementById('mute')
+  if(!b)return
+  b.textContent=state.muted?'🔇':'🔊'
+  b.setAttribute('aria-pressed',String(state.muted))
+  b.title=state.muted?'Unmute sound effects (M)':'Mute sound effects (M)'
+ }
+
+ window.SFX={
+  unlock,
+  tick:tickAudio,
+  blaster:playBlaster,
+  lightsaber:playLightsaber,
+  heroPower:playHeroPower,
+  vaderBreath:playVaderBreath,
+  footstep:playFootstep,
+  explosion:playExplosion,
+  tow:playTow,
+  flyby:playFlyby,
+  awingShot:playAwingShot,
+  carrier:playCarrier,
+  shield:playShield,
+  weld:playWeldSpark,
+  economy:playEconomy,
+  ui:playUI,
+  setMuted,
+  toggleMute,
+  setVolume,
+  updateButton:updateAudioButton,
+  get muted(){return state.muted},
+  get stats(){return {ready:state.ready,unlocked:state.unlocked,muted:state.muted,voices:state.voices,totalPlayed:state.totalPlayed,lastEvent:state.lastEvent,counts:{...state.counts}}}
+ }
+})()
+
+</script><script>
 // Local coordinates keep the original valley and saved scenario positions aligned.
 const MW=4800,MH=2667,N=-850,S=N+MH,mx=420/MW,my=260/MH
 const $=id=>document.getElementById(id),field=$('field'),c=field.getContext('2d'),m=$('map').getContext('2d'),img=src=>Object.assign(new Image,{src:typeof embeddedArt==='undefined'?src:embeddedArt[src]}),land=img('world.jpg')
@@ -234,7 +1481,7 @@ Object.defineProperties(window,{
  queue:{get(){return eco[activeSide].queue},set(v){eco[activeSide].queue=v},configurable:true}
 })
 
-let units=[],sel=[],shots=[],tracks=[],t=0,wave=0,next=0,started=false,end='',paused=false,mode='',cam={x:innerWidth<720?510:800,y:500},zoom=1,W,H,T,B,s,drag,mouse={x:0,y:0},keys={},toast,mark,uid=0,base=null
+let units=[],sel=[],shots=[],tracks=[],t=0,wave=0,next=0,started=false,end='',paused=false,mode='',cam={x:innerWidth<720?510:800,y:500},zoom=1,W,H,T,B,s,drag,mouse={x:0,y:0},keys={},toast,mark,selectPulse=null,lastClick={time:0,id:0,k:-1,x:0,y:0,side:''},uid=0,base=null
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),clock=v=>String(Math.floor(Math.max(0,v)/60)).padStart(2,'0')+':'+String(Math.floor(Math.max(0,v)%60)).padStart(2,'0')
 const rebelBase=()=>units.find(u=>u.k===0&&u.h>0)
 const empireBase=()=>units.find(u=>u.k===15&&u.h>0&&!u.build)
@@ -260,7 +1507,7 @@ function setupBattlefield(newMode='rebel'){
  matchMode=newMode
  activeSide=newMode==='empire'?'empire':'rebel'
  eco=makeEco()
- units=[];sel=[];shots=[];tracks=[];uid=0;t=0;wave=0;next=0;end='';paused=false;mode='';mark=null;cache=''
+ units=[];sel=[];shots=[];tracks=[];uid=0;t=0;wave=0;next=0;end='';paused=false;mode='';mark=null;selectPulse=null;lastClick={time:0,id:0,k:-1,x:0,y:0,side:''};cache=''
  if(typeof landings!=='undefined'){landings.length=0;tour=null}
  if(typeof airRuns!=='undefined')airRuns.length=0
  if(typeof heroFX!=='undefined')heroFX.length=0
@@ -333,7 +1580,7 @@ function switchCommander(targetSide){
  if(typeof board!=='undefined'&&board?.open)board.close()
  eco[activeSide].cam={...cam};eco[activeSide].zoom=zoom;eco[activeSide].sel=[...sel]
  activeSide=targetSide
- mode='';cancelDrag();setBox(false);tour=null;tracking=null
+ mode='';cancelDrag();setBox(false);tour=null;tracking=null;selectPulse=null;lastClick={time:0,id:0,k:-1,x:0,y:0,side:''}
  cam={...eco[activeSide].cam};zoom=eco[activeSide].zoom
  sel=eco[activeSide].sel.filter(u=>u.h>0&&units.includes(u))
  if(!sel.length){const hq=factionBase(activeSide);if(hq)sel=[hq]}
@@ -341,6 +1588,7 @@ function switchCommander(targetSide){
  applyFactionTheme()
  view()
  if(typeof draw==='function'&&W)draw()
+ if(typeof SFX!=='undefined')SFX.ui('switch',{side:activeSide})
  say((activeSide==='rebel'?'Player 1 · Rebel Alliance':'Player 2 · Galactic Empire')+(paused?' (Paused)':' in command'))
 }
 
@@ -363,7 +1611,7 @@ function cap(side=activeSide){
 function say(v){$('notice').textContent=v;$('notice').hidden=false;clearTimeout(toast);toast=setTimeout(()=>$('notice').hidden=true,2800)}
 function start(){if(!started){started=true;dispatch(1)}}
 function paySide(side,credits,alloy,silent=false){
- if(eco[side].cash<credits||eco[side].metal<alloy){if(!silent&&side===activeSide)say('Insufficient credits or alloy');return false}
+ if(eco[side].cash<credits||eco[side].metal<alloy){if(!silent&&side===activeSide){say('Insufficient credits or alloy');if(typeof SFX!=='undefined')SFX.ui('error',{side})}return false}
  eco[side].cash-=credits;eco[side].metal-=alloy;return true
 }
 function pay(k,side=activeSide,silent=false){return paySide(side,D[k][6],D[k][7],silent)}
@@ -385,7 +1633,7 @@ function train(k,source=null,side=activeSide,silent=false){
   if(prod)prod.queue.push(item)
   else eco.empire.queue.push(item)
  }
- if(!silent&&side===activeSide)say(D[k][0]+' queued')
+ if(!silent&&side===activeSide){say(D[k][0]+' queued');if(typeof SFX!=='undefined')SFX.ui('queue',{side})}
  return true
 }
 function producesUnit(bk,uk){
@@ -405,6 +1653,10 @@ function spawnFrom(producer,k){
  const ry=producer.y+48+u.id%3*26
  u.goal=isFlying(u)?{x:rx,y:ry}:accessible({x:rx,y:ry})
  if(isHero(u)&&side===activeSide)say(D[k][0]+' has entered the battle!')
+ if(typeof SFX!=='undefined'){
+  if(isHero(u))SFX.ui('hero_spawn',{side})
+  else if(side===activeSide)SFX.ui('complete',{side})
+ }
  return u
 }
 function nearest(u,list,r=Infinity){let best;for(let v of list){let d=dist(u,v);if(v.h>0&&d<r){best=v;r=d}}return best}
@@ -432,8 +1684,9 @@ function tickQueues(dt){
  }
 }
 function tick(dt){
- if(paused||end)return
+ if(paused||end){if(typeof SFX!=='undefined')SFX.tick(dt);return}
  t+=dt
+ if(typeof SFX!=='undefined')SFX.tick(dt)
  for(const side of ['rebel','empire']){
   if(side==='empire'&&!started)continue
   const rate=incomeRates(side)
@@ -565,7 +1818,13 @@ function tick(dt){
   if(!rbAlive)end='Player 2 · Galactic Empire wins!'
   else if(!landings.length&&!empStruct&&!units.some(u=>u.k===19&&u.h>0))end='Player 1 · Rebel Alliance wins!'
  }
- if(end)panel()
+ if(end){
+  if(typeof SFX!=='undefined'){
+   const won=matchMode==='empire'?end.includes('Imperial victory'):matchMode==='rebel'?end.includes('Evacuation'):true
+   SFX.ui(won?'victory':'defeat')
+  }
+  panel()
+ }
 }
 function resize(){W=innerWidth;H=innerHeight;T=62;B=$('info').parentElement.offsetHeight;let d=Math.min(devicePixelRatio,2);field.width=W*d;field.height=H*d;view()}
 function view(){
@@ -677,6 +1936,16 @@ function draw(){
  if(typeof drawTowEffects==='function')drawTowEffects()
  drawAir()
  if(mark&&t-mark.t<.8)ellipse(mark.x,mark.y,19,9,'transparent',activeSide==='empire'?'#ff6b5c':'#00aad5')
+ if(selectPulse){
+  const age=(performance.now()-selectPulse.t)/520
+  if(age>=1)selectPulse=null
+  else{
+   const ease=1-Math.pow(1-age,3),rr=Math.max(24,selectPulse.r*ease)
+   c.save();c.globalAlpha=(1-age)*.42
+   ellipse(selectPulse.x,selectPulse.y,rr,rr*.48,selectPulse.side==='empire'?'#ff524414':'#38dfff12',selectPulse.side==='empire'?'#ff7566':'#52e6ff')
+   c.restore()
+  }
+ }
  if(buildingMode()){
   const k=+mode
   sprite({...mouse,k,h:D[k][2],build:D[k][8],enemy:EMPIRE_TYPES.has(k)})
@@ -829,7 +2098,8 @@ function hud(){
  }
 
  let u=sel[0],k=u?.k,total=sel.reduce((a,v)=>a+maxHp(v),0),hp=Math.ceil(sel.reduce((a,v)=>a+v.h,0))
- put('name',sel.length>1?sel.length+' units':u?D[k][0]:'No selection')
+ const sameKind=sel.length>1&&sel.every(v=>v.k===k)
+ put('name',sel.length>1?(sameKind?sel.length+' '+D[k][0]+'s':sel.length+' units'):u?D[k][0]:'No selection')
  put('side',u?.enemy?'Galactic Empire':k===9?'Resources':'Rebel Alliance')
  $('hp').style.width=(total?100*hp/total:0)+'%'
  put('health',total&&k!==9?hp+' / '+total+' HP':'')
@@ -1000,7 +2270,7 @@ function panel(){
  $('panel').innerHTML='<small>Battle of Hoth · Command & Modes</small><h2>'+(end||'Battle of Hoth')+'</h2>'
   +'<p>'+(end?(end.includes('Rebel')||end.includes('Evacuation')?'The Rebel Alliance holds the ice plains of Hoth.':'The Galactic Empire dominates the Hoth battlefield.'):'Choose a faction or 2-Player Human Battle below. Imperial Carrier Ships land on Hoth and are transformed by Imperial Engineers in order: <b>Imperial Base → Imperial Hangar → Troop Barracks → Walker Factory</b>. Upgrade either Command Base to Level 2 & Level 3 to summon classic Heroes (<b>Chewbacca, Luke Skywalker, Boba Fett, Darth Vader</b>) with special powers [Q]!')+'</p>'
   +'<div class="modeGrid">'+modes.map(([id,title,desc])=>'<button data-mode="'+id+'" class="'+(matchMode===id?'active':'')+'"><strong>'+title+'</strong>'+desc+'</button>').join('')+'</div>'
-  +'<p><b>Controls:</b> Drag to pan · Click to select · Shift-drag or box icon for groups · Right-click to move, attack, harvest, or transform Carriers · <b>[Q]</b> Hero Special Power · <b>[Tab]</b> Switch commander (2P) · <b>[Home]</b> Base · <b>[Space]</b> Pause · <b>[Esc]</b> Cancel.</p>'
+  +'<p><b>Controls:</b> Drag to pan · Click to select · Double-click a troop to select nearby same type · Shift-drag or box icon for groups · Right-click to move, attack, harvest, or transform Carriers · <b>[Q]</b> Hero Special Power · <b>[Tab]</b> Switch commander (2P) · <b>[M]</b> Mute audio · <b>[Home]</b> Base · <b>[Space]</b> Pause · <b>[Esc]</b> Cancel.</p>'
   +(end?'':'<button id="resume">Resume</button>')+'<button id="reset">Restart current mode</button>'
  $('panel').showModal()
  for(const b of $('panel').querySelectorAll('[data-mode]'))b.onclick=()=>startMatch(b.dataset.mode)
@@ -1008,8 +2278,9 @@ function panel(){
  $('reset').onclick=()=>startMatch(matchMode)
 }
 function closePanel(){if(!end){$('panel').close();paused=false}}
-$('panel').oncancel=e=>{e.preventDefault();closePanel()};$('menu').onclick=panel;$('pause').onclick=()=>paused=!paused
-function hit(p){return [...units].reverse().sort((a,b)=>Number(!!D[b.k][3])-Number(!!D[a.k][3])).find(u=>{let w=D[u.k][1],a=art[u.k],h=a?.naturalWidth?w*a.height/a.width:40;let y=u.y+terrainOffset(u);return Math.abs(p.x-u.x)<Math.max(17/s,w*.49)&&p.y>y-h*.75-15/s&&p.y<y+h*.3+12/s})}
+$('panel').oncancel=e=>{e.preventDefault();closePanel()};$('menu').onclick=panel;$('pause').onclick=()=>{paused=!paused;if(typeof SFX!=='undefined')SFX.ui('pause')}
+if($('mute'))$('mute').onclick=()=>{if(typeof SFX!=='undefined')SFX.toggleMute()}
+function hit(p){return [...units].reverse().sort((a,b)=>Number(!!D[b.k][3])-Number(!!D[a.k][3])).find(u=>{let w=D[u.k][1],a=art[u.k],h=a?.naturalWidth?w*a.height/a.width:40;let y=u.y+terrainOffset(u),top=u.k===5?u.y-28-flightLift(u)-h*.55:y-h*.75;return Math.abs(p.x-u.x)<Math.max(17/s,w*.49)&&p.y>top-15/s&&p.y<y+h*.3+12/s})}
 function validSite(p,k){
  const side=EMPIRE_TYPES.has(k)?'empire':'rebel'
  const hq=factionBase(side)
@@ -1047,6 +2318,7 @@ function order(p,v){
    let b=add(k,p.x,p.y);b.build=D[k][8]
    for(const worker of sel.filter(w=>isEngineer(w)&&isOwned(w,activeSide)))assignBuild(worker,b,true)
    sel=[b];mode=''
+   if(typeof SFX!=='undefined')SFX.ui('place',{side:activeSide})
   }
   return
  }
@@ -1064,7 +2336,10 @@ function order(p,v){
   u.target=isEngineer(u)?(v&&(v.k===9||isOwned(v,activeSide))&&v!==u?v:null):(isHostile(u,v)?v:null)
   u.goal=u.target?null:terrainOrder(u,p,i,group.length)
  })
- if(group.length)mark={...p,t}
+ if(group.length){
+  mark={...p,t}
+  if(typeof SFX!=='undefined')SFX.ui(group.some(u=>u.target&&isHostile(u,u.target))?'attack':'order',{side:activeSide})
+ }
  mode=''
 }
 field.oncontextmenu=e=>e.preventDefault()
@@ -1110,18 +2385,49 @@ field.onpointermove=e=>{
  mouse=world(e);cursor()
 }
 field.onpointercancel=field.onlostpointercapture=e=>{if(drag?.id===e.pointerId)cancelDrag()}
+const DOUBLE_CLICK_MS=420,DOUBLE_CLICK_PX=30
+function troopVicinity(k){return D[k][1]>=70?780:620}
+function nearbyTroops(v){
+ if(!v||!isOwned(v,activeSide)||!D[v.k][3])return v?[v]:[]
+ const r=troopVicinity(v.k)
+ const found=units.filter(u=>u.h>0&&u.k===v.k&&isOwned(u,activeSide)&&dist(u,v)<=r)
+ found.sort((a,b)=>(a===v?-1:b===v?1:dist(a,v)-dist(b,v)))
+ return found
+}
+function resetClickTrack(){lastClick={time:0,id:0,k:-1,x:0,y:0,side:''}}
 field.onpointerup=e=>{
  if(drag?.id!==e.pointerId)return
  field.onpointermove(e)
  const a=drag,p=world(e)
  cancelDrag()
  if(a.button===1)return
- if(a.moved&&a.box){sel=boxedUnits(a,p);mode='';setBox(false);return}
- if(paused||a.moved&&a.button!==2)return
+ if(a.moved&&a.box){resetClickTrack();sel=boxedUnits(a,p);mode='';setBox(false);if(sel.length&&typeof SFX!=='undefined')SFX.ui('select_group',{side:activeSide});hud();return}
+ if(paused||a.moved&&a.button!==2){resetClickTrack();return}
  const v=hit(p)
- if(a.button===2||mode)return order(p,v)
- if(e.shiftKey&&v&&isOwned(v,activeSide)&&D[v.k][3])sel=sel.includes(v)?sel.filter(u=>u!==v):[...sel.filter(q=>isOwned(q,activeSide)&&D[q.k][3]),v]
+ if(a.button===2||mode){resetClickTrack();return order(p,v)}
+ const now=performance.now()
+ const isTroop=!!(v&&isOwned(v,activeSide)&&D[v.k][3])
+ const isDbl=isTroop&&lastClick.side===activeSide&&now-lastClick.time<=DOUBLE_CLICK_MS
+  &&(lastClick.id===v.id||(lastClick.k===v.k&&Math.hypot(e.clientX-lastClick.x,e.clientY-lastClick.y)<=DOUBLE_CLICK_PX))
+ if(isDbl){
+  resetClickTrack()
+  const group=nearbyTroops(v)
+  if(e.shiftKey){
+   const baseSel=sel.filter(q=>isOwned(q,activeSide)&&D[q.k][3])
+   sel=[...baseSel,...group.filter(u=>!baseSel.includes(u))]
+  }else sel=group
+  selectPulse={x:v.x,y:v.y,r:troopVicinity(v.k),t:now,side:activeSide}
+  say(group.length>1?group.length+' '+D[v.k][0]+'s selected nearby':'No other '+D[v.k][0]+'s nearby')
+  if(typeof SFX!=='undefined')SFX.ui('select_group',{side:activeSide})
+  hud()
+  return
+ }
+ if(isTroop)lastClick={time:now,id:v.id,k:v.k,x:e.clientX,y:e.clientY,side:activeSide}
+ else resetClickTrack()
+ if(e.shiftKey&&isTroop)sel=sel.includes(v)?sel.filter(u=>u!==v):[...sel.filter(q=>isOwned(q,activeSide)&&D[q.k][3]),v]
  else sel=v?[v]:[]
+ if(v&&typeof SFX!=='undefined')SFX.ui('select',{side:activeSide})
+ hud()
 }
 function mapPan(e){tracking=null;tour=null;let r=$('map').getBoundingClientRect();cam={x:(e.clientX-r.left)*MW/r.width,y:N+(e.clientY-r.top)*MH/r.height};view()}
 $('map').onpointerdown=e=>{$('map').setPointerCapture(e.pointerId);mapPan(e)}
@@ -1165,7 +2471,8 @@ onkeydown=e=>{
   }
  }
  if(e.code==='Home')home()
- if(e.code==='Space'){e.preventDefault();if(!e.repeat)paused=!paused}
+ if(e.code==='Space'){e.preventDefault();if(!e.repeat){paused=!paused;if(typeof SFX!=='undefined')SFX.ui('pause')}}
+ if(e.code==='KeyM'&&!e.repeat&&typeof SFX!=='undefined')SFX.toggleMute()
  if(e.code==='Escape'){mode='';cancelDrag();setBox(false)}
  if(e.code==='KeyF')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.()
 }
@@ -1449,6 +2756,7 @@ function stepTrail(u,v){
   const angle=Math.atan2(dy/.69,dx)+side*.084+(noise-.5)*.19
   const r=(air?(u.k===24?7:12):heavy?15:walker?8:u.k===22?4.5:3.45)*(.92+.16*noise)
   tracks.push({x,y,r,time:t,life:air?.95:(walker?72:48)+noise*11,air,walker,angle,side,noise})
+  if(typeof SFX!=='undefined')SFX.footstep(u,x,y)
  }
 }
 const snowStamps=new Map()
@@ -1640,6 +2948,7 @@ function spawnExplosion(x,y,size=42,opts={}){
 
  const maxDur=Math.max(...puffs.map(p=>p.born+p.life),1.2)
  explosions.push({x,y,size:s0,start,dur:maxDur,puffs,debris,snows,big,quick,color:opts.color||null,cratered:false})
+ if(typeof SFX!=='undefined')SFX.explosion(x,y,s0,{vehicle:big,quick,delay})
 
  // 4. Staggered secondary hull/fuel-cell detonations for large vehicles & walkers!
  if(opts.secondary&&s0>=65){
@@ -1819,6 +3128,7 @@ function impact(u,v,color=null){
  y+=terrainOffset(u)
  let b={x:v.x,y:v.y+terrainOffset(v)-D[v.k][1]*.1}
  shots.push({a:{x,y},b,red:u.enemy,color,life:.26})
+ if(typeof SFX!=='undefined')SFX.blaster(u,x,y)
  if(v.h<=0){
   const sz=clamp(D[v.k][1]*.64,20,125)
   const isVeh=[0,1,2,3,4,5,10,13,14,15,16,17,18,20,21].includes(v.k)
@@ -2824,6 +4134,7 @@ function startTransform(carrier,targetK,preferredWorker=null,silent=false){
  }
  if(!paySide('empire',opt.credits,opt.alloy,silent))return false
  carrier.transform={targetK,total:D[targetK][8],left:D[targetK][8]}
+ if(typeof SFX!=='undefined')SFX.ui('place',{side:'empire'})
  const dispatched=[]
  if(preferredWorker&&preferredWorker.k===19&&preferredWorker.h>0){
   assignBuild(preferredWorker,carrier,false);dispatched.push(preferredWorker)
@@ -2883,8 +4194,9 @@ function spawnCarrierLanding(x,y,unitKs,opts={}){
   at+=heavy?2.4:scout?1.2:idx%3===2?.58:.16
  })
  const close=cargo.length?Math.max(...cargo.map(q=>q.at+q.duration))+.35:4.8
- const L={x,y,since:t,cargo,close,finish:close+.9,autoTransform:!!opts.autoTransform,targetK:opts.targetK||0,firstEmpire:!!opts.firstEmpire,releasedUnits:[]}
+ const L={x,y,since:t,cargo,close,finish:close+.9,autoTransform:!!opts.autoTransform,targetK:opts.targetK||0,firstEmpire:!!opts.firstEmpire,releasedUnits:[],touchedDown:false}
  landings.push(L)
+ if(typeof SFX!=='undefined')SFX.carrier('descent',x,y)
  if(opts.watch)watchLanding(L)
  return L
 }
@@ -2944,6 +4256,10 @@ function updateLanding(){
  const done=[]
  for(const L of landings){
   const age=t-L.since
+  if(!L.touchedDown&&age>=3.95){
+   L.touchedDown=true
+   if(typeof SFX!=='undefined')SFX.carrier('touchdown',L.x,L.y)
+  }
   for(const q of L.cargo){
    if(q.released||age<q.at+q.duration)continue
    const foot=exitPosition(L,q,1)
@@ -3103,6 +4419,7 @@ function tickTrooper(u,dt,target){
  dealDamage(u,target,amount)
  const b={x:target.x+spread*3,y:target.y+terrainOffset(target)-D[target.k][1]*.10+Math.cos(i*3+u.id)*2}
  shots.push({a:bike?bikeOrigin(u):pulseOrigin(u),b,red:u.enemy,repeat:!sniper,life:.26})
+ if(typeof SFX!=='undefined')SFX.blaster(u,u.x,u.y)
  if(target.h<=0)shots.push({b,life:1.45,size:clamp(D[target.k][1]*.58,17,115)})
  v.next=t+.105+.013*Math.sin(u.id+i)
  if(v.index===(sniper?1:bike?2:3)||target.h<=0)u.volley=null
@@ -3385,8 +4702,8 @@ let shieldLevel=1,shieldOnline=true,shieldHit=-100
 function dealDamage(attacker,target,amount){
  if(!target||target.h<=0)return
  const powered=attacker?.enemy&&generators().length>0
- if(powered&&target===base)return
- if(powered&&target.k===1)shieldHit=t
+ if(powered&&target===base){if(typeof SFX!=='undefined')SFX.shield('hit',target.x,target.y);return}
+ if(powered&&target.k===1){shieldHit=t;if(typeof SFX!=='undefined')SFX.shield('hit',target.x,target.y)}
  let dmg=amount*(powered&&!target.enemy ? .75 : 1)*trenchDefence(target)
  // Imperial Reactor deflector armor reduces damage on Imperial Base & units
  if(target.enemy&&attacker&&!attacker.enemy&&imperialReactors().length>0){
@@ -3404,6 +4721,7 @@ function dealDamage(attacker,target,amount){
    target.deflectTime=t
    const col=target.k===23?'#46ebff':'#ff3248'
    shots.push({a:{x:target.x,y:target.y-18},b:{x:attacker.x,y:attacker.y-12},red:target.enemy,color:col,life:.26})
+   if(typeof SFX!=='undefined')SFX.lightsaber('deflect',target.x,target.y,{vader:target.k===25})
    if(typeof heroFX!=='undefined')heroFX.push({type:'spark',x:target.x,y:target.y-18,color:col,start:t,dur:.32,r:24})
    attacker.h-=24
    if(attacker.h<=0)shots.push({b:{x:attacker.x,y:attacker.y},life:1.45,size:clamp(D[attacker.k][1]*.58,17,115)})
@@ -3419,6 +4737,7 @@ function updateShield(dt){
  const online=generators().length>0
  if(online!==shieldOnline){
   say(online?'Echo Base shield restored':'Shield down · Echo Base is exposed')
+  if(typeof SFX!=='undefined')SFX.shield(online?'up':'down',base?.x||740,base?.y||480)
   shieldOnline=online
  }
  shieldLevel=clamp(shieldLevel+(online?1:-1)*dt*1.3,0,1)
@@ -3557,6 +4876,7 @@ function updateCrossings(){
    if(t-q.last>.32){
     q.last=t
     shieldWaves.push({...q,time:t,outward:q.side<0})
+    if(typeof SFX!=='undefined')SFX.shield('cross',base.x+q.x,base.y+24+q.y)
    }
    q.side=Math.sign(q.distance)||-q.side
   }else if(Math.abs(q.distance)>3)q.side=Math.sign(q.distance)
@@ -3663,6 +4983,7 @@ function requestStrafe(p,side=activeSide,silent=false){
  eco[side].cash-=airCost.credits;eco[side].metal-=airCost.alloy
  eco[side].airAvailableAt=t+35
  airRuns.push({side,x:p.x,y:p.y,start:t,count:0,hit:new Set()})
+ if(typeof SFX!=='undefined')SFX.flyby(side==='empire'?'tie':'xwing',p.x,p.y)
  if(side===activeSide){
   mode=''
   if(!silent)say(side==='empire'?'Imperial TIE Bomber squadron inbound':'Red Squadron inbound')
@@ -3685,6 +5006,7 @@ function tickAir(dt){
    const i=run.count++,along=airLength*(i/16-.5)
    const b=airHitPoint(run,i)
    shots.push({b,life:1.45,size:26+8*Math.cos(i*2.5),color:emp?'#55ff7c':undefined})
+   if(i%2===0&&typeof SFX!=='undefined')SFX.blaster({k:emp?4:5},b.x,b.y)
    for(const u of units){
     if(u.h<=0||u.k===9||run.hit.has(u.id))continue
     if(emp?u.enemy:!u.enemy)continue
@@ -3862,6 +5184,7 @@ function completeTransform(site,crew){
  if(typeof heroFX!=='undefined'){
   heroFX.push({type:'ring',x:site.x,y:site.y,r:D[targetK][1]*.62,color:'#ffbb55',start:t,dur:.9})
  }
+ if(typeof SFX!=='undefined')SFX.carrier('transform_complete',site.x,site.y)
  cache=''
  if(activeSide==='empire'||matchMode==='versus'){
   const extra=targetK===15?' — Call more Carriers to build Hangar, Barracks & Walker Factory!':targetK===16?' — TIE Bomber strikes & Logistics unlocked!':targetK===17?' — Snowtroopers & Snipers ready!':targetK===18?' — AT-ST & AT-AT production online!':''
@@ -3888,7 +5211,7 @@ function updateConstruction(dt){
    site.build=Math.max(0,site.build-step)
    if(!site.build){
     for(const u of crew){u.workSite=null;validJobs(u)}
-    if(unitSide(site)===activeSide)say(D[site.k][0]+' complete')
+    if(unitSide(site)===activeSide){say(D[site.k][0]+' complete');if(typeof SFX!=='undefined')SFX.ui('complete',{side:unitSide(site)})}
    }
   }
  }
@@ -4174,6 +5497,7 @@ function collectAlloy(u,site,dt){
   const delivered=haulSeconds*rate
   job.total-=delivered
   job.receipt={time:t,amount:delivered}
+  if(side===activeSide&&typeof SFX!=='undefined')SFX.economy('alloy',u.x,u.y)
  }
 }
 function haulPhase(u){return u.salvage.elapsed/haulSeconds}
@@ -4446,6 +5770,7 @@ function hireRoute(r,silent=false){
  if(paused||end||r.hired||!canRun(r)||eco[side].cash<r.cost||eco[side].metal<r.alloy)return
  eco[side].cash-=r.cost;eco[side].metal-=r.alloy
  Object.assign(r,{hired:true,elapsed:0,trips:0})
+ if(!silent&&typeof SFX!=='undefined')SFX.economy('hire')
  if(!silent)tradeHUD()
 }
 function tickTrade(dt){
@@ -4453,7 +5778,14 @@ function tickTrade(dt){
   let deposit=0
   for(const r of factionRoutes(side)){
    if(!r.hired||!canRun(r))continue
+   const prev=r.elapsed
    r.elapsed+=dt
+   if(!r.path&&typeof SFX!=='undefined'){
+    const dock=tradeDock(side)
+    if(dock&&((prev<1.6&&r.elapsed>=1.6)||(prev<r.period-r.leg&&r.elapsed>=r.period-r.leg))){
+     SFX.carrier('freighter',dock.x,dock.y)
+    }
+   }
    while(r.elapsed+1e-8>=r.period){
     r.elapsed=Math.max(0,r.elapsed-r.period)
     r.trips++;deposit+=r.pay
@@ -4463,6 +5795,7 @@ function tickTrade(dt){
    eco[side].cash+=deposit
    if(side===activeSide){
     say((side==='empire'?'Supply convoy arrived  ·  +':'Smugglers returned  ·  +')+deposit+' credits')
+    if(typeof SFX!=='undefined')SFX.economy('credits')
     creditButton.animate([{color:'#fff',textShadow:'0 0 12px #ffbc45'},{color:'#ffda96'}],1200)
    }
   }
@@ -4622,6 +5955,7 @@ function startBaseUpgrade(side,silent=false){
  if(!paySide(side,cfg.credits,cfg.alloy,silent))return false
  st.upgrade={target:nextLvl,left:cfg.time,total:cfg.time}
  if(!silent&&side===activeSide)say(D[hq.k][0]+' upgrading to Level '+nextLvl+'...')
+ if(typeof SFX!=='undefined'&&side===activeSide)SFX.ui('queue',{side})
  cache=''
  return true
 }
@@ -4640,6 +5974,7 @@ function tickBaseUpgrades(dt){
    const heroK=side==='rebel'?cfg.rebelHero:cfg.empireHero
    heroFX.push({type:'ring',x:hq.x,y:hq.y,r:210,color:side==='rebel'?'#5ceeff':'#ff6052',start:t,dur:1.3})
    if(side===activeSide)say(D[hq.k][0]+' Level '+st.baseLevel+' complete · '+D[heroK][0]+' unlocked!')
+   if(typeof SFX!=='undefined'&&side===activeSide)SFX.ui('upgrade',{side})
    cache=''
   }
  }
@@ -4697,6 +6032,7 @@ function heroAttack(u,target,friends,enemies,forceThrow=false){
   u.cd=1.05
   dealDamage(u,target,dmg)
   shots.push({a:{x:u.x+Math.cos(u.facing)*16,y:u.y-14},b:{x:target.x,y:target.y-10},red:false,color:'#42ff82',heavy:true,life:.26})
+  if(typeof SFX!=='undefined')SFX.blaster(u,u.x,u.y)
   for(const e of enemies){
    if(e!==target&&e.h>0&&dist(e,target)<=42)dealDamage(u,e,dmg*.45)
   }
@@ -4710,8 +6046,10 @@ function heroAttack(u,target,friends,enemies,forceThrow=false){
   if(forceThrow){
    u.throwEnd=t+.42
    heroFX.push({type:'saberThrow',ax:u.x,ay:u.y-18,bx:target.x,by:target.y-14,color:col,start:t,dur:.42})
+   if(typeof SFX!=='undefined')SFX.lightsaber('throw',u.x,u.y,{vader:k===25})
   }else{
    heroFX.push({type:'slash',x:target.x,y:target.y-12,angle:u.facing,color:col,start:t,dur:.34,r:38})
+   if(typeof SFX!=='undefined')SFX.lightsaber('swing',u.x,u.y,{vader:k===25,combo:u.swingCombo})
    // Lightsaber cleave hits adjacent enemies within 54px
    for(const e of enemies){
     if(e!==target&&e.h>0&&dist(e,target)<=54)dealDamage(u,e,dmg*.55)
@@ -4725,6 +6063,7 @@ function heroAttack(u,target,friends,enemies,forceThrow=false){
   const ox=u.x+Math.cos(u.facing)*14,oy=u.y-22
   shots.push({a:{x:ox,y:oy},b:{x:target.x-3,y:target.y-10},red:true,color:'#ff422e',life:.26})
   shots.push({a:{x:ox,y:oy+3},b:{x:target.x+4,y:target.y-7},red:true,color:'#ff8e38',life:.22})
+  if(typeof SFX!=='undefined')SFX.blaster(u,u.x,u.y)
   if(target.h<=0)shots.push({b:{x:target.x,y:target.y},life:1.45,size:clamp(D[target.k][1]*.58,17,115)})
  }
 }
@@ -4740,6 +6079,7 @@ function castHeroPower(u,rawTarget){
  u.powerTime=t
  u.flash=1
  turn(u,{x:tx,y:ty},1)
+ if(typeof SFX!=='undefined')SFX.heroPower(u.k,u.x,u.y,tx,ty)
  const foes=units.filter(v=>isHostile(u,v)&&v.h>0)
 
  if(u.k===22){
@@ -5008,7 +6348,7 @@ function startTowRun(speeder,walker,silent=false){
  walker.towedBy=speeder.id
  const ang=Math.atan2((speeder.y-walker.y)/TOW_RY,(speeder.x-walker.x)/TOW_RX)
  speeder.tow={target:walker,state:'approach',angle:ang,totalAngle:0,lapsChecked:0,dir:1,harpoonedAt:0}
- if(!silent&&unitSide(speeder)===activeSide)say('Snowspeeder locking tow-cable approach on AT-AT!')
+ if(!silent&&unitSide(speeder)===activeSide){say('Snowspeeder locking tow-cable approach on AT-AT!');if(typeof SFX!=='undefined')SFX.ui('attack',{side:unitSide(speeder)})}
  cache=''
  return true
 }
@@ -5135,6 +6475,7 @@ function spawnAwingKillRun(at){
   target:at,x:at.x,y:at.y,dir,angle:-.32,
   start:t,dur:4.1,shotsFired:0,killed:false
  })
+ if(typeof SFX!=='undefined')SFX.flyby('awing',at.x,at.y)
 }
 function awingPose(run,age){
  // Dive smoothly in from distance, skim low while firing at age 1.45..2.15s, then pull up hard & streak away!
@@ -5164,6 +6505,7 @@ function tickAwingRuns(dt){
    const faceSign=at?((Math.cos(at.facing)>=0)?1:-1):-1
    const bx=(at?.x??run.x)+faceSign*(36+(idx%3-1)*14),by=(at?.y??run.y)-8+(idx%2?8:-6)
    shots.push({a:{x:ax,y:ay},b:{x:bx,y:by},red:true,color:'#ff2d24',heavy:true,life:.24})
+   if(typeof SFX!=='undefined')SFX.awingShot(ax,ay)
    if(typeof spawnExplosion==='function')spawnExplosion(bx,by,28,{quick:true})
   }
   // Coup de grâce at 2.15s: colossal cascading detonation obliterates the kneeling AT-AT!
@@ -5219,6 +6561,7 @@ function tickTow(dt){
    // Heavy knee-slam impact burst right as both front & rear knees hit the Hoth snow!
    if(!u.topple.knelt&&age>=u.topple.kneelDur*.85){
     u.topple.knelt=true
+    if(typeof SFX!=='undefined')SFX.tow('kneel',u.x,u.y)
     const dir=Math.cos(u.facing)>=0?1:-1
     for(let i=0;i<18;i++){
      const a=i*2.4,front=i<11
@@ -5271,6 +6614,7 @@ function tickTow(dt){
     tw.harpoonedAt=t
     const anchor=walkerLegAnchor(at,u),winch=rearWinchPoint(u)
     shots.push({a:winch,b:anchor,red:false,color:'#d8dfe6',life:.22})
+    if(typeof SFX!=='undefined')SFX.tow('harpoon',anchor.x,anchor.y)
     for(let i=0;i<10;i++){
      const a=i*2.4
      towSparks.push({x:anchor.x,y:anchor.y,vx:Math.cos(a)*55,vy:Math.sin(a)*35-25,start:t,dur:.45,snow:false})
@@ -5299,6 +6643,7 @@ function tickTow(dt){
     tw.lapsChecked++
     at.flash=1
     const headX=at.x+Math.cos(at.facing)*82,headY=at.y-30
+    if(typeof SFX!=='undefined')SFX.blaster(at,headX,headY)
     const hit=Math.random()<TOW_HIT_CHANCE
     if(hit){
      shots.push({a:{x:headX,y:headY},b:{x:u.x,y:u.y-24},red:true,heavy:true,life:.26})
@@ -5314,6 +6659,7 @@ function tickTow(dt){
      const missX=u.x-Math.cos(u.facing)*36+(Math.sin(t*19)*18)
      const missY=u.y-12-Math.sin(u.facing)*22
      shots.push({a:{x:headX,y:headY},b:{x:missX,y:missY},red:true,heavy:true,life:.26})
+     if(typeof SFX!=='undefined')SFX.tow('lap',at.x,at.y)
      if(typeof spawnExplosion==='function')spawnExplosion(missX,missY,26,{quick:true})
     }
    }
@@ -5321,6 +6667,7 @@ function tickTow(dt){
    // Completed all 3 circuits! Detach cable, peel away safely, and drop AT-AT ONTO ITS KNEES!
    if(tw.totalAngle>=TOW_LAPS*Math.PI*2){
     const anchor=walkerLegAnchor(at,u)
+    if(typeof SFX!=='undefined')SFX.tow('detach',at.x,at.y)
     for(let i=0;i<12;i++){
      const a=i*2.4
      towSparks.push({x:anchor.x,y:anchor.y,vx:Math.cos(a)*62,vy:Math.sin(a)*36-20,start:t,dur:.55,snow:false})

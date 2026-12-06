@@ -20,6 +20,7 @@ function startBaseUpgrade(side,silent=false){
  if(!paySide(side,cfg.credits,cfg.alloy,silent))return false
  st.upgrade={target:nextLvl,left:cfg.time,total:cfg.time}
  if(!silent&&side===activeSide)say(D[hq.k][0]+' upgrading to Level '+nextLvl+'...')
+ if(typeof SFX!=='undefined'&&side===activeSide)SFX.ui('queue',{side})
  cache=''
  return true
 }
@@ -38,6 +39,7 @@ function tickBaseUpgrades(dt){
    const heroK=side==='rebel'?cfg.rebelHero:cfg.empireHero
    heroFX.push({type:'ring',x:hq.x,y:hq.y,r:210,color:side==='rebel'?'#5ceeff':'#ff6052',start:t,dur:1.3})
    if(side===activeSide)say(D[hq.k][0]+' Level '+st.baseLevel+' complete · '+D[heroK][0]+' unlocked!')
+   if(typeof SFX!=='undefined'&&side===activeSide)SFX.ui('upgrade',{side})
    cache=''
   }
  }
@@ -95,6 +97,7 @@ function heroAttack(u,target,friends,enemies,forceThrow=false){
   u.cd=1.05
   dealDamage(u,target,dmg)
   shots.push({a:{x:u.x+Math.cos(u.facing)*16,y:u.y-14},b:{x:target.x,y:target.y-10},red:false,color:'#42ff82',heavy:true,life:.26})
+  if(typeof SFX!=='undefined')SFX.blaster(u,u.x,u.y)
   for(const e of enemies){
    if(e!==target&&e.h>0&&dist(e,target)<=42)dealDamage(u,e,dmg*.45)
   }
@@ -108,8 +111,10 @@ function heroAttack(u,target,friends,enemies,forceThrow=false){
   if(forceThrow){
    u.throwEnd=t+.42
    heroFX.push({type:'saberThrow',ax:u.x,ay:u.y-18,bx:target.x,by:target.y-14,color:col,start:t,dur:.42})
+   if(typeof SFX!=='undefined')SFX.lightsaber('throw',u.x,u.y,{vader:k===25})
   }else{
    heroFX.push({type:'slash',x:target.x,y:target.y-12,angle:u.facing,color:col,start:t,dur:.34,r:38})
+   if(typeof SFX!=='undefined')SFX.lightsaber('swing',u.x,u.y,{vader:k===25,combo:u.swingCombo})
    // Lightsaber cleave hits adjacent enemies within 54px
    for(const e of enemies){
     if(e!==target&&e.h>0&&dist(e,target)<=54)dealDamage(u,e,dmg*.55)
@@ -123,6 +128,7 @@ function heroAttack(u,target,friends,enemies,forceThrow=false){
   const ox=u.x+Math.cos(u.facing)*14,oy=u.y-22
   shots.push({a:{x:ox,y:oy},b:{x:target.x-3,y:target.y-10},red:true,color:'#ff422e',life:.26})
   shots.push({a:{x:ox,y:oy+3},b:{x:target.x+4,y:target.y-7},red:true,color:'#ff8e38',life:.22})
+  if(typeof SFX!=='undefined')SFX.blaster(u,u.x,u.y)
   if(target.h<=0)shots.push({b:{x:target.x,y:target.y},life:1.45,size:clamp(D[target.k][1]*.58,17,115)})
  }
 }
@@ -138,6 +144,7 @@ function castHeroPower(u,rawTarget){
  u.powerTime=t
  u.flash=1
  turn(u,{x:tx,y:ty},1)
+ if(typeof SFX!=='undefined')SFX.heroPower(u.k,u.x,u.y,tx,ty)
  const foes=units.filter(v=>isHostile(u,v)&&v.h>0)
 
  if(u.k===22){

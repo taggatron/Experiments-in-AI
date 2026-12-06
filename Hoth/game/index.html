@@ -51,6 +51,7 @@ body.empire .card.power{border-color:#ff5b4d;background:linear-gradient(180deg,#
 #notice{position:absolute;bottom:calc(var(--dock) + 16px);left:50%;transform:translateX(-50%);padding:10px 18px;pointer-events:none;z-index:6;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
 #zoom{position:absolute;right:18px;bottom:calc(var(--dock) + 15px);z-index:4}
 #zoom button,header>button{min-width:39px;background:#132330;color:#fff;font-size:18px}
+#mute[aria-pressed="true"]{opacity:.62;border-color:#708090}
 dialog{color:white;width:min(490px,95vw);padding:26px;line-height:1.58;max-height:88dvh;overflow:auto}
 dialog::backdrop{background:#06132399}dialog button{margin:6px 6px 0 0}
 .modeGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
@@ -93,6 +94,7 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffcf7255}
   </div>
   <div id="stock"></div>
   <span id="time"></span>
+  <button id="mute" title="Mute sound effects (M)" aria-pressed="false">🔊</button>
   <button id="pause" title="Pause (Space)">Ⅱ</button>
   <button id="menu" title="Mission, faction modes and controls">☰</button>
 </header>
@@ -133,5 +135,5 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffcf7255}
   <div id="routes"></div><div id="tradeTotal"></div>
 </dialog>
 <dialog id="panel"></dialog>
-<script src="filter.js"></script><script src="game.js"></script><script src="navigation.js"></script><script src="effects.js"></script><script src="structures.js"></script><script src="speeder.js"></script><script src="mobile.js"></script><script src="landing.js"></script><script src="snowtrooper.js"></script><script src="eastbank.js"></script><script src="outerbanks.js"></script><script src="terrainfx.js"></script><script src="shield.js"></script><script src="air.js"></script><script src="construction.js"></script><script src="drones.js"></script><script src="salvage.js"></script><script src="courierart.js"></script><script src="shipart.js"></script><script src="trade.js"></script><script src="heroes.js"></script><script src="tow.js"></script><script src="ai.js"></script>
+<script src="filter.js"></script><script src="audio.js"></script><script src="game.js"></script><script src="navigation.js"></script><script src="effects.js"></script><script src="structures.js"></script><script src="speeder.js"></script><script src="mobile.js"></script><script src="landing.js"></script><script src="snowtrooper.js"></script><script src="eastbank.js"></script><script src="outerbanks.js"></script><script src="terrainfx.js"></script><script src="shield.js"></script><script src="air.js"></script><script src="construction.js"></script><script src="drones.js"></script><script src="salvage.js"></script><script src="courierart.js"></script><script src="shipart.js"></script><script src="trade.js"></script><script src="heroes.js"></script><script src="tow.js"></script><script src="ai.js"></script>
 </html>

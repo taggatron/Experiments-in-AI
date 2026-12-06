@@ -47,7 +47,7 @@ function startTowRun(speeder,walker,silent=false){
  walker.towedBy=speeder.id
  const ang=Math.atan2((speeder.y-walker.y)/TOW_RY,(speeder.x-walker.x)/TOW_RX)
  speeder.tow={target:walker,state:'approach',angle:ang,totalAngle:0,lapsChecked:0,dir:1,harpoonedAt:0}
- if(!silent&&unitSide(speeder)===activeSide)say('Snowspeeder locking tow-cable approach on AT-AT!')
+ if(!silent&&unitSide(speeder)===activeSide){say('Snowspeeder locking tow-cable approach on AT-AT!');if(typeof SFX!=='undefined')SFX.ui('attack',{side:unitSide(speeder)})}
  cache=''
  return true
 }
@@ -174,6 +174,7 @@ function spawnAwingKillRun(at){
   target:at,x:at.x,y:at.y,dir,angle:-.32,
   start:t,dur:4.1,shotsFired:0,killed:false
  })
+ if(typeof SFX!=='undefined')SFX.flyby('awing',at.x,at.y)
 }
 function awingPose(run,age){
  // Dive smoothly in from distance, skim low while firing at age 1.45..2.15s, then pull up hard & streak away!
@@ -203,6 +204,7 @@ function tickAwingRuns(dt){
    const faceSign=at?((Math.cos(at.facing)>=0)?1:-1):-1
    const bx=(at?.x??run.x)+faceSign*(36+(idx%3-1)*14),by=(at?.y??run.y)-8+(idx%2?8:-6)
    shots.push({a:{x:ax,y:ay},b:{x:bx,y:by},red:true,color:'#ff2d24',heavy:true,life:.24})
+   if(typeof SFX!=='undefined')SFX.awingShot(ax,ay)
    if(typeof spawnExplosion==='function')spawnExplosion(bx,by,28,{quick:true})
   }
   // Coup de grâce at 2.15s: colossal cascading detonation obliterates the kneeling AT-AT!
@@ -258,6 +260,7 @@ function tickTow(dt){
    // Heavy knee-slam impact burst right as both front & rear knees hit the Hoth snow!
    if(!u.topple.knelt&&age>=u.topple.kneelDur*.85){
     u.topple.knelt=true
+    if(typeof SFX!=='undefined')SFX.tow('kneel',u.x,u.y)
     const dir=Math.cos(u.facing)>=0?1:-1
     for(let i=0;i<18;i++){
      const a=i*2.4,front=i<11
@@ -310,6 +313,7 @@ function tickTow(dt){
     tw.harpoonedAt=t
     const anchor=walkerLegAnchor(at,u),winch=rearWinchPoint(u)
     shots.push({a:winch,b:anchor,red:false,color:'#d8dfe6',life:.22})
+    if(typeof SFX!=='undefined')SFX.tow('harpoon',anchor.x,anchor.y)
     for(let i=0;i<10;i++){
      const a=i*2.4
      towSparks.push({x:anchor.x,y:anchor.y,vx:Math.cos(a)*55,vy:Math.sin(a)*35-25,start:t,dur:.45,snow:false})
@@ -338,6 +342,7 @@ function tickTow(dt){
     tw.lapsChecked++
     at.flash=1
     const headX=at.x+Math.cos(at.facing)*82,headY=at.y-30
+    if(typeof SFX!=='undefined')SFX.blaster(at,headX,headY)
     const hit=Math.random()<TOW_HIT_CHANCE
     if(hit){
      shots.push({a:{x:headX,y:headY},b:{x:u.x,y:u.y-24},red:true,heavy:true,life:.26})
@@ -353,6 +358,7 @@ function tickTow(dt){
      const missX=u.x-Math.cos(u.facing)*36+(Math.sin(t*19)*18)
      const missY=u.y-12-Math.sin(u.facing)*22
      shots.push({a:{x:headX,y:headY},b:{x:missX,y:missY},red:true,heavy:true,life:.26})
+     if(typeof SFX!=='undefined')SFX.tow('lap',at.x,at.y)
      if(typeof spawnExplosion==='function')spawnExplosion(missX,missY,26,{quick:true})
     }
    }
@@ -360,6 +366,7 @@ function tickTow(dt){
    // Completed all 3 circuits! Detach cable, peel away safely, and drop AT-AT ONTO ITS KNEES!
    if(tw.totalAngle>=TOW_LAPS*Math.PI*2){
     const anchor=walkerLegAnchor(at,u)
+    if(typeof SFX!=='undefined')SFX.tow('detach',at.x,at.y)
     for(let i=0;i<12;i++){
      const a=i*2.4
      towSparks.push({x:anchor.x,y:anchor.y,vx:Math.cos(a)*62,vy:Math.sin(a)*36-20,start:t,dur:.55,snow:false})

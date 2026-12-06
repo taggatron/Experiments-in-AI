@@ -55,6 +55,7 @@ function completeTransform(site,crew){
  if(typeof heroFX!=='undefined'){
   heroFX.push({type:'ring',x:site.x,y:site.y,r:D[targetK][1]*.62,color:'#ffbb55',start:t,dur:.9})
  }
+ if(typeof SFX!=='undefined')SFX.carrier('transform_complete',site.x,site.y)
  cache=''
  if(activeSide==='empire'||matchMode==='versus'){
   const extra=targetK===15?' — Call more Carriers to build Hangar, Barracks & Walker Factory!':targetK===16?' — TIE Bomber strikes & Logistics unlocked!':targetK===17?' — Snowtroopers & Snipers ready!':targetK===18?' — AT-ST & AT-AT production online!':''
@@ -81,7 +82,7 @@ function updateConstruction(dt){
    site.build=Math.max(0,site.build-step)
    if(!site.build){
     for(const u of crew){u.workSite=null;validJobs(u)}
-    if(unitSide(site)===activeSide)say(D[site.k][0]+' complete')
+    if(unitSide(site)===activeSide){say(D[site.k][0]+' complete');if(typeof SFX!=='undefined')SFX.ui('complete',{side:unitSide(site)})}
    }
   }
  }

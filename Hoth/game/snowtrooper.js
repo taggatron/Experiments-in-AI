@@ -34,6 +34,7 @@ function tickTrooper(u,dt,target){
  dealDamage(u,target,amount)
  const b={x:target.x+spread*3,y:target.y+terrainOffset(target)-D[target.k][1]*.10+Math.cos(i*3+u.id)*2}
  shots.push({a:bike?bikeOrigin(u):pulseOrigin(u),b,red:u.enemy,repeat:!sniper,life:.26})
+ if(typeof SFX!=='undefined')SFX.blaster(u,u.x,u.y)
  if(target.h<=0)shots.push({b,life:1.45,size:clamp(D[target.k][1]*.58,17,115)})
  v.next=t+.105+.013*Math.sin(u.id+i)
  if(v.index===(sniper?1:bike?2:3)||target.h<=0)u.volley=null
