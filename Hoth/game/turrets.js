@@ -230,7 +230,7 @@ function tickTurrets(dt){
     const tx=ch.tx,ty=ch.ty-8
     turretShotsFX.push({type:'chargedBeam',ax:muz.x,ay:muz.y,bx:tx,by:ty,start:t,dur:.52})
     if(typeof SFX!=='undefined')SFX.turretAbility('charged_fire',muz.x,muz.y)
-    if(typeof spawnExplosion==='function')spawnExplosion(tx,ty,64,{vehicle:true,color:'#48ecff'})
+    if(typeof spawnExplosion==='function')spawnExplosion(tx,ty,64,{vehicle:true,color:'#48ecff',shockwave:false})
     const foes=units.filter(v=>isHostile(u,v)&&v.h>0)
     for(const e of foes){
      const d=dist(e,{x:tx,y:ty})

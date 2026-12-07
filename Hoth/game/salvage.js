@@ -16,7 +16,7 @@ function collectAlloy(u,site,dt){
  }
  const rate=yieldRate(site,side)
  const job=u.salvage,amount=dt*rate
- eco[side].metal+=amount;job.total+=amount;job.elapsed+=dt;job.tick=t
+ eco[side].metal+=amount;if(eco[side]?.stats)eco[side].stats.alloyEarned+=amount;job.total+=amount;job.elapsed+=dt;job.tick=t
  if(job.elapsed+1e-9>=haulSeconds){
   job.elapsed=Math.max(0,job.elapsed-haulSeconds)
   const delivered=haulSeconds*rate

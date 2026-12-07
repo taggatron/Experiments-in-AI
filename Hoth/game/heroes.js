@@ -99,9 +99,18 @@ function heroAttack(u,target,friends,enemies,forceThrow=false){
   shots.push({a:{x:u.x+Math.cos(u.facing)*16,y:u.y-14},b:{x:target.x,y:target.y-10},red:false,color:'#42ff82',heavy:true,life:.26})
   if(typeof SFX!=='undefined')SFX.blaster(u,u.x,u.y)
   for(const e of enemies){
-   if(e!==target&&e.h>0&&dist(e,target)<=42)dealDamage(u,e,dmg*.45)
+   if(e!==target&&e.h>0&&dist(e,target)<=42){
+    dealDamage(u,e,dmg*.45)
+    if(e.h<=0){
+     shots.push({b:{x:e.x,y:e.y},life:1.45,size:clamp(D[e.k][1]*.58,17,115),color:'#42ff82'})
+     if(typeof spawnBlastRagdoll==='function')spawnBlastRagdoll(e,target.x,target.y,1.25)
+    }
+   }
   }
-  if(target.h<=0)shots.push({b:{x:target.x,y:target.y},life:1.45,size:clamp(D[target.k][1]*.58,17,115),color:'#42ff82'})
+  if(target.h<=0){
+   shots.push({b:{x:target.x,y:target.y},life:1.45,size:clamp(D[target.k][1]*.58,17,115),color:'#42ff82'})
+   if(typeof spawnBlastRagdoll==='function')spawnBlastRagdoll(target,u.x,u.y,1.3)
+  }
  }else if(k===23||k===25){
   // Luke Skywalker / Darth Vader: dynamic 3-hit lightsaber melee combos, or spinning lightsaber throw while closing / vs air!
   const col=k===23?'#3ce8ff':'#ff283c'
@@ -117,10 +126,19 @@ function heroAttack(u,target,friends,enemies,forceThrow=false){
    if(typeof SFX!=='undefined')SFX.lightsaber('swing',u.x,u.y,{vader:k===25,combo:u.swingCombo})
    // Lightsaber cleave hits adjacent enemies within 54px
    for(const e of enemies){
-    if(e!==target&&e.h>0&&dist(e,target)<=54)dealDamage(u,e,dmg*.55)
+    if(e!==target&&e.h>0&&dist(e,target)<=54){
+     dealDamage(u,e,dmg*.55)
+     if(e.h<=0){
+      shots.push({b:{x:e.x,y:e.y},life:1.45,size:clamp(D[e.k][1]*.58,17,115),color:col})
+      if(typeof spawnBlastRagdoll==='function')spawnBlastRagdoll(e,u.x,u.y,1.25)
+     }
+    }
    }
   }
-  if(target.h<=0)shots.push({b:{x:target.x,y:target.y},life:1.45,size:clamp(D[target.k][1]*.58,17,115),color:col})
+  if(target.h<=0){
+   shots.push({b:{x:target.x,y:target.y},life:1.45,size:clamp(D[target.k][1]*.58,17,115),color:col})
+   if(typeof spawnBlastRagdoll==='function')spawnBlastRagdoll(target,u.x,u.y,1.25)
+  }
  }else if(k===24){
   // Boba Fett: crisp twin EE-3 blaster burst
   u.cd=.72
@@ -129,7 +147,10 @@ function heroAttack(u,target,friends,enemies,forceThrow=false){
   shots.push({a:{x:ox,y:oy},b:{x:target.x-3,y:target.y-10},red:true,color:'#ff422e',life:.26})
   shots.push({a:{x:ox,y:oy+3},b:{x:target.x+4,y:target.y-7},red:true,color:'#ff8e38',life:.22})
   if(typeof SFX!=='undefined')SFX.blaster(u,u.x,u.y)
-  if(target.h<=0)shots.push({b:{x:target.x,y:target.y},life:1.45,size:clamp(D[target.k][1]*.58,17,115)})
+  if(target.h<=0){
+   shots.push({b:{x:target.x,y:target.y},life:1.45,size:clamp(D[target.k][1]*.58,17,115)})
+   if(typeof spawnBlastRagdoll==='function')spawnBlastRagdoll(target,u.x,u.y,1.1)
+  }
  }
 }
 function castHeroPower(u,rawTarget){
@@ -220,7 +241,10 @@ function castHeroPower(u,rawTarget){
     e.stun=Math.max(e.stun||0,4.0)
     e.choked=Math.max(e.choked||0,3.8)
    }
-   if(e.h<=0)shots.push({b:{x:e.x,y:e.y},life:1.45,size:clamp(D[e.k][1]*.58,17,115),color:'#ff2442'})
+   if(e.h<=0){
+    shots.push({b:{x:e.x,y:e.y},life:1.45,size:clamp(D[e.k][1]*.58,17,115),color:'#ff2442'})
+    if(typeof spawnBlastRagdoll==='function')spawnBlastRagdoll(e,tx,ty,1.3)
+   }
   }
   if(unitSide(u)===activeSide)say('Darth Vader: Force Choke!')
  }
@@ -236,9 +260,9 @@ function tickHeroFX(dt){
     if(e.h>0&&!e.enemy&&e.k!==9&&dist(e,fx)<=fx.r){
      dealDamage(fx.caster||{enemy:true},e,13)
      if(e.h<=0){
-    shots.push({b:{x:e.x,y:e.y},life:1.45,size:clamp(D[e.k][1]*.58,17,115)})
-    if(typeof spawnBlastRagdoll==='function')spawnBlastRagdoll(e,tx,ty,1.35)
-   }
+      shots.push({b:{x:e.x,y:e.y},life:1.45,size:clamp(D[e.k][1]*.58,17,115)})
+      if(typeof spawnBlastRagdoll==='function')spawnBlastRagdoll(e,fx.x,fx.y,1.35)
+     }
     }
    }
   }

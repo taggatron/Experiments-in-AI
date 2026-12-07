@@ -136,8 +136,8 @@ function tickTrooper(u,dt,target){
  if(typeof SFX!=='undefined')SFX.blaster(u,u.x,u.y)
  if(target.h<=0){
   shots.push({b,life:1.45,size:clamp(D[target.k][1]*.58,17,115)})
-  if(sniper&&typeof spawnBlastRagdoll==='function'&&typeof isSoldier==='function'&&isSoldier(target)){
-   spawnBlastRagdoll(target,u.x,u.y,.75)
+  if(typeof spawnBlastRagdoll==='function'&&typeof isSoldier==='function'&&isSoldier(target)){
+   spawnBlastRagdoll(target,u.x,u.y,sniper?1.15:bike?1.1:.88)
   }
  }
  v.next=t+.105+.013*Math.sin(u.id+i)

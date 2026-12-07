@@ -53,10 +53,13 @@ const powerMode=()=>mode==='power'
 let matchMode='rebel',activeSide='rebel',pauseOnSwitch=false
 const isHumanSide=side=>matchMode==='versus'||matchMode===side
 const isAISide=side=>!isHumanSide(side)
+function makeStats(){
+ return {kills:0,troopsKilled:0,vehiclesKilled:0,walkersKilled:0,structuresKilled:0,heroesKilled:0,losses:0,trained:0,built:0,creditsEarned:0,alloyEarned:0,killScore:0}
+}
 function makeEco(){
  return {
-  rebel:{cash:400,metal:220,queue:[],baseLevel:1,upgrade:null,airAvailableAt:0,ionCooldownAt:0,ionBlockUntil:0,cam:{x:innerWidth<720?510:800,y:500},zoom:1,sel:[]},
-  empire:{cash:420,metal:240,queue:[],baseLevel:1,upgrade:null,airAvailableAt:0,carrierCooldownAt:0,cam:{x:3920,y:790},zoom:1,sel:[]}
+  rebel:{cash:400,metal:220,queue:[],baseLevel:1,upgrade:null,airAvailableAt:0,ionCooldownAt:0,ionBlockUntil:0,cam:{x:innerWidth<720?510:800,y:500},zoom:1,sel:[],stats:makeStats()},
+  empire:{cash:420,metal:240,queue:[],baseLevel:1,upgrade:null,airAvailableAt:0,carrierCooldownAt:0,cam:{x:3920,y:790},zoom:1,sel:[],stats:makeStats()}
  }
 }
 let eco=makeEco()
@@ -66,7 +69,7 @@ Object.defineProperties(window,{
  queue:{get(){return eco[activeSide].queue},set(v){eco[activeSide].queue=v},configurable:true}
 })
 
-let units=[],sel=[],shots=[],tracks=[],t=0,wave=0,next=0,started=false,end='',paused=false,mode='',cam={x:innerWidth<720?510:800,y:500},zoom=1,W,H,T,B,s,drag,mouse={x:0,y:0},keys={},toast,mark,selectPulse=null,lastClick={time:0,id:0,k:-1,x:0,y:0,side:''},uid=0,base=null
+let units=[],sel=[],shots=[],tracks=[],t=0,wave=0,next=0,started=false,end='',endScore=null,paused=false,mode='',cam={x:innerWidth<720?510:800,y:500},zoom=1,W,H,T,B,s,drag,mouse={x:0,y:0},keys={},toast,mark,selectPulse=null,lastClick={time:0,id:0,k:-1,x:0,y:0,side:''},uid=0,base=null
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),clock=v=>String(Math.floor(Math.max(0,v)/60)).padStart(2,'0')+':'+String(Math.floor(Math.max(0,v)%60)).padStart(2,'0')
 const rebelBase=()=>units.find(u=>u.k===0&&u.h>0)
 const empireBase=()=>units.find(u=>u.k===15&&u.h>0&&!u.build)
@@ -93,7 +96,7 @@ function setupBattlefield(newMode='rebel'){
  matchMode=newMode
  activeSide=newMode==='empire'?'empire':'rebel'
  eco=makeEco()
- units=[];sel=[];shots=[];tracks=[];uid=0;t=0;wave=0;next=0;end='';paused=false;mode='';mark=null;selectPulse=null;lastClick={time:0,id:0,k:-1,x:0,y:0,side:''};cache=''
+ units=[];sel=[];shots=[];tracks=[];uid=0;t=0;wave=0;next=0;end='';endScore=null;paused=false;mode='';mark=null;selectPulse=null;lastClick={time:0,id:0,k:-1,x:0,y:0,side:''};cache=''
  if(typeof landings!=='undefined'){landings.length=0;tour=null}
  if(typeof airRuns!=='undefined')airRuns.length=0
  if(typeof heroFX!=='undefined')heroFX.length=0
@@ -246,6 +249,7 @@ function spawnFrom(producer,k){
  const sx=producer.x+(side==='rebel'?108:-118),sy=producer.y+66
  const pos=isFlying({k})?{x:sx,y:sy}:accessible({x:sx,y:sy})
  const u=add(k,pos.x,pos.y)
+ if(eco[side]?.stats)eco[side].stats.trained++
  const rx=producer.x+(side==='rebel'?138+u.id%6*23:-150-(u.id%6)*24)
  const ry=producer.y+48+u.id%3*26
  u.goal=isFlying(u)?{x:rx,y:ry}:accessible({x:rx,y:ry})
@@ -291,6 +295,7 @@ function tick(dt){
   const rate=incomeRates(side)
   eco[side].cash+=dt*rate.cash
   eco[side].metal+=dt*rate.metal
+  if(eco[side].stats){eco[side].stats.creditsEarned+=dt*rate.cash;eco[side].stats.alloyEarned+=dt*rate.metal}
  }
  tickTrade(dt)
  if(typeof tickBaseUpgrades==='function')tickBaseUpgrades(dt)
@@ -454,6 +459,16 @@ function tick(dt){
  for(const u of units)if(D[u.k][3])terrainUpdate(u,dt)
  for(const u of units)if(u.salvage&&u.salvage.tick!==t)u.salvage=null
  updateConstruction(dt);updateDrones(dt);updateShield(dt);updateCrossings()
+ for(const u of units){
+  if(u.h<=0&&u.k!==9&&!u._countedDead){
+   u._countedDead=true
+   recordUnitDestroyed(u)
+   if(isSoldier(u)&&!u._ragdolled&&typeof spawnBlastRagdoll==='function'){
+    const src=u._lastHit
+    spawnBlastRagdoll(u,src?.x??(u.x+(u.enemy?-24:24)),src?.y??u.y,src?.power||1.05)
+   }
+  }
+ }
  units=units.filter(u=>u.h>0);sel=sel.filter(u=>u.h>0);tracks=tracks.filter(q=>t-q.time<q.life);shots=shots.filter(q=>(q.life-=dt)>0)
 
  // Victory & defeat conditions across all modes
@@ -1031,21 +1046,136 @@ function addUpgradeAndHeroCards(btn,hq,side){
   },D[hk][0]+' · '+info.powerName+' ('+info.passive+')','card hero'+(!unlocked?' locked':''),!unlocked||inQ)
  }
 }
+function recordUnitDestroyed(u){
+ const loser=unitSide(u)
+ if(loser!=='rebel'&&loser!=='empire')return
+ const killer=loser==='rebel'?'empire':'rebel'
+ const ls=eco[loser]?.stats,ks=eco[killer]?.stats
+ if(ls)ls.losses++
+ if(!ks)return
+ ks.kills++
+ const k=u.k
+ if(HERO_TYPES.has(k))ks.heroesKilled++
+ else if([3,4,5,10,14].includes(k)){
+  ks.vehiclesKilled++
+  if(k===3)ks.walkersKilled++
+ }else if(!D[k][3])ks.structuresKilled++
+ else ks.troopsKilled++
+ const val=(k===0||k===15)?1000:k===3?650:HERO_TYPES.has(k)?550:Math.max(40,Math.round(D[k][6]+D[k][7]*1.6))
+ ks.killScore+=val
+}
+function battleRank(total,won,side){
+ const emp=side==='empire'
+ if(won&&total>=6500)return {grade:'S',title:emp?'Grand Moff':'Supreme Commander'}
+ if(total>=4600)return {grade:'A',title:emp?'Imperial General':'Alliance General'}
+ if(total>=3000)return {grade:'B',title:emp?'Fleet Commander':'Base Commander'}
+ if(total>=1600)return {grade:'C',title:emp?'Assault Captain':'Squadron Captain'}
+ return {grade:'D',title:emp?'Field Officer':'Lieutenant'}
+}
+function computeSideScore(side,won){
+ const st=eco[side]?.stats||makeStats()
+ const combat=Math.round(st.killScore)
+ const economy=Math.round((st.creditsEarned+st.alloyEarned*1.5)*.25)+st.built*120+((eco[side]?.baseLevel||1)-1)*350
+ const surviving=units.filter(u=>unitSide(u)===side&&u.h>0&&u.k!==9).length
+ const hq=factionBase(side)
+ const hqRatio=hq&&hq.h>0?clamp(hq.h/maxHp(hq),0,1):0
+ const preservation=Math.max(0,surviving*45+Math.round(hqRatio*600)-st.losses*25)
+ const victoryBonus=won?(1500+Math.max(0,Math.round((900-t)*1.5))):0
+ const total=combat+economy+preservation+victoryBonus
+ return {
+  side,won,total,combat,economy,preservation,victoryBonus,surviving,
+  baseLevel:eco[side]?.baseLevel||1,
+  hqPct:Math.round(hqRatio*100),
+  rank:battleRank(total,won,side),
+  stats:{...st,creditsEarned:Math.round(st.creditsEarned),alloyEarned:Math.round(st.alloyEarned)}
+ }
+}
+function buildEndScore(){
+ const rebelWon=end.includes('Rebel')||end.includes('Evacuation')
+ const empireWon=end.includes('Imperial victory')||end.includes('Galactic Empire wins')||end.includes('Echo Base has fallen')
+ const primarySide=matchMode==='empire'?'empire':'rebel'
+ const primaryWon=matchMode==='empire'?empireWon:rebelWon
+ const rebel=computeSideScore('rebel',rebelWon)
+ const empire=computeSideScore('empire',empireWon)
+ const primary=primarySide==='empire'?empire:rebel
+ let best=primary.total,isNewBest=false
+ if(matchMode!=='versus'){
+  const key='hoth_best_score_'+matchMode
+  try{
+   const prev=parseInt(localStorage.getItem(key)||'0',10)||0
+   if(primary.total>prev){localStorage.setItem(key,String(primary.total));isNewBest=primary.total>0}
+   best=Math.max(prev,primary.total)
+  }catch(_){}
+ }
+ return {mode:matchMode,time:t,rebel,empire,primary,best,isNewBest}
+}
+function fmtNum(n){return Math.round(n).toLocaleString('en-US')}
+function killSummary(st){
+ const parts=[]
+ if(st.walkersKilled)parts.push(st.walkersKilled+' AT-AT'+(st.walkersKilled>1?'s':''))
+ if(st.vehiclesKilled-st.walkersKilled>0){const v=st.vehiclesKilled-st.walkersKilled;parts.push(v+' vehicle'+(v>1?'s':''))}
+ if(st.troopsKilled)parts.push(st.troopsKilled+' troop'+(st.troopsKilled>1?'s':''))
+ if(st.structuresKilled)parts.push(st.structuresKilled+' struct'+(st.structuresKilled>1?'s':''))
+ if(st.heroesKilled)parts.push(st.heroesKilled+' hero'+(st.heroesKilled>1?'es':''))
+ return parts.length?parts.slice(0,3).join(' · '):'No hostiles destroyed'
+}
+function renderScoreCard(sc){
+ if(sc.mode==='versus'){
+  const col=(s,label)=>'<div class="scoreCol'+(s.won?' win':'')+'">'
+   +'<div class="colHead"><small>'+label+(s.won?' · Winner':'')+'</small><span class="colScore">'+fmtNum(s.total)+'</span></div>'
+   +'<div class="colLine"><span>Rank</span><b>'+s.rank.grade+' · '+s.rank.title+'</b></div>'
+   +'<div class="colLine"><span>Destroyed</span><b>'+s.stats.kills+'</b></div>'
+   +'<div class="colLine"><span>Losses / Left</span><b>'+s.stats.losses+' / '+s.surviving+'</b></div>'
+   +'<div class="colLine"><span>Built / HQ Lv</span><b>'+s.stats.built+' / Lv '+s.baseLevel+'</b></div>'
+   +'<div class="colLine"><span>Resources</span><b>◉ '+fmtNum(s.stats.creditsEarned)+' · ◈ '+fmtNum(s.stats.alloyEarned)+'</b></div>'
+   +'</div>'
+  return '<div class="scoreBox" id="scoreCard">'
+   +'<div class="scoreTop"><div><small>Battle Scoreboard · 2P Human Battle</small><div class="scoreMeta"><span>Duration: <b>'+clock(sc.time)+'</b></span><span>Combined kills: <b>'+(sc.rebel.stats.kills+sc.empire.stats.kills)+'</b></span></div></div></div>'
+   +'<div class="scoreVersus">'+col(sc.rebel,'P1 Rebels')+col(sc.empire,'P2 Empire')+'</div>'
+   +'</div>'
+ }
+ const p=sc.primary,st=p.stats
+ return '<div class="scoreBox" id="scoreCard">'
+  +'<div class="scoreTop">'
+   +'<div><small>'+(p.won?'Final Victory Score':'Final Battle Score')+'</small>'
+    +'<div class="scoreVal">'+fmtNum(p.total)+'</div>'
+    +'<div class="scoreMeta"><span>Time: <b>'+clock(sc.time)+'</b></span><span>Best: <b>'+fmtNum(sc.best)+'</b></span>'+(sc.isNewBest?'<span class="newBest">New Best</span>':'')+'</div>'
+   +'</div>'
+   +'<div class="scoreBadge"><span class="scoreGrade">'+p.rank.grade+'</span><div class="scoreTitle">'+p.rank.title+'<span>'+(p.won?'Victory':'Defeat')+'</span></div></div>'
+  +'</div>'
+  +'<div class="scoreStats">'
+   +'<div class="scoreStat"><small>Enemies Destroyed</small><b>'+st.kills+'</b><i>'+killSummary(st)+'</i></div>'
+   +'<div class="scoreStat"><small>Force Preservation</small><b>'+p.surviving+' left · '+p.hqPct+'% HQ</b><i>'+st.losses+' lost · '+st.trained+' trained</i></div>'
+   +'<div class="scoreStat"><small>Base & Construction</small><b>'+st.built+' built · Lv '+p.baseLevel+'</b><i>'+(p.side==='rebel'?'Echo Base':'Imperial Base')+' tier '+p.baseLevel+'/3</i></div>'
+   +'<div class="scoreStat"><small>Resources Gathered</small><b>◉ '+fmtNum(st.creditsEarned)+' &nbsp; ◈ '+fmtNum(st.alloyEarned)+'</b><i>Credits & salvage alloy</i></div>'
+  +'</div>'
+  +'<div class="scoreBreak">'
+   +'<span>Combat <b>+'+fmtNum(p.combat)+'</b></span>'
+   +'<span>Economy <b>+'+fmtNum(p.economy)+'</b></span>'
+   +'<span>Survival <b>+'+fmtNum(p.preservation)+'</b></span>'
+   +'<span>'+(p.won?'Victory & Speed':'Victory Bonus')+' <b>+'+fmtNum(p.victoryBonus)+'</b></span>'
+  +'</div>'
+  +'</div>'
+}
 function panel(){
  if(typeof board!=='undefined'&&board.open)board.close()
  paused=true
+ if(end&&!endScore)endScore=buildEndScore()
  const modes=[
   ['rebel','1P Rebel Alliance','Defend Echo Base vs Imperial Carrier landings & base build-up'],
   ['empire','1P Galactic Empire','Land Carriers → Base, Hangar, Barracks, Walker Factory & crush Echo Base'],
   ['versus','2P Human Battle','Two players: Rebels vs Empire · Press Tab to switch commander']
  ]
- $('panel').innerHTML='<small>Battle of Hoth · Command & Modes</small><h2>'+(end||'Battle of Hoth')+'</h2>'
+ const dlg=$('panel')
+ dlg.classList.toggle('ended',!!end)
+ dlg.innerHTML='<small>Battle of Hoth · '+(end?'After-Action Score':'Command & Modes')+'</small><h2>'+(end||'Battle of Hoth')+'</h2>'
   +'<p>'+(end?(end.includes('Rebel')||end.includes('Evacuation')?'The Rebel Alliance holds the ice plains of Hoth.':'The Galactic Empire dominates the Hoth battlefield.'):'Choose a faction or 2-Player Human Battle below. Imperial Carrier Ships land on Hoth and are transformed by Imperial Engineers in order: <b>Imperial Base → Imperial Hangar → Troop Barracks → Walker Factory</b>. Upgrade either Command Base to Level 2 & Level 3 to summon classic Heroes (<b>Chewbacca, Luke Skywalker, Boba Fett, Darth Vader</b>) with special powers [Q]!')+'</p>'
+  +(end?renderScoreCard(endScore):'')
   +'<div class="modeGrid">'+modes.map(([id,title,desc])=>'<button data-mode="'+id+'" class="'+(matchMode===id?'active':'')+'"><strong>'+title+'</strong>'+desc+'</button>').join('')+'</div>'
-  +'<p><b>Controls:</b> Drag to pan · Click to select · Double-click a troop to select nearby same type · Shift-drag or box icon for groups · Right-click to move, attack, harvest, or transform Carriers · <b>[Q]</b> Hero Special Power · <b>[Tab]</b> Switch commander (2P) · <b>[M]</b> Mute audio · <b>[Home]</b> Base · <b>[Space]</b> Pause · <b>[Esc]</b> Cancel.</p>'
+  +(end?'':'<p><b>Controls:</b> Drag to pan · Click to select · Double-click a troop to select nearby same type · Shift-drag or box icon for groups · Right-click to move, attack, harvest, or transform Carriers · <b>[Q]</b> Hero Special Power · <b>[Tab]</b> Switch commander (2P) · <b>[M]</b> Mute audio · <b>[Home]</b> Base · <b>[Space]</b> Pause · <b>[Esc]</b> Cancel.</p>')
   +(end?'':'<button id="resume">Resume</button>')+'<button id="reset">Restart current mode</button>'
- $('panel').showModal()
- for(const b of $('panel').querySelectorAll('[data-mode]'))b.onclick=()=>startMatch(b.dataset.mode)
+ dlg.showModal()
+ for(const b of dlg.querySelectorAll('[data-mode]'))b.onclick=()=>startMatch(b.dataset.mode)
  if(!end)$('resume').onclick=closePanel
  $('reset').onclick=()=>startMatch(matchMode)
 }

@@ -1,13 +1,13 @@
 // Nine depth-tested views cover the half turn at the hangar. Rotate only
 // between adjacent views so the visible hull sides stay below the deck.
-const tradeArt={falcon:img('falcon.png'),freighter:img('freighter.png')}
+const tradeArt={falcon:img('falcon.png'),freighter:img('freighter.png'),imperial:img('imperial.png')}
 const shipViews={},shipShadows=new WeakMap()
 for(const kind of Object.keys(tradeArt)){
- const falcon=kind==='falcon',span=falcon?310:250,center=falcon?30:12
+ const falcon=kind==='falcon',imp=kind==='imperial',span=falcon?310:imp?300:250,center=falcon?30:imp?10:12
  const engines=falcon?Array.from({length:17},(_,i)=>{
   const angle=2.3+i*.1047
   return [95*Math.cos(angle),95*Math.sin(angle),3,.022]
- }):[[-81,-48,15,.059],[-81,48,15,.059]]
+ }):imp?[[-96,-32,16,.042],[-96,0,16,.046],[-96,32,16,.042]]:[[-81,-48,15,.059],[-81,48,15,.059]]
  shipViews[kind]=Array.from({length:9},(_,i)=>{
   const yaw=-.6+i*.36,co=Math.cos(yaw),si=Math.sin(yaw)
   const jets=engines.map(([x,y,z,r])=>[
@@ -25,7 +25,7 @@ function tradeView(kind,heading){
 function tradeShipTransform(c,kind,x,y,w,heading){
  const pose=tradeView(kind,heading)
  const yaw=Math.atan2(Math.sin(heading)/.655,Math.cos(heading))
- const size=w*(kind==='falcon'?1.225:1.27)
+ const size=w*(kind==='falcon'?1.225:kind==='imperial'?1.28:1.27)
  c.translate(x,y)
  c.scale(size,size*.655)
  c.rotate(yaw-pose.yaw)

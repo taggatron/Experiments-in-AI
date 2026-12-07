@@ -26,10 +26,15 @@ function dealDamage(attacker,target,amount){
    shots.push({a:{x:target.x,y:target.y-18},b:{x:attacker.x,y:attacker.y-12},red:target.enemy,color:col,life:.26})
    if(typeof SFX!=='undefined')SFX.lightsaber('deflect',target.x,target.y,{vader:target.k===25})
    if(typeof heroFX!=='undefined')heroFX.push({type:'spark',x:target.x,y:target.y-18,color:col,start:t,dur:.32,r:24})
+   attacker._lastHit={x:target.x,y:target.y,power:1.15}
    attacker.h-=24
-   if(attacker.h<=0)shots.push({b:{x:attacker.x,y:attacker.y},life:1.45,size:clamp(D[attacker.k][1]*.58,17,115)})
+   if(attacker.h<=0){
+    shots.push({b:{x:attacker.x,y:attacker.y},life:1.45,size:clamp(D[attacker.k][1]*.58,17,115)})
+    if(typeof spawnBlastRagdoll==='function')spawnBlastRagdoll(attacker,target.x,target.y,1.15)
+   }
   }
  }
+ if(attacker&&Number.isFinite(attacker.x)&&Number.isFinite(attacker.y))target._lastHit={x:attacker.x,y:attacker.y,power:1.05}
  target.h-=dmg
  // Darth Vader life drain on defeating an enemy
  if(attacker?.k===25&&target.h<=0&&attacker.h>0){

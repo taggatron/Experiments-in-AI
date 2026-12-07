@@ -225,6 +225,24 @@ function spawnExplosion(x,y,size=42,opts={}){
  explosions.push({x,y,size:s0,start,dur:maxDur,puffs,debris,snows,big,quick,color:opts.color||null,cratered:false})
  if(typeof SFX!=='undefined')SFX.explosion(x,y,s0,{vehicle:big,quick,delay})
 
+ // Concussion blast wave from exploding vehicles/structures launches nearby Empire & Rebel soldiers!
+ if(big&&!delay&&opts.shockwave!==false&&typeof units!=='undefined'&&typeof isSoldier==='function'&&!paused){
+  const rad=clamp(s0*.92,46,108)
+  for(const u of units){
+   if(u.h<=0||!isSoldier(u))continue
+   const d=Math.hypot(u.x-x,u.y-y)
+   if(d>rad)continue
+   const cover=typeof inTrench==='function'&&inTrench(u)?.45:1
+   const blastDmg=Math.round((1-d/rad)*s0*1.25*cover)
+   if(blastDmg>0){
+    const pwr=clamp(s0/64,1.15,1.6)
+    u._lastHit={x,y,power:pwr}
+    u.h-=blastDmg
+    if(u.h<=0)spawnBlastRagdoll(u,x,y,pwr)
+   }
+  }
+ }
+
  // 4. Staggered secondary hull/fuel-cell detonations for large vehicles & walkers!
  if(opts.secondary&&s0>=65){
   for(const [dtOff,sc,ox,oy] of [[.22,.62,s0*.32,-s0*.14],[.48,.52,-s0*.28,s0*.08],[.76,.42,s0*.12,-s0*.22]]){
@@ -361,9 +379,14 @@ function drawBlastRagdolls(){
    c.restore()
   }
 
-  // 3. Tumbling articulated soldier sprite (preserves Rebel species head + flailing splayed legs!)
+  // 3. Tumbling articulated soldier sprite (supports both Empire & Rebel troops, snipers & engineers with flailing arms & legs!)
   const rigKey=r.k===11?6:r.k===12?7:r.k
-  const parts=typeof mobileParts!=='undefined'?mobileParts.get(rigKey):null
+  let parts=typeof mobileParts!=='undefined'?mobileParts.get(rigKey):null
+  if(!parts&&typeof mobileParts!=='undefined'&&typeof mobileRigs!=='undefined'&&mobileRigs[rigKey]&&typeof makeRig==='function'){
+   parts=makeRig(a,mobileRigs[rigKey])
+   mobileParts.set(rigKey,parts)
+  }
+  const hParts=!parts&&typeof heroRigsCache!=='undefined'?heroRigsCache.get(rigKey):null
   const flail=r.settledAt<0?Math.sin(r.age*20+r.id)*.65:.14
   c.save()
   c.globalAlpha=fade
@@ -374,6 +397,11 @@ function drawBlastRagdolls(){
    const varBody=(r.k===6||r.k===11)&&typeof rebelBodyFor==='function'?rebelBodyFor(r,parts.body):parts.body
    c.scale(r.flip*w/400,w/400)
    c.translate(-200,-H*.46)
+   if(parts.arms?.[0]){
+    const ar=parts.arms[0]
+    c.save();c.translate(ar.hx,ar.hy);c.rotate(-.75-flail*.7);c.translate(-ar.hx,-ar.hy)
+    paintSprite(c,ar.part,0,0,400,H);c.restore()
+   }
    for(let li=0;li<parts.legs.length;li++){
     const lg=parts.legs[li],sgn=li===0?-1:1
     c.save()
@@ -384,6 +412,35 @@ function drawBlastRagdolls(){
     c.restore()
    }
    paintSprite(c,varBody,0,0,400,H)
+   if(parts.arms?.[1]){
+    const ar=parts.arms[1]
+    c.save();c.translate(ar.hx,ar.hy);c.rotate(.75+flail*.7);c.translate(-ar.hx,-ar.hy)
+    paintSprite(c,ar.part,0,0,400,H);c.restore()
+   }
+  }else if(hParts&&hParts.body&&hParts.legs?.length>=2){
+   const H=400*h/w
+   c.scale(r.flip*w/400,w/400)
+   c.translate(-200,-H*.46)
+   if(hParts.farArm){
+    const ar=hParts.farArm
+    c.save();c.translate(ar.hx,ar.hy);c.rotate(-.75-flail*.65);c.translate(-ar.hx,-ar.hy)
+    paintSprite(c,ar.part,0,0,400,H);c.restore()
+   }
+   for(let li=0;li<hParts.legs.length;li++){
+    const lg=hParts.legs[li],sgn=li===0?-1:1
+    c.save()
+    c.translate(lg.hx,lg.hy);c.rotate(sgn*(.38+flail*.55));c.translate(-lg.hx,-lg.hy)
+    paintSprite(c,lg.top,0,0,400,H)
+    c.translate(lg.kx,lg.ky);c.rotate(.45+sgn*flail*.4);c.translate(-lg.kx,-lg.ky)
+    paintSprite(c,lg.bottom,0,0,400,H)
+    c.restore()
+   }
+   paintSprite(c,hParts.body,0,0,400,H)
+   if(hParts.nearArm){
+    const ar=hParts.nearArm
+    c.save();c.translate(ar.hx,ar.hy);c.rotate(.75+flail*.65);c.translate(-ar.hx,-ar.hy)
+    paintSprite(c,ar.part,0,0,400,H);c.restore()
+   }
   }else{
    c.scale(r.flip,1)
    paintSprite(c,a,-w/2,-h/2,w,h)
@@ -599,7 +656,7 @@ function impact(u,v,color=null,opts={}){
   spawnExplosion(b.x,b.y,sz,{vehicle:isVeh,secondary:isVeh&&D[v.k][1]>=85,quick:u.k===3&&!isVeh})
   if(typeof isSoldier==='function'&&isSoldier(v)){
    const bx=u.k===3?b.x+(u.x-b.x)*.08:u.x,by=u.k===3?b.y+(u.y-b.y)*.08:u.y
-   spawnBlastRagdoll(v,bx,by,u.k===3?1.42:u.k===28?1.25:u.k===4?1.15:1.0)
+   spawnBlastRagdoll(v,bx,by,u.k===3?1.45:u.k===28?1.35:(u.k===2||u.k===20||u.k===5||u.k===4)?1.22:1.05)
   }
  }
 }

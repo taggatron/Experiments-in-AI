@@ -13,7 +13,7 @@ const empireRoutes=[
  {id:'emp-south',side:'empire',name:'Ice Ridge Run',craft:'Imperial supply bike',cost:145,alloy:0,pay:175,period:60,leg:14,
   path:[[4020,840],[4260,710],[4500,560],[4740,390],[4930,260]]},
  {id:'emp-shuttle',side:'empire',name:'Orbital Shuttle',craft:'Imperial freighter',cost:220,alloy:45,pay:250,period:45,leg:8,ship:'freighter'},
- {id:'emp-destroyer',side:'empire',name:'Star Destroyer Drop',craft:'Heavy supply ship',cost:400,alloy:100,pay:500,period:60,leg:7,ship:'falcon'}
+ {id:'emp-destroyer',side:'empire',name:'Star Destroyer Drop',craft:'Heavy supply ship',cost:400,alloy:100,pay:500,period:60,leg:7,ship:'imperial'}
 ]
 let tracking=null,boardSide=''
 const activeRoutesAll=()=>[...routes,...empireRoutes]
@@ -54,6 +54,7 @@ function tickTrade(dt){
   }
   if(deposit){
    eco[side].cash+=deposit
+   if(eco[side]?.stats)eco[side].stats.creditsEarned+=deposit
    if(side===activeSide){
     say((side==='empire'?'Supply convoy arrived  ·  +':'Smugglers returned  ·  +')+deposit+' credits')
     if(typeof SFX!=='undefined')SFX.economy('credits')
@@ -88,13 +89,13 @@ function tradePosition(r){
   const [a,b]=bikePoint(r.path,q-.012),[d,e]=bikePoint(r.path,q+.012)
   return {x,y:y+terrainOffset({elevation:groundHeight(x,y)}),heading:Math.atan2(e-b,d-a)+(inbound?Math.PI:0),moving:f>0}
  }
- const dock=tradeDock(r.side),falcon=(r.ship||r.id)==='falcon'
- const dx=clamp(dock.x+(falcon?85:-85),95,MW-95),dy=clamp(dock.y+93,N+110,S-90)
+ const dock=tradeDock(r.side),heavy=(r.ship||r.id)==='falcon'||(r.ship||r.id)==='imperial'
+ const dx=clamp(dock.x+(heavy?85:-85),95,MW-95),dy=clamp(dock.y+93,N+110,S-90)
  const lift=ease(f/.36),run=Math.max(0,(f-.23)/.77)**2
  const travel=Math.min(MW+420-dx,(dy-N+420)/.7)*run
  const height=lift*94+run*170
  return {x:dx+travel,y:dy-.7*travel-height,height,lift,run,
-  width:(falcon?180:145)*(1+.14*lift+.22*run),heading:Math.PI*(back?1:r.trips?1-ease((r.elapsed-.2)/1.25):0)-.61,thrust:.09+.52*lift+.39*ease(run*5)}
+  width:(heavy?180:145)*(1+.14*lift+.22*run),heading:Math.PI*(back?1:r.trips?1-ease((r.elapsed-.2)/1.25):0)-.61,thrust:.09+.52*lift+.39*ease(run*5)}
 }
 function drawFreighter(r,p){
  const shipKind=r.ship||r.id

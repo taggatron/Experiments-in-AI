@@ -50,6 +50,7 @@ function completeTransform(site,crew){
  site.transform=null
  site.h=Math.round(maxHp(site)*prevRatio)
  site.queue=[15,16,17,18].includes(targetK)?[]:undefined
+ if(eco.empire?.stats)eco.empire.stats.built++
  for(const u of crew){u.workSite=null;validJobs(u)}
  // Subtle welding completion steam/flash burst
  if(typeof heroFX!=='undefined'){
@@ -81,8 +82,10 @@ function updateConstruction(dt){
   }else if(site.build>0){
    site.build=Math.max(0,site.build-step)
    if(!site.build){
+    const bSide=unitSide(site)
+    if(eco[bSide]?.stats)eco[bSide].stats.built++
     for(const u of crew){u.workSite=null;validJobs(u)}
-    if(unitSide(site)===activeSide){say(D[site.k][0]+' complete');if(typeof SFX!=='undefined')SFX.ui('complete',{side:unitSide(site)})}
+    if(bSide===activeSide){say(D[site.k][0]+' complete');if(typeof SFX!=='undefined')SFX.ui('complete',{side:bSide})}
    }
   }
  }
