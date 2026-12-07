@@ -161,6 +161,48 @@ function getPuffs(){
   cg.restore()
  }
  puffCache.crater=cr
+ // Pre-rendered soft photographic Hoth snow skid trough & small plowed snow drift mound
+ const sk=document.createElement('canvas');sk.width=sk.height=64
+ const skg=sk.getContext('2d')
+ // Outer soft pushed-up powdery snow rims
+ const skRim=skg.createRadialGradient(32,33,6,32,33,28)
+ skRim.addColorStop(0,'rgba(248,252,255,0)');skRim.addColorStop(.52,'rgba(248,252,255,.55)');skRim.addColorStop(1,'rgba(248,252,255,0)')
+ skg.fillStyle=skRim;skg.fillRect(0,0,64,64)
+ // Recessed cold glacial-blue trough interior (matches Hoth footprint palette!)
+ const skIn=skg.createRadialGradient(30,30,2,31,31,17)
+ skIn.addColorStop(0,'rgba(72,96,126,.54)');skIn.addColorStop(.62,'rgba(98,124,154,.30)');skIn.addColorStop(1,'rgba(116,142,172,0)')
+ skg.fillStyle=skIn;skg.fillRect(0,0,64,64)
+ for(let i=0;i<26;i++){
+  const a=i*2.4,rr=9+(i*7)%16
+  skg.fillStyle=i%2?'rgba(255,255,255,.45)':'rgba(84,108,138,.24)'
+  skg.fillRect(32+Math.cos(a)*rr,32+Math.sin(a)*rr*.7,2,2)
+ }
+ const skBlur=document.createElement('canvas');skBlur.width=skBlur.height=64
+ const skbg=skBlur.getContext('2d');skbg.filter='blur(1.8px)';skbg.drawImage(sk,0,0)
+ puffCache.skid=skBlur
+
+ const dr=document.createElement('canvas');dr.width=96;dr.height=64
+ const drg=dr.getContext('2d')
+ // Soft glacial leeward shadow underneath the pushed snow drift
+ const drSh=drg.createRadialGradient(51,42,4,51,42,36)
+ drSh.addColorStop(0,'rgba(56,80,110,.46)');drSh.addColorStop(.62,'rgba(78,104,136,.20)');drSh.addColorStop(1,'rgba(78,104,136,0)')
+ drg.fillStyle=drSh;drg.beginPath();drg.ellipse(51,42,36,16,0,0,Math.PI*2);drg.fill()
+ // Organic multi-lobed piled Hoth powder mound (never a crisp geometric oval!)
+ const lobes=[[46,34,26,13],[31,37,16,9],[62,36,17,9.5],[42,29,18,10],[54,31,16,9]]
+ for(const [lx,ly,lrx,lry] of lobes){
+  const lg=drg.createRadialGradient(lx-lrx*.22,ly-lry*.35,1,lx,ly,lrx)
+  lg.addColorStop(0,'rgba(255,255,255,.94)');lg.addColorStop(.52,'rgba(232,243,253,.84)');lg.addColorStop(.82,'rgba(176,198,222,.56)');lg.addColorStop(1,'rgba(150,176,204,0)')
+  drg.fillStyle=lg;drg.beginPath();drg.ellipse(lx,ly,lrx,lry,0,0,Math.PI*2);drg.fill()
+ }
+ // Fine sparkling snow grain texture across drift crest
+ for(let i=0;i<55;i++){
+  const gx=24+((i*37)%48),gy=23+((i*23)%19)
+  drg.fillStyle=i%3?'rgba(255,255,255,.58)':'rgba(116,142,172,.24)'
+  drg.fillRect(gx,gy,1.6,1.4)
+ }
+ const drBlur=document.createElement('canvas');drBlur.width=96;drBlur.height=64
+ const drbg=drBlur.getContext('2d');drbg.filter='blur(1.45px)';drbg.drawImage(dr,0,0)
+ puffCache.snowDrift=drBlur
  puffCache.ready=true
  return puffCache
 }
@@ -276,38 +318,48 @@ function tickExplosions(dt){
 }
 
 // ============================================================================
-// REALISTIC BALLISTIC FLIPPING & FLYING BLAST RAGDOLL SOLDIERS
+// REALISTIC BALLISTIC FLIPPING, SNOW-SLIDING & DRIFT-FORMING BLAST RAGDOLLS
 // ============================================================================
 function spawnBlastRagdoll(u,blastX,blastY,power=1){
  if(!u||u._ragdolled)return
  if(typeof isSoldier==='function'&&!isSoldier(u))return
  u._ragdolled=true
+ // Ensure a visible blast pop accompanies the soldier launch if not already inside an active explosion
+ if(!explosions.some(ex=>Math.hypot(ex.x-u.x,ex.y-u.y)<44&&Math.abs(t-ex.start)<.22)){
+  spawnExplosion(u.x,u.y,26,{quick:true,shockwave:false})
+ }
  const seed=(u.id*9301+49297)%233280
  const r0=(seed%1000)/1000,r1=((seed*7+13)%1000)/1000,r2=((seed*13+29)%1000)/1000
  let dx=u.x-blastX,dy=u.y-blastY,d=Math.hypot(dx,dy)
  if(d<4){
   const a=r0*Math.PI*2;dx=Math.cos(a);dy=Math.sin(a)
  }else{dx/=d;dy/=d}
- const ang=Math.atan2(dy,dx)+(r1-.5)*.46
- const horiz=(135+r0*95)*power
- const vz=(175+r2*105)*power
+ const ang=Math.atan2(dy,dx)+(r1-.5)*.38
+ const p=clamp(power,.72,1.28)
+ // Grounded, controlled blast throw (less extreme height & spin; carries momentum into snow slide!)
+ const horiz=(105+r0*55)*p
+ const vz=(76+r2*42)*p
  const dirSign=Math.cos(ang)>=0?1:-1
  const sc=(typeof rebelScale==='function'&&(u.k===6||u.k===11))?rebelScale(u):{sx:1,sy:1}
+ const vx=Math.cos(ang)*horiz,vy=Math.sin(ang)*horiz*.68
+ const sLen=Math.hypot(vx,vy)||1
  blastRagdolls.push({
   k:u.k,id:u.id,
-  x:u.x,y:u.y+terrainOffset(u),z:6,
-  vx:Math.cos(ang)*horiz,vy:Math.sin(ang)*horiz*.68,vz,
-  rot:0,spin:dirSign*(9.2+r1*6.8)*power,
+  x:u.x,y:u.y+terrainOffset(u),z:5,
+  vx,vy,vz,
+  slideDx:vx/sLen,slideDy:vy/sLen,
+  rot:0,spin:dirSign*(2.8+r1*1.9)*p,
   flip:Math.cos(u.facing??0)<0?-1:1,
   sx:sc.sx,sy:sc.sy,
-  bounces:0,age:0,settledAt:-1,
+  sliding:false,drift:0,slideDist:0,trail:[],
+  age:0,settledAt:-1,
   puffs:[],
   w:D[u.k][1]
  })
 }
 
 function tickBlastRagdolls(dt){
- const grav=540
+ const grav=460
  for(let i=blastRagdolls.length-1;i>=0;i--){
   const r=blastRagdolls[i]
   r.age+=dt
@@ -315,39 +367,63 @@ function tickBlastRagdolls(dt){
    const pf=r.puffs[j];pf.age+=dt;pf.x+=pf.vx*dt;pf.y+=pf.vy*dt
    if(pf.age>=pf.life)r.puffs.splice(j,1)
   }
-  if(r.settledAt<0){
+  if(!r.sliding){
    r.x=clamp(r.x+r.vx*dt,14,MW-14)
    r.y=clamp(r.y+r.vy*dt,N+14,S-14)
    r.z+=r.vz*dt
    r.vz-=grav*dt
    r.rot+=r.spin*dt
-   if(r.age<.38&&r.z>8&&Math.random()<dt*22){
-    r.puffs.push({x:r.x,y:r.y-r.z,vx:(Math.random()-.5)*14,vy:-12-Math.random()*14,r:6+Math.random()*6,age:0,life:.45,smoke:r.age<.16})
+   if(r.age<.32&&r.z>5&&Math.random()<dt*18){
+    r.puffs.push({x:r.x,y:r.y-r.z,vx:(Math.random()-.5)*12,vy:-10-Math.random()*12,r:5+Math.random()*5,age:0,life:.42,smoke:r.age<.16})
    }
    if(r.z<=0){
-    r.z=0
-    for(let k=0;k<(r.bounces===0?7:3);k++){
-     const a=Math.atan2(r.vy,r.vx)+(Math.random()-.5)*1.4
-     const spd=22+Math.random()*48
-     r.puffs.push({x:r.x+(Math.random()-.5)*8,y:r.y,vx:Math.cos(a)*spd,vy:Math.sin(a)*spd*.55-18-Math.random()*24,r:7+Math.random()*11,age:0,life:.55+Math.random()*.35,smoke:false})
-    }
-    if(r.bounces===0&&Math.abs(r.vz)>68){
-     r.bounces=1
-     r.vz=-r.vz*.32
-     r.vx*=.48;r.vy*=.48;r.spin*=.32
-    }else{
-     r.vz=0;r.settledAt=r.age
-     const halfPi=Math.PI/2
-     r.restRot=Math.round((r.rot-halfPi)/Math.PI)*Math.PI+halfPi
+    // Touchdown into the snow: smooth skid rather than high cartoon bounce!
+    r.z=0;r.vz=0;r.sliding=true
+    r.vx*=.88;r.vy*=.88;r.spin*=.22
+    const spd0=Math.hypot(r.vx,r.vy)||1
+    r.slideDx=r.vx/spd0;r.slideDy=r.vy/spd0
+    r.trail.push({x:r.x,y:r.y})
+    const halfPi=Math.PI/2
+    r.restRot=Math.round((r.rot-halfPi)/Math.PI)*Math.PI+halfPi+clamp(r.slideDy*.28,-.28,.28)
+    for(let k=0;k<7;k++){
+     const a=Math.atan2(r.vy,r.vx)+(Math.random()-.5)*1.5
+     const spd=22+Math.random()*46
+     r.puffs.push({x:r.x+(Math.random()-.5)*8,y:r.y,vx:Math.cos(a)*spd,vy:Math.sin(a)*spd*.55-14-Math.random()*20,r:6+Math.random()*9,age:0,life:.52+Math.random()*.32,smoke:false})
     }
    }
   }else{
-   const damp=Math.exp(-8.5*dt)
+   // Slide along the snow, carving a furrow behind and plowing up a small snow drift ahead!
+   const prevX=r.x,prevY=r.y
+   const damp=Math.exp(-3.1*dt)
    r.vx*=damp;r.vy*=damp
    r.x=clamp(r.x+r.vx*dt,14,MW-14)
    r.y=clamp(r.y+r.vy*dt,N+14,S-14)
-   r.rot+=(r.restRot-r.rot)*(1-Math.exp(-10*dt))
-   if(r.age-r.settledAt>3.6)blastRagdolls.splice(i,1)
+   const step=Math.hypot(r.x-prevX,r.y-prevY)
+   const spd=Math.hypot(r.vx,r.vy)
+   if(step>.2){
+    r.slideDist+=step
+    r.drift=clamp(r.slideDist/36,0,1)
+    const last=r.trail[r.trail.length-1]
+    if(!last||Math.hypot(r.x-last.x,r.y-last.y)>=5.5){
+     r.trail.push({x:r.x,y:r.y})
+     if(r.trail.length>18)r.trail.shift()
+    }
+    // Fine snow rooster-tail spray kicked up while sliding across the snowpack
+    if(spd>18&&Math.random()<dt*26){
+     const perpX=-r.slideDy,perpY=r.slideDx,side=Math.random()<.5?-1:1
+     r.puffs.push({
+      x:r.x+r.slideDx*4+perpX*side*4,y:r.y+r.slideDy*3+perpY*side*2,
+      vx:perpX*side*(12+Math.random()*18)-r.slideDx*8,vy:perpY*side*(8+Math.random()*12)-10-Math.random()*14,
+      r:4.5+Math.random()*6.5,age:0,life:.45+Math.random()*.28,smoke:false
+     })
+    }
+   }
+   r.rot+=(r.restRot-r.rot)*(1-Math.exp(-9*dt))
+   if(r.settledAt<0&&spd<9){
+    r.settledAt=r.age
+    r.trail.push({x:r.x,y:r.y})
+   }
+   if(r.settledAt>=0&&r.age-r.settledAt>5.0)blastRagdolls.splice(i,1)
   }
  }
 }
@@ -357,29 +433,47 @@ function drawBlastRagdolls(){
  const stamps=getPuffs()
  c.save()
  for(const r of blastRagdolls){
-  const fade=r.settledAt>=0?clamp(1-(r.age-r.settledAt-2.2)/1.4,0,1):1
+  const fade=r.settledAt>=0?clamp(1-(r.age-r.settledAt-3.4)/1.6,0,1):1
   if(fade<=.01)continue
   const a=art[r.k===11?6:r.k===12?7:r.k]
   if(!a?.naturalWidth)continue
   const w=r.w*r.sx,h=(r.w*a.naturalHeight/a.naturalWidth)*r.sy
 
+  // 0. Soft photographic carved snow skid furrow trailing behind the sliding soldier
+  if(r.trail.length>=2){
+   c.save()
+   for(let i=0;i<r.trail.length;i++){
+    const pt=r.trail[i],nextPt=r.trail[Math.min(i+1,r.trail.length-1)]
+    const prog=i/Math.max(1,r.trail.length-1)
+    const steps=i<r.trail.length-1?Math.max(1,Math.ceil(Math.hypot(nextPt.x-pt.x,nextPt.y-pt.y)/3.5)):1
+    for(let sIdx=0;sIdx<steps;sIdx++){
+     const f=sIdx/steps
+     const sx=mix(pt.x,nextPt.x,f),sy=mix(pt.y,nextPt.y,f)+2
+     const rad=w*(.30+.16*prog)
+     c.globalAlpha=(.34+.38*prog)*fade
+     c.drawImage(stamps.skid,sx-rad,sy-rad*.68,rad*2,rad*1.36)
+    }
+   }
+   c.restore()
+  }
+
   // 1. Dynamic altitude-scaled ground shadow on the snow
-  const shScale=clamp(1-r.z/150,.38,1)
+  const shScale=clamp(1-r.z/120,.45,1)
   c.save()
-  c.globalAlpha=.28*fade*shScale
-  ellipse(r.x+r.z*.25,r.y+4,w*.52*shScale,w*.19*shScale,'#162c48')
+  c.globalAlpha=.26*fade*shScale
+  ellipse(r.x+r.z*.22,r.y+4,w*.54*shScale,w*.20*shScale,'#162c48')
   c.restore()
 
   // 2. Kicked-up snow impact spray & flight smoke puffs
   for(const pf of r.puffs){
    const f=clamp(pf.age/pf.life,0,1),rad=pf.r*(.6+f*1.1)
    c.save()
-   c.globalAlpha=(pf.smoke?.34:.52)*(1-f)*fade
+   c.globalAlpha=(pf.smoke?.34:.54)*(1-f)*fade
    c.drawImage(pf.smoke?stamps.sootDark:stamps.snowSpray,pf.x-rad,pf.y-rad,rad*2,rad*2)
    c.restore()
   }
 
-  // 3. Tumbling articulated soldier sprite (supports both Empire & Rebel troops, snipers & engineers with flailing arms & legs!)
+  // 3. Tumbling & sliding articulated soldier sprite (gentle controlled roll, both Empire & Rebel!)
   const rigKey=r.k===11?6:r.k===12?7:r.k
   let parts=typeof mobileParts!=='undefined'?mobileParts.get(rigKey):null
   if(!parts&&typeof mobileParts!=='undefined'&&typeof mobileRigs!=='undefined'&&mobileRigs[rigKey]&&typeof makeRig==='function'){
@@ -387,10 +481,10 @@ function drawBlastRagdolls(){
    mobileParts.set(rigKey,parts)
   }
   const hParts=!parts&&typeof heroRigsCache!=='undefined'?heroRigsCache.get(rigKey):null
-  const flail=r.settledAt<0?Math.sin(r.age*20+r.id)*.65:.14
+  const flail=!r.sliding?Math.sin(r.age*11+r.id)*.34:.08
   c.save()
   c.globalAlpha=fade
-  c.translate(r.x,r.y-r.z-h*.18)
+  c.translate(r.x,r.y-r.z-h*(r.sliding?.08:.15))
   c.rotate(r.rot)
   if(parts&&parts.body&&parts.legs?.length>=2){
    const H=400*h/w
@@ -399,22 +493,22 @@ function drawBlastRagdolls(){
    c.translate(-200,-H*.46)
    if(parts.arms?.[0]){
     const ar=parts.arms[0]
-    c.save();c.translate(ar.hx,ar.hy);c.rotate(-.75-flail*.7);c.translate(-ar.hx,-ar.hy)
+    c.save();c.translate(ar.hx,ar.hy);c.rotate(-.38-flail*.45);c.translate(-ar.hx,-ar.hy)
     paintSprite(c,ar.part,0,0,400,H);c.restore()
    }
    for(let li=0;li<parts.legs.length;li++){
     const lg=parts.legs[li],sgn=li===0?-1:1
     c.save()
-    c.translate(lg.hx,lg.hy);c.rotate(sgn*(.38+flail*.55));c.translate(-lg.hx,-lg.hy)
+    c.translate(lg.hx,lg.hy);c.rotate(sgn*(.22+flail*.38));c.translate(-lg.hx,-lg.hy)
     paintSprite(c,lg.top,0,0,400,H)
-    c.translate(lg.kx,lg.ky);c.rotate(.45+sgn*flail*.4);c.translate(-lg.kx,-lg.ky)
+    c.translate(lg.kx,lg.ky);c.rotate(.28+sgn*flail*.28);c.translate(-lg.kx,-lg.ky)
     paintSprite(c,lg.bottom,0,0,400,H)
     c.restore()
    }
    paintSprite(c,varBody,0,0,400,H)
    if(parts.arms?.[1]){
     const ar=parts.arms[1]
-    c.save();c.translate(ar.hx,ar.hy);c.rotate(.75+flail*.7);c.translate(-ar.hx,-ar.hy)
+    c.save();c.translate(ar.hx,ar.hy);c.rotate(.38+flail*.45);c.translate(-ar.hx,-ar.hy)
     paintSprite(c,ar.part,0,0,400,H);c.restore()
    }
   }else if(hParts&&hParts.body&&hParts.legs?.length>=2){
@@ -423,22 +517,22 @@ function drawBlastRagdolls(){
    c.translate(-200,-H*.46)
    if(hParts.farArm){
     const ar=hParts.farArm
-    c.save();c.translate(ar.hx,ar.hy);c.rotate(-.75-flail*.65);c.translate(-ar.hx,-ar.hy)
+    c.save();c.translate(ar.hx,ar.hy);c.rotate(-.38-flail*.4);c.translate(-ar.hx,-ar.hy)
     paintSprite(c,ar.part,0,0,400,H);c.restore()
    }
    for(let li=0;li<hParts.legs.length;li++){
     const lg=hParts.legs[li],sgn=li===0?-1:1
     c.save()
-    c.translate(lg.hx,lg.hy);c.rotate(sgn*(.38+flail*.55));c.translate(-lg.hx,-lg.hy)
+    c.translate(lg.hx,lg.hy);c.rotate(sgn*(.22+flail*.38));c.translate(-lg.hx,-lg.hy)
     paintSprite(c,lg.top,0,0,400,H)
-    c.translate(lg.kx,lg.ky);c.rotate(.45+sgn*flail*.4);c.translate(-lg.kx,-lg.ky)
+    c.translate(lg.kx,lg.ky);c.rotate(.28+sgn*flail*.28);c.translate(-lg.kx,-lg.ky)
     paintSprite(c,lg.bottom,0,0,400,H)
     c.restore()
    }
    paintSprite(c,hParts.body,0,0,400,H)
    if(hParts.nearArm){
     const ar=hParts.nearArm
-    c.save();c.translate(ar.hx,ar.hy);c.rotate(.75+flail*.65);c.translate(-ar.hx,-ar.hy)
+    c.save();c.translate(ar.hx,ar.hy);c.rotate(.38+flail*.4);c.translate(-ar.hx,-ar.hy)
     paintSprite(c,ar.part,0,0,400,H);c.restore()
    }
   }else{
@@ -446,6 +540,21 @@ function drawBlastRagdolls(){
    paintSprite(c,a,-w/2,-h/2,w,h)
   }
   c.restore()
+
+  // 4. Soft photographic snow drift mound plowed up at the leading edge of the sliding soldier!
+  if(r.drift>.06){
+   const dm=r.drift
+   const dx=r.x+r.slideDx*w*.46,dy=r.y+r.slideDy*w*.28+3
+   const dw=w*(.95+.82*dm),dh=w*(.62+.52*dm)
+   c.save()
+   c.globalAlpha=fade*clamp(dm*1.25,0,1)
+   c.drawImage(stamps.snowDrift,dx-dw*.5,dy-dh*.54,dw,dh)
+   // Subtle banked snow powder dusting right where the soldier meets the drift
+   const pw=w*(.65+.42*dm)
+   c.globalAlpha=.46*fade*dm
+   c.drawImage(stamps.snowSpray,dx-r.slideDx*w*.12-pw*.5,dy-pw*.36,pw,pw*.68)
+   c.restore()
+  }
  }
  c.restore()
 }

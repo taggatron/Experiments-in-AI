@@ -1,6 +1,77 @@
 // Screen-space character animation, Rebel Alliance species/face/height diversity,
 // trench parapet firing lean, and Imperial Speeder Bike rendering.
 const rebelHeadsArt=img('rebel_heads.png')
+const blastersArt=img('blasters.png')
+const sleeveTexCache=new Map()
+function getArmKit(rebel,tint){
+ const key=(rebel?'r':'e')+(tint||'')
+ if(sleeveTexCache.has(key))return sleeveTexCache.get(key)
+ const src=art[rebel?6:7]
+ if(!src?.naturalWidth)return null
+ const S=src.naturalWidth/400
+ // 1. Extract real photographic quilted parka / snowsuit sleeve along natural arm axis of 6.png / 7.png!
+ const ax=rebel?148:146,ay=rebel?198:196,bx=rebel?76:74,by=rebel?318:316
+ const ang=Math.atan2(by-ay,bx-ax)
+ const rawW=172,rawH=72
+ const raw=document.createElement('canvas');raw.width=rawW;raw.height=rawH
+ const rg=raw.getContext('2d')
+ // Tile 2 slightly overlapping samples of the clean quilted mid-arm so the entire cylinder is 100% solid real fabric!
+ for(const ox of [0,78]){
+  rg.save()
+  rg.translate(ox+14,rawH/2)
+  rg.rotate(-ang)
+  rg.drawImage(src,-ax*S,-ay*S,src.naturalWidth,src.naturalHeight)
+  rg.restore()
+ }
+ if(tint){
+  rg.save();rg.globalCompositeOperation='source-atop';rg.fillStyle=tint;rg.fillRect(0,0,rawW,rawH);rg.restore()
+ }
+ // Mask into a soft, natural, zero-outline rounded sleeve cylinder with organic feathered edges + subtle cylindrical depth!
+ const makeSeg=(fadeStart)=>{
+  const cv=document.createElement('canvas');cv.width=rawW;cv.height=rawH
+  const g=cv.getContext('2d')
+  g.save()
+  g.beginPath();g.roundRect(4,8,rawW-8,rawH-16,28);g.clip()
+  g.drawImage(raw,0,0)
+  // Soft cylindrical light/shadow shading matching Hoth upper-left daylight (zero dark outline!)
+  const cyl=g.createLinearGradient(0,6,0,rawH-6)
+  cyl.addColorStop(0,'rgba(255,252,245,'+(rebel?.16:.12)+')')
+  cyl.addColorStop(.30,'rgba(255,255,255,0)')
+  cyl.addColorStop(.72,'rgba(18,24,34,'+(rebel?.08:.05)+')')
+  cyl.addColorStop(1,'rgba(14,20,30,'+(rebel?.30:.18)+')')
+  g.fillStyle=cyl;g.fillRect(0,0,rawW,rawH)
+  g.restore()
+  // Softly feather shoulder seam (fadeStart) so upper arm melts organically into the real quilted parka shoulder!
+  if(fadeStart){
+   g.save();g.globalCompositeOperation='destination-in'
+   const fg=g.createLinearGradient(0,0,rawW,0)
+   fg.addColorStop(0,'rgba(0,0,0,0)');fg.addColorStop(.22,'rgba(0,0,0,1)');fg.addColorStop(.92,'rgba(0,0,0,1)');fg.addColorStop(1,'rgba(0,0,0,0)')
+   g.fillStyle=fg;g.fillRect(0,0,rawW,rawH);g.restore()
+  }else{
+   g.save();g.globalCompositeOperation='destination-in'
+   const fg=g.createLinearGradient(0,0,rawW,0)
+   fg.addColorStop(0,'rgba(0,0,0,0)');fg.addColorStop(.12,'rgba(0,0,0,1)');fg.addColorStop(.90,'rgba(0,0,0,1)');fg.addColorStop(1,'rgba(0,0,0,0)')
+   g.fillStyle=fg;g.fillRect(0,0,rawW,rawH);g.restore()
+  }
+  return cv
+ }
+ // 2. Extract real knitted brown wool winter mitten (6.png) / white arctic glove (7.png)!
+ const gx0=(rebel?28:20)*S,gy0=328*S,gw=68*S,gh=68*S
+ const glove=document.createElement('canvas');glove.width=72;glove.height=72
+ const gg=glove.getContext('2d')
+ gg.save()
+ gg.beginPath();gg.ellipse(36,36,31,29,-.15,0,Math.PI*2);gg.clip()
+ gg.drawImage(src,gx0,gy0,gw,gh,2,2,68,68)
+ // Subtle underside grip shadow so glove wraps naturally around the blaster rifle
+ const sh=gg.createRadialGradient(28,24,6,36,38,34)
+ sh.addColorStop(0,'rgba(255,255,255,.08)');sh.addColorStop(.68,'rgba(0,0,0,0)');sh.addColorStop(1,'rgba(12,16,24,.42)')
+ gg.fillStyle=sh;gg.fillRect(0,0,72,72)
+ gg.restore()
+
+ const kit={upper:makeSeg(true),forearm:makeSeg(false),glove}
+ sleeveTexCache.set(key,kit)
+ return kit
+}
 const REBEL_SPECIES=[
  {name:'Human',head:-1,hMin:.95,hMax:1.06,wMin:.97,wMax:1.04,tint:null},
  {name:'Human',head:0,hMin:.92,hMax:1.02,wMin:.94,wMax:1.01,tint:'rgba(240,236,228,.08)'},
@@ -102,9 +173,9 @@ function trooperPose(u,t){
  const aimPitch=ready*(.62*Math.sin(face))*(1-tLean*.38)+tLean*(.12*Math.sin(face))
  const angle=(1-ready)*.46+aimPitch+.018*Math.sin(phase)-kick*.075
  const prop=torso
-  .translate(238+tLean*40-kick*16,286-ready*86+tLean*22)
+  .translate(226+tLean*38-kick*15,268-ready*72+tLean*20)
   .rotate(angle*57.2958)
-  .scale(1-.24*Math.abs(Math.sin(face)),1)
+  .scale((1-.24*Math.abs(Math.sin(face)))*.86,.86)
  return {ready,tLean,flip,torso,prop,light,kick,longShot,rebel,tip:longShot?397:284,colour:rebel?'#31caff':'#ff4822'}
 }
 function pulseOrigin(u){
@@ -144,37 +215,42 @@ function tickTrooper(u,dt,target){
  if(v.index===(sniper?1:bike?2:3)||target.h<=0)u.volley=null
 }
 function applyPose(c,m){c.transform(m.a,m.b,m.c,m.d,m.e,m.f)}
-function sleeve(c,a,b,r,rebel){
+function sleeve(c,a,b,r,rebel,tint,isUpper){
  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)
+ if(len<1)return
+ const kit=getArmKit(rebel,tint)
  c.save();c.translate(a.x,a.y);c.rotate(Math.atan2(dy,dx))
- const g=c.createLinearGradient(0,-r,0,r)
- for(const [p,col] of rebel?[[0,'#72614d'],[.15,'#d5b991'],[.36,'#e4d0b4'],[.62,'#ad9372'],[.86,'#887457'],[1,'#534638']]:[[0,'#7a818a'],[.15,'#ede9e0'],[.36,'#fffcf2'],[.62,'#c3c3be'],[.86,'#96969a'],[1,'#585d69']])g.addColorStop(p,col)
- c.beginPath();c.roundRect(-r,-r,len+2*r,2*r,r);c.fillStyle=g;c.fill();c.lineWidth=3;c.strokeStyle='#616675';c.stroke()
- for(let x=7;x<len;x+=11+5*Math.sin(x)){c.strokeStyle='#51566855';c.lineWidth=2;c.beginPath();c.moveTo(x,-r*.91);c.quadraticCurveTo(x+12*Math.sin(x),0,x-2,r*(.55+.38*Math.cos(x)));c.stroke()}
+ if(kit){
+  const seg=isUpper?kit.upper:kit.forearm
+  // Draw photographic quilted parka/snowsuit sleeve spanning joint a -> b with soft rounded caps
+  const padL=r*.85,padR=r*.82
+  c.drawImage(seg,-padL,-r*1.12,len+padL+padR,r*2.24)
+ }else{
+  const g=c.createLinearGradient(0,-r,0,r)
+  for(const [p,col] of rebel?[[0,'#b8a384'],[.38,'#d7c5aa'],[.75,'#978367'],[1,'#5f5140']]:[[0,'#d0d4da'],[.38,'#f4f2ec'],[.75,'#aeb2ba'],[1,'#6b707a']])g.addColorStop(p,col)
+  c.beginPath();c.roundRect(-r*.8,-r,len+1.6*r,2*r,r);c.fillStyle=g;c.fill()
+ }
  c.restore()
 }
-function gauntlet(c,p){
- c.save();c.translate(p.x,p.y);c.rotate(-.18)
- c.fillStyle='#454955';c.beginPath();c.roundRect(-20,-14,41,36,11);c.fill()
- for(let i=0;i<4;i++){c.fillStyle=i===3?'#9d9da0':'#d7d5ce';c.beginPath();c.roundRect(-17+i*9,-12,8,25,4);c.fill()}
+function gauntlet(c,p,ang,rebel,tint){
+ const kit=getArmKit(rebel,tint)
+ c.save();c.translate(p.x,p.y);c.rotate(ang)
+ if(kit){
+  c.drawImage(kit.glove,-23,-22,46,44)
+ }else{
+  c.fillStyle=rebel?'#6a5848':'#d8dadf'
+  c.beginPath();c.ellipse(0,0,18,15,0,0,Math.PI*2);c.fill()
+ }
  c.restore()
 }
 function drawRepeater(c,p){
  c.save();applyPose(c,p.prop)
- const g=c.createLinearGradient(0,-24,0,25)
- for(const [f,col] of [[0,'#0d1520'],[.14,'#85909a'],[.27,'#303841'],[.58,'#18212d'],[.84,'#080e17'],[1,'#424b57']])g.addColorStop(f,col)
- function slab(x,y,w,h,r=4,fill=g){c.beginPath();c.roundRect(x,y,w,h,r);c.fillStyle=fill;c.fill();c.strokeStyle='#111924';c.lineWidth=2;c.stroke()}
- slab(-78,-17,92,34);slab(-15,-26,154,54,9);slab(115,-14,162,28)
- slab(20,-37,61,13);slab(9,18,19,33);slab(55,20,32,31)
- for(let i=0;i<7;i++)slab(141+i*13,-15,6,30,2,'#394653')
- slab(251,-20,33,40);slab(275,-18,8,36,2,'#101723')
- for(let i=0;i<3;i++)slab(80+i*10,-12,7,6,1,p.colour)
- if(p.longShot){
-  slab(272,-9,125,18);slab(372,-15,24,29)
-  slab(7,-59,115,24,9);slab(107,-63,29,32,6)
-  slab(126,-60,9,25,2,p.colour)
-  slab(31,-46,9,24);slab(76,-46,9,24)
-  if(c!==shadeContext)mobileGlow(c,136,-48,23,p.colour)
+ if(blastersArt.naturalWidth){
+  const row=p.rebel?(p.longShot?1:0):(p.longShot?3:2)
+  c.drawImage(blastersArt,0,row*176,640,176,-96,-82,512,140.8)
+  if(p.longShot&&c!==shadeContext)mobileGlow(c,130,-46,18,p.colour)
+ }else{
+  c.fillStyle='#222b36';c.fillRect(-75,-12,350,24)
  }
  if(p.light){
   c.globalAlpha*=p.light
@@ -187,15 +263,26 @@ function trooperUpper(c,u,body,H,t){
  const p=trooperPose(u,t),pt=(m,x,y)=>m.transformPoint({x,y})
  if(c===shadeContext)p.light=0
  const varBody=p.rebel?rebelBodyFor(u,body):body
+ const tint=p.rebel?REBEL_SPECIES[rebelVariantIndex(u)].tint:null
  const tl=p.tLean||0
- const far=pt(p.prop,119,19),near=pt(p.prop,17,26)
- // When leaning on a trench parapet (tl > 0), forearms drop slightly forward/down to brace on the snowy edge!
- const elbow=pt(p.torso,139-p.ready*28+tl*32,343-p.ready*64+tl*34)
- const other=pt(p.torso,345+tl*24,328-p.ready*54+tl*26)
- sleeve(c,pt(p.torso,302,219),other,33,p.rebel);sleeve(c,other,far,28,p.rebel)
+ const far=pt(p.prop,132,14),near=pt(p.prop,16,28)
+ const gunAng=Math.atan2(far.y-near.y,far.x-near.x)
+ // Natural anatomical elbows tucked beside the parka ribcage (braced forward when leaning on trench rim!)
+ const elbow=pt(p.torso,124+p.ready*16+tl*24,296-p.ready*40+tl*24)
+ const other=pt(p.torso,314+tl*20,282-p.ready*38+tl*20)
+ const farSh=pt(p.torso,286,204),nearSh=pt(p.torso,134,206)
+ // Far arm behind torso & rifle
+ sleeve(c,farSh,other,25,p.rebel,tint,true)
+ sleeve(c,other,far,21,p.rebel,tint,false)
+ // Torso & head
  c.save();applyPose(c,p.torso);if(p.longShot)winterCape(c,p,u,t);paintSprite(c,varBody,0,0,400,H);if(p.longShot)scoutTrim(c,p,u);c.restore()
- drawRepeater(c,p);gauntlet(c,far)
- sleeve(c,pt(p.torso,111,216),elbow,38,p.rebel);sleeve(c,elbow,near,29,p.rebel);gauntlet(c,near)
+ // Realistic 3D PBR blaster rifle + far knitted/arctic hand cradling the handguard
+ drawRepeater(c,p)
+ gauntlet(c,far,gunAng+.25,p.rebel,tint)
+ // Near arm with real photographic quilted parka fabric blending cleanly into the shoulder + gripping hand
+ sleeve(c,nearSh,elbow,28,p.rebel,tint,true)
+ sleeve(c,elbow,near,23,p.rebel,tint,false)
+ gauntlet(c,near,gunAng-.15,p.rebel,tint)
  // Subtle brushed snow puff right under the braced forearms when firing from a trench parapet!
  if(c!==shadeContext&&tl>.35&&p.light>.1){
   const br=pt(p.prop,155,34)
@@ -230,25 +317,36 @@ function trooperShadow(u){
 function winterCape(c,p,u,t){
  const gust=13*Math.sin(t*1.8+u.id)+(u.moving?32+9*Math.sin(u.stride*.24):0)
  const hem=-49-gust
- const cloth=c.createLinearGradient(hem,0,160,0)
- const palette=p.rebel?['#67452f','#d79b57','#865339','#d0b48a','#675643']:['#182435','#647187','#253240','#8794a5','#1c2a39']
+ const cloth=c.createLinearGradient(hem,120,165,500)
+ const palette=p.rebel?['#564332','#8b7258','#685440','#a99378','#4f3f30']:['#1e2733','#475364','#2a3442','#5e6b7c','#1d2632']
  palette.forEach((v,i)=>cloth.addColorStop(i/4,v))
- c.beginPath();c.moveTo(171,117);c.quadraticCurveTo(24,101,22,220)
- c.quadraticCurveTo(12,364,hem,513);c.lineTo(hem+31,498);c.lineTo(hem+66,510)
- c.lineTo(75,475);c.lineTo(126,493);c.lineTo(194,151);c.closePath()
- c.fillStyle=cloth;c.fill();c.strokeStyle='#364151';c.lineWidth=3;c.stroke()
+ c.save()
+ c.beginPath();c.moveTo(168,124);c.quadraticCurveTo(32,110,24,225)
+ c.quadraticCurveTo(14,364,hem,508);c.lineTo(hem+31,495);c.lineTo(hem+66,506)
+ c.lineTo(78,472);c.lineTo(126,488);c.lineTo(192,155);c.closePath()
+ c.fillStyle=cloth;c.fill()
+ // Subtle cloth drapery fold shadows & weathered Hoth frost dusting along lower cloak hem (no cartoon outline!)
+ c.clip()
+ for(let i=0;i<4;i++){
+  const fx=hem+22+i*42
+  const fg=c.createLinearGradient(fx-14,0,fx+18,0)
+  fg.addColorStop(0,'rgba(14,18,24,0)');fg.addColorStop(.45,'rgba(14,18,24,.24)');fg.addColorStop(1,'rgba(255,250,240,.10)')
+  c.fillStyle=fg;c.fillRect(fx-16,115,36,410)
+ }
+ const frost=c.createLinearGradient(0,395,0,515)
+ frost.addColorStop(0,'rgba(235,245,255,0)');frost.addColorStop(1,'rgba(235,245,255,.32)')
+ c.fillStyle=frost;c.fillRect(hem-20,390,240,130)
+ c.restore()
 }
 function scoutTrim(c,p,u){
- const alien=p.rebel&&rebelVariantIndex(u)>=3
  c.save()
- if(!alien){
-  c.fillStyle=p.rebel?'#b85622':'#334357'
-  c.beginPath();c.moveTo(183,49);c.lineTo(203,21);c.lineTo(276,58);c.lineTo(266,80);c.closePath();c.fill()
- }
- // Sleek glowing sniper rangefinder monocle
- c.fillStyle='#25303e';c.beginPath();c.roundRect(265,64,51,23,7);c.fill()
- c.fillStyle=p.colour;c.fillRect(294,70,19,7)
- if(c!==shadeContext)mobileGlow(c,309,73,19,p.colour)
+ // Compact weathered gunmetal sniper rangefinder monocle mounted neatly at helmet temple
+ const bodyG=c.createLinearGradient(258,64,258,84)
+ bodyG.addColorStop(0,'#4f5b68');bodyG.addColorStop(.5,'#252e38');bodyG.addColorStop(1,'#141920')
+ c.fillStyle=bodyG;c.beginPath();c.roundRect(262,67,46,17,5);c.fill()
+ c.fillStyle='#101720';c.beginPath();c.roundRect(290,70,15,10,3);c.fill()
+ c.fillStyle=p.colour;c.fillRect(293,73,10,4)
+ if(c!==shadeContext)mobileGlow(c,303,75,14,p.colour)
  c.restore()
 }
 function bikePose(u,w,h,t){
