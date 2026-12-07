@@ -2,7 +2,7 @@
 // - Pre-rendered weathered limestone tiers, staircases & craggy rock prow (mt_base.png, mt_prow.png)
 //   matching 0.png (Citadel), 1.png (Gatehouse) & 2.png (Watchtower) pixel-for-pixel!
 // - 15 Buildable & Destructible Curved Ashlar Wall Segments with arched machicolations & 3D merlons!
-// - 12 Wall-Embedded Watchtower Bastion Sockets across Levels 1, 2 & 3!
+// - 11 Wall-Embedded Watchtower Bastion Sockets across Levels 1, 2 & 3!
 // - Archer Wall-Mounting Battlement Slots (3-4 archers per wall with +range & 45% cover!)
 // - 8 Dedicated Stone Wall Trebuchet Bastion Pads (unlocked by Siege Workshop!)
 const MT = { x: 2000, y: 1070, ry: 0.72, prowAng: 0.56 }
@@ -70,11 +70,11 @@ const MT_STAIRS = [
 // ---- 13 BUILDABLE CURVED WALL SEGMENTS NESTLED INTO MOUNT MINDOLLUIN'S OBTUSE WEDGE [-0.80, +2.70]! ----
 const MT_WALL_SLOTS = [
   // LEVEL 1: Outer Pelennor Black Wall (5 segments terminating cleanly into Mount Mindolluin at -0.79 and +2.69!)
-  { id: 'w1_ne', lvl: 1, wallIdx: 0, a0: -0.79, a1: -0.14, dark: true,  maxArchers: 4, trebA: -0.44, startSauron: true,  startGondor: false, label: 'Level 1 North-East Black Wall' },
+  { id: 'w1_ne', lvl: 1, wallIdx: 0, a0: -0.79, a1: -0.14, dark: true,  maxArchers: 4, trebA: -0.44, startSauron: true,  startGondor: true,  label: 'Level 1 North-East Black Wall' },
   { id: 'w1_e',  lvl: 1, wallIdx: 0, a0: -0.10, a1:  0.41, dark: true,  maxArchers: 4, trebA:  0.18, startSauron: true,  startGondor: true,  label: 'Level 1 Causeway Black Wall' },
   { id: 'w1_se', lvl: 1, wallIdx: 0, a0:  0.71, a1:  1.26, dark: true,  maxArchers: 4, trebA:  0.96, startSauron: true,  startGondor: true,  label: 'Level 1 South-East Black Wall' },
-  { id: 'w1_s',  lvl: 1, wallIdx: 0, a0:  1.30, a1:  1.96, dark: true,  maxArchers: 4, trebA:  1.62, startSauron: true,  startGondor: false, label: 'Level 1 South Black Wall' },
-  { id: 'w1_sw', lvl: 1, wallIdx: 0, a0:  2.00, a1:  2.69, dark: true,  maxArchers: 4, trebA:  null, startSauron: true,  startGondor: false, label: 'Level 1 South-West Black Wall' },
+  { id: 'w1_s',  lvl: 1, wallIdx: 0, a0:  1.30, a1:  1.96, dark: true,  maxArchers: 4, trebA:  1.62, startSauron: true,  startGondor: true,  label: 'Level 1 South Black Wall' },
+  { id: 'w1_sw', lvl: 1, wallIdx: 0, a0:  2.00, a1:  2.69, dark: true,  maxArchers: 4, trebA:  null, startSauron: true,  startGondor: true,  label: 'Level 1 South-West Black Wall' },
 
   // LEVEL 2: Middle Garrison White Wall (5 segments clear of East/West Stairways & Prow, terminating into Mount Mindolluin!)
   { id: 'w2_ne', lvl: 2, wallIdx: 1, a0: -0.79, a1: -0.25, dark: false, maxArchers: 4, trebA:  null, startSauron: true,  startGondor: false, label: 'Level 2 North-East White Wall' },
@@ -131,7 +131,7 @@ const MT_TREB_SLOTS = MT_WALL_SLOTS.filter(sl => sl.trebA !== null).map((sl, idx
   }
 })
 
-// ---- 12 WALL-EMBEDDED GONDOR WATCHTOWER SOCKETS ACROSS LEVELS 1, 2 & 3! ----
+// ---- 11 WALL-EMBEDDED GONDOR WATCHTOWER SOCKETS ACROSS LEVELS 1, 2 & 3! ----
 // Watchtowers (k=2) embed seamlessly directly INTO the curved Minas Tirith walls at junctions & flanks,
 // gaining +180 fortified wall HP (700 HP) and elevated tier firing range!
 const MT_TOWER_SLOTS = [
@@ -142,8 +142,7 @@ const MT_TOWER_SLOTS = [
   { id: 'wt1_n',      lvl: 1, wallIdx: 0, a: -0.76, wallIds: ['w1_ne'],          startSauron: false, startGondor: false, label: 'Level 1 Northern Flank Wall Tower' },
   { id: 'wt1_s',      lvl: 1, wallIdx: 0, a:  1.28, wallIds: ['w1_se', 'w1_s'],  startSauron: false, startGondor: false, label: 'Level 1 South Wall Tower' },
   { id: 'wt1_sw',     lvl: 1, wallIdx: 0, a:  1.98, wallIds: ['w1_s', 'w1_sw'],  startSauron: false, startGondor: false, label: 'Level 1 South-West Wall Tower' },
-  // LEVEL 2: Middle White Wall Bastion Towers (4 sockets commanding the Causeway & Pelennor!)
-  { id: 'wt2_e',      lvl: 2, wallIdx: 1, a:  0.41, wallIds: ['w2_e'],           startSauron: true,  startGondor: true,  label: 'Level 2 Causeway Wall Tower' },
+  // LEVEL 2: Middle White Wall Bastion Towers (3 sockets clear of the Prow!)
   { id: 'wt2_ne',     lvl: 2, wallIdx: 1, a: -0.26, wallIds: ['w2_ne'],          startSauron: false, startGondor: false, label: 'Level 2 North-East Wall Tower' },
   { id: 'wt2_se',     lvl: 2, wallIdx: 1, a:  1.24, wallIds: ['w2_se'],          startSauron: false, startGondor: false, label: 'Level 2 South-East Wall Tower' },
   { id: 'wt2_s',      lvl: 2, wallIdx: 1, a:  1.44, wallIds: ['w2_se', 'w2_s'],  startSauron: false, startGondor: false, label: 'Level 2 South Wall Tower' },
@@ -166,9 +165,12 @@ const MT_TOWER_SLOTS = [
   }
 })
 
-function wallSlotById(id) { return MT_WALL_SLOTS.find(s => s.id === id) || null }
-function trebSlotById(id) { return MT_TREB_SLOTS.find(s => s.id === id) || null }
-function towerSlotById(id) { return MT_TOWER_SLOTS.find(s => s.id === id) || null }
+const MT_WALL_MAP = new Map(MT_WALL_SLOTS.map(s => [s.id, s]))
+const MT_TREB_MAP = new Map(MT_TREB_SLOTS.map(s => [s.id, s]))
+const MT_TOWER_MAP = new Map(MT_TOWER_SLOTS.map(s => [s.id, s]))
+function wallSlotById(id) { return MT_WALL_MAP.get(id) || null }
+function trebSlotById(id) { return MT_TREB_MAP.get(id) || null }
+function towerSlotById(id) { return MT_TOWER_MAP.get(id) || null }
 
 function wallUnitOnSlot(slotId) {
   if (typeof units === 'undefined') return null
@@ -263,7 +265,7 @@ function mtStairAt(p) {
 }
 function mtLevelAt(p) {
   if (p?.mountedWallId) {
-    const w = typeof units !== 'undefined' && units.find(v => v.id === p.mountedWallId)
+    const w = typeof getUnitById === 'function' ? getUnitById(p.mountedWallId) : (typeof units !== 'undefined' && units.find(v => v.id === p.mountedWallId))
     if (w?.wallLvl) return w.wallLvl
   }
   if (p?.k === 37 && p.wallLvl) return p.wallLvl
@@ -279,8 +281,8 @@ function mtLevelAt(p) {
 }
 function mtElevationAt(p) {
   if (p?.mountedWallId) {
-    const w = typeof units !== 'undefined' && units.find(v => v.id === p.mountedWallId && v.h > 0)
-    const sl = w && wallSlotById(w.wallSlotId)
+    const w = typeof getUnitById === 'function' ? getUnitById(p.mountedWallId) : (typeof units !== 'undefined' && units.find(v => v.id === p.mountedWallId && v.h > 0))
+    const sl = (w && w.h > 0) ? wallSlotById(w.wallSlotId) : null
     if (sl) return sl.elevTop
   }
   if (p?.k === 38 && p.trebSlotId) {
@@ -468,6 +470,8 @@ function drawCurvedWallArc(ctx, sl, opts = {}) {
   if (!ghost && mtArt.walls.naturalWidth && typeof MT_WALL_ATLAS !== 'undefined' && MT_WALL_ATLAS[sl.id]) {
     const r = MT_WALL_ATLAS[sl.id]
     const dx = MT.x + r.wx, dy = MT.y + r.wy
+    // Frustum-cull off-screen curved wall tiles cleanly
+    if (typeof viewRect === 'object' && viewRect && (dx + r.ww < viewRect.x0 || dx > viewRect.x1 || dy + r.wh < viewRect.y0 || dy > viewRect.y1)) return
     ctx.save()
     if (progress < 0.995) {
       // Translucent architectural blueprint + rising masonry construction reveal + timber scaffolding!
@@ -641,11 +645,9 @@ function drawGreatGate(ctx, u) {
       // Warm golden torchlight spill inside the open vaulted tunnel when doors open!
       if (e > 0.04) {
         const gx = dx + archCx * w, gy = dy + (archCy - 0.10) * h
-        const g = ctx.createRadialGradient(gx, gy, 3, gx, gy, 38)
-        g.addColorStop(0, `rgba(255, 206, 118, ${(0.24 * e).toFixed(3)})`)
-        g.addColorStop(1, 'rgba(255, 180, 80, 0)')
-        ctx.fillStyle = g
-        ctx.fillRect(dx + 0.56 * w, dy + 0.40 * h, 0.24 * w, 0.40 * h)
+        ctx.save(); ctx.globalAlpha = 0.24 * e
+        if (typeof drawCachedGlow === 'function') drawCachedGlow(ctx, gx, gy, 38, '#ffce76')
+        ctx.restore()
       }
 
       // Swing LEFT & RIGHT iron-bound oak leaves INWARD into the vaulted tunnel around their exact stone jamb hinges!
@@ -781,7 +783,7 @@ function drawWallAndTrebGuides() {
     if (hov) drawCurvedWallArc(c, hov, { progress: 1, ghost: true, ghostOk: true })
   }
 
-  // B) Placing a Gondor Watchtower (mode === '2'): glow ALL 12 open Wall-Embedded Watchtower Sockets!
+  // B) Placing a Gondor Watchtower (mode === '2'): glow ALL 11 open Wall-Embedded Watchtower Sockets!
   if (mode === '2') {
     for (const ts of MT_TOWER_SLOTS) {
       if (towerUnitOnSlot(ts.id)) continue
@@ -873,14 +875,36 @@ function hitWallSegment(rawPt) {
   return best
 }
 
-function drawMinasTirithBase() {
-  if (mtArt.base.naturalWidth) {
-    c.drawImage(mtArt.base, MT.x - MT_OX, MT.y - MT_OY, MT_BW, MT_BH)
+function drawMinasTirithBase(ctx = c, vr = (typeof viewRect !== 'undefined' ? viewRect : null), pxScale = (typeof _paintScale !== 'undefined' ? _paintScale : 1)) {
+  if (!mtArt.base.naturalWidth) return
+  const wx = MT.x - MT_OX, wy = MT.y - MT_OY
+  const src = typeof getMipLevel === 'function' ? getMipLevel(mtArt.base, MT_BW * pxScale, MT_BH * pxScale) : mtArt.base
+  if (vr) {
+    const ix0 = Math.max(wx, vr.x0), iy0 = Math.max(wy, vr.y0)
+    const ix1 = Math.min(wx + MT_BW, vr.x1), iy1 = Math.min(wy + MT_BH, vr.y1)
+    if (ix1 <= ix0 || iy1 <= iy0) return
+    const sw = src.naturalWidth || src.width, sh = src.naturalHeight || src.height
+    ctx.drawImage(src, (ix0 - wx) / MT_BW * sw, (iy0 - wy) / MT_BH * sh, (ix1 - ix0) / MT_BW * sw, (iy1 - iy0) / MT_BH * sh, ix0, iy0, ix1 - ix0, iy1 - iy0)
+  } else {
+    ctx.drawImage(src, wx, wy, MT_BW, MT_BH)
   }
 }
 function drawMinasTirithProw() {
-  if (mtArt.prow.naturalWidth) {
-    c.drawImage(mtArt.prow, MT.x - MT_OX, MT.y - MT_OY, MT_BW, MT_BH)
+  if (!mtArt.prow.naturalWidth) return
+  const pm = typeof MT_PROW_META !== 'undefined' ? MT_PROW_META : { wx: -MT_OX, wy: -MT_OY, ww: MT_BW, wh: MT_BH }
+  const wx = MT.x + pm.wx, wy = MT.y + pm.wy, ww = pm.ww, wh = pm.wh
+  const vr = typeof viewRect !== 'undefined' ? viewRect : null
+  if (vr && (wx + ww < vr.x0 || wx > vr.x1 || wy + wh < vr.y0 || wy > vr.y1)) return
+  const pxScale = typeof _paintScale !== 'undefined' ? _paintScale : 1
+  const src = typeof getMipLevel === 'function' ? getMipLevel(mtArt.prow, ww * pxScale, wh * pxScale) : mtArt.prow
+  if (vr) {
+    const ix0 = Math.max(wx, vr.x0), iy0 = Math.max(wy, vr.y0)
+    const ix1 = Math.min(wx + ww, vr.x1), iy1 = Math.min(wy + wh, vr.y1)
+    if (ix1 <= ix0 || iy1 <= iy0) return
+    const sw = src.naturalWidth || src.width, sh = src.naturalHeight || src.height
+    c.drawImage(src, (ix0 - wx) / ww * sw, (iy0 - wy) / wh * sh, (ix1 - ix0) / ww * sw, (iy1 - iy0) / wh * sh, ix0, iy0, ix1 - ix0, iy1 - iy0)
+  } else {
+    c.drawImage(src, wx, wy, ww, wh)
   }
 }
 function drawOsgiliathRuin(r) {

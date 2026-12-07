@@ -112,12 +112,29 @@ function triggerHeroPowerMode(u) {
 
 function heroAuraRate(u, friends) {
   let mult = 1
+  if (typeof _tickHeroes !== 'undefined' && _tickHeroes) {
+    if (!u.enemy) {
+      const ar = _tickHeroes.aragorn
+      if (ar && ar !== u) { const dx = u.x - ar.x, dy = u.y - ar.y; if (dx * dx + dy * dy <= 44100) mult *= 1.22 }
+      const ga = _tickHeroes.gandalf
+      if (ga && ga !== u) { const dx = u.x - ga.x, dy = u.y - ga.y; if (dx * dx + dy * dy <= 62500) mult *= 1.15 }
+    } else {
+      const go = _tickHeroes.gothmog
+      if (go && go !== u) { const dx = u.x - go.x, dy = u.y - go.y; if (dx * dx + dy * dy <= 44100) mult *= 1.20 }
+    }
+    return mult
+  }
   if (!u.enemy && u.k !== 33 && friends.some(f => f.k === 33 && f.h > 0 && dist(u, f) <= 210)) mult *= 1.22
   if (!u.enemy && u.k !== 36 && friends.some(f => f.k === 36 && f.h > 0 && dist(u, f) <= 250)) mult *= 1.15
   if (u.enemy && u.k !== 34 && friends.some(f => f.k === 34 && f.h > 0 && dist(u, f) <= 210)) mult *= 1.20
   return mult
 }
 function heroAuraDamage(u, friends) {
+  if (typeof _tickHeroes !== 'undefined' && _tickHeroes) {
+    const wk = _tickHeroes.witchKing
+    if (u.enemy && wk && wk !== u) { const dx = u.x - wk.x, dy = u.y - wk.y; if (dx * dx + dy * dy <= 48400) return 1.22 }
+    return 1
+  }
   if (u.enemy && u.k !== 35 && friends.some(f => f.k === 35 && f.h > 0 && dist(u, f) <= 220)) return 1.22
   return 1
 }
@@ -356,8 +373,14 @@ function drawPowerPreview() {
 }
 
 function drawHeroFX() {
+  if (!heroFX.length) return
+  const vr = typeof viewRect !== 'undefined' ? viewRect : null
   c.save()
   for (const fx of heroFX) {
+    if (vr && fx.x !== undefined && fx.y !== undefined) {
+      const pad = (fx.r || 120) + 120
+      if (fx.x + pad < vr.x0 || fx.x - pad > vr.x1 || fx.y + pad < vr.y0 || fx.y - pad > vr.y1) continue
+    }
     const f = clamp((t - fx.start) / fx.dur, 0, 1), fade = 1 - f
     if (fx.type === 'ring' || fx.type === 'forceWave') {
       const r = fx.r * (.15 + .85 * ease(f))

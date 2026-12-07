@@ -1,23 +1,28 @@
-// Cached mipmaps for razor-sharp isometric sprites at every zoom level.
+// High-performance pre-filtered mipmap pyramid + zero-allocation sprite blitter.
+// Generates half-resolution mip levels ONCE with high-quality resampling, then blits at runtime
+// using hardware-accelerated bilinear filtering with zero ctx.getTransform() / ctx.save() overhead.
 const spriteLevels = new WeakMap()
-function paintSprite(ctx, source, x, y, w, h) {
-  if (!source || !(source.naturalWidth || source.width)) return
-  const matrix = ctx.getTransform()
-  const pixelsX = Math.abs(w) * Math.hypot(matrix.a, matrix.b)
-  const pixelsY = Math.abs(h) * Math.hypot(matrix.c, matrix.d)
+let _paintScale = 1
+
+function getMipLevel(source, pixelsX, pixelsY) {
   let levels = spriteLevels.get(source)
   if (!levels) {
     levels = [source]
     spriteLevels.set(source, levels)
   }
   let i = 0
-  while (levels[i].width >= Math.max(4, pixelsX * 2.4) &&
-         levels[i].height >= Math.max(4, pixelsY * 2.4)) {
+  const minX = Math.max(8, pixelsX * 2.15)
+  const minY = Math.max(8, pixelsY * 2.15)
+  while ((levels[i].naturalWidth || levels[i].width) >= minX &&
+         (levels[i].naturalHeight || levels[i].height) >= minY) {
     if (!levels[i + 1]) {
       const prev = levels[i]
+      const pw = prev.naturalWidth || prev.width
+      const ph = prev.naturalHeight || prev.height
+      if (pw <= 16 || ph <= 16) break
       const next = document.createElement('canvas')
-      next.width = Math.ceil(prev.width / 2)
-      next.height = Math.ceil(prev.height / 2)
+      next.width = Math.max(1, Math.ceil(pw / 2))
+      next.height = Math.max(1, Math.ceil(ph / 2))
       const g = next.getContext('2d')
       g.imageSmoothingEnabled = true
       g.imageSmoothingQuality = 'high'
@@ -26,9 +31,12 @@ function paintSprite(ctx, source, x, y, w, h) {
     }
     i++
   }
-  ctx.save()
-  ctx.imageSmoothingEnabled = true
-  ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(levels[i], x, y, w, h)
-  ctx.restore()
+  return levels[i]
+}
+
+function paintSprite(ctx, source, x, y, w, h, pxScale) {
+  if (!source || !(source.naturalWidth || source.width)) return
+  const sc = pxScale || _paintScale
+  const lvl = getMipLevel(source, Math.abs(w) * sc, Math.abs(h) * sc)
+  ctx.drawImage(lvl, x, y, w, h)
 }

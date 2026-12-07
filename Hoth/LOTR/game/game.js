@@ -1,7 +1,7 @@
 // Battle of Minas Tirith — Core RTS Engine (7200x4000 Pelennor Fields, Distant River Anduin & Multi-Level Walls)
 const MW = 7200, MH = 4000, mx = 420 / MW, my = 240 / MH
 const $ = id => document.getElementById(id)
-const field = $('field'), c = field.getContext('2d'), m = $('map').getContext('2d')
+const field = $('field'), c = field.getContext('2d', { alpha: false }), m = $('map').getContext('2d', { alpha: false })
 const img = src => Object.assign(new Image(), { src: typeof embeddedArt === 'undefined' ? src : embeddedArt[src] })
 const land = img('world.jpg')
 const art = Array.from({ length: 39 }, (_, i) => img(i + '.png'))
@@ -98,6 +98,10 @@ Object.defineProperties(window, {
 })
 
 let units = [], sel = [], shots = [], tracks = [], t = 0, wave = 0, next = 0, started = true, end = '', endScore = null
+const _unitMap = new Map()
+function getUnitById(id) { return _unitMap.get(id) || null }
+let _tickHeroes = null
+let viewRect = { x0: 0, y0: 0, x1: MW, y1: MH }
 let paused = false, mode = '', cam = { x: 5150, y: 2380 }, zoom = 1, W, H, T, B, s, drag, mouse = { x: 0, y: 0 }, rawMouse = { x: 0, y: 0 }, keys = {}
 let toast, mark, selectPulse = null, lastClick = { time: 0, id: 0, k: -1, x: 0, y: 0, side: '' }, uid = 0, base = null
 
@@ -131,6 +135,7 @@ function add(k, x, y) {
   if ([0, 3, 4, 5, 6, 10, 11, 12, 13].includes(k)) u.queue = []
   if (k === 28) u.cargo = []
   units.push(u)
+  _unitMap.set(u.id, u)
   return u
 }
 
@@ -308,7 +313,7 @@ function setupBattlefield(newMode = 'mordor') {
   matchMode = newMode
   activeSide = newMode === 'gondor' ? 'gondor' : 'mordor'
   eco = makeEco()
-  units = []; sel = []; shots = []; tracks = []; uid = 0; t = 0; wave = 0; next = 0
+  units = []; _unitMap.clear(); sel = []; shots = []; tracks = []; uid = 0; t = 0; wave = 0; next = 0
   end = ''; endScore = null; paused = false; mode = ''; mark = null; selectPulse = null
   lastClick = { time: 0, id: 0, k: -1, x: 0, y: 0, side: '' }; cache = ''
   if (typeof landings !== 'undefined') { landings.length = 0; tour = null }
@@ -569,12 +574,14 @@ function spawnFrom(producer, k) {
   return u
 }
 
-function nearest(u, list, r = Infinity) {
-  let best = null
-  for (const v of list) {
-    if (v.h <= 0) continue
-    const d = dist(u, v)
-    if (d < r) { best = v; r = d }
+function nearest(u, list, r = Infinity, ignoreMounted = false) {
+  let best = null, bestD2 = r === Infinity ? Infinity : r * r
+  const ux = u.x, uy = u.y
+  for (let i = 0; i < list.length; i++) {
+    const v = list[i]
+    if (v.h <= 0 || (ignoreMounted && v.mountedWallId)) continue
+    const dx = ux - v.x, dy = uy - v.y, d2 = dx * dx + dy * dy
+    if (d2 < bestD2) { best = v; bestD2 = d2 }
   }
   return best
 }
@@ -630,7 +637,10 @@ function dealDamage(attacker, target, rawAmt) {
   if (inTrench(target)) amt *= trenchDefence(target)
   if (target.mountedWallId) amt *= .55
   // Aragorn passive royal shield aura (-18% dmg to nearby Good troops)
-  if (!target.enemy && target.k !== 33 && units.some(h => h.k === 33 && h.h > 0 && dist(h, target) <= 210)) amt *= .82
+  if (!target.enemy && target.k !== 33) {
+    const ar = _tickHeroes ? _tickHeroes.aragorn : units.find(h => h.k === 33 && h.h > 0)
+    if (ar && ar.h > 0 && dist(ar, target) <= 210) amt *= .82
+  }
 
   target.h = Math.max(0, target.h - amt)
   target.flash = 1
@@ -642,9 +652,25 @@ function dealDamage(attacker, target, rawAmt) {
   return amt
 }
 
+// Reusable zero-GC spatial hash grid for O(N) unit separation!
+const _SEP_CELL = 96
+const _sepBuckets = new Map()
+const _sepPool = []
+function _sepClear() {
+  for (const arr of _sepBuckets.values()) { arr.length = 0; _sepPool.push(arr) }
+  _sepBuckets.clear()
+}
+function _sepInsert(u) {
+  const key = (((u.y / _SEP_CELL) | 0) << 12) | ((u.x / _SEP_CELL) | 0)
+  let arr = _sepBuckets.get(key)
+  if (!arr) { arr = _sepPool.length ? _sepPool.pop() : []; _sepBuckets.set(key, arr) }
+  arr.push(u)
+}
+
 function tick(dt) {
   if (paused || end) { if (typeof SFX !== 'undefined') SFX.tick(dt); return }
   t += dt
+  if (typeof resetNavTickBudget === 'function') resetNavTickBudget()
   if (typeof SFX !== 'undefined') SFX.tick(dt)
   for (const side of ['mordor', 'gondor']) {
     if (side === 'mordor' && !started) continue
@@ -664,133 +690,196 @@ function tick(dt) {
   if (typeof tickProjectiles === 'function') tickProjectiles(dt)
   if (typeof tickExplosions === 'function') tickExplosions(dt)
 
-  const allies = units.filter(u => !u.enemy && u.k !== 8 && u.h > 0)
-  const foes = units.filter(u => u.enemy && u.h > 0)
+  // Single-pass partition + O(1) hero/structure aura cache for this tick!
+  const allies = [], foes = [], cachedGates = [], nazgulList = []
+  let cachedCit = null, hAragorn = null, hGandalf = null, hGothmog = null, hWitchKing = null
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i]
+    if (u.h <= 0 || u.k === 8) continue
+    if (u.enemy) {
+      foes.push(u)
+      if (u.k === 34) hGothmog = u
+      else if (u.k === 35) { hWitchKing = u; nazgulList.push(u) }
+      else if (u.k === 30) nazgulList.push(u)
+    } else {
+      allies.push(u)
+      if (u.k === 0) cachedCit = u
+      else if (u.k === 1 && !u.build) cachedGates.push(u)
+      else if (u.k === 33) hAragorn = u
+      else if (u.k === 36) hGandalf = u
+    }
+  }
+  _tickHeroes = { aragorn: hAragorn, gandalf: hGandalf, gothmog: hGothmog, witchKing: hWitchKing, nazgul: nazgulList }
+
   if (typeof tickTransports === 'function') tickTransports(dt, allies)
   if (typeof tickWallMounting === 'function') tickWallMounting()
   if (typeof tickGreatGates === 'function') tickGreatGates(dt)
 
-  for (const u of [...allies, ...foes]) {
-    if (u.h <= 0) continue
-    let [, , , speed, range, damage] = D[u.k]
-    const side = unitSide(u), friends = side === 'gondor' ? allies : foes, enemies = side === 'gondor' ? foes : allies
-    if ((u.k === 19 || u.k === 25) && inTrench(u)) range += 85
-    if (typeof mtRangeBonus === 'function') range += mtRangeBonus(u)
-    // Hero & Nazgûl aura modifiers
-    let rateBoost = typeof heroAuraRate === 'function' ? heroAuraRate(u, friends) : 1
-    // Nazgûl Black Breath dread aura slows nearby Good troops' attack rate by 18% (negated by Gandalf the White!)
-    const shieldedByGandalf = !u.enemy && friends.some(f => f.k === 36 && f.h > 0 && dist(u, f) <= 270)
-    if (!u.enemy && !shieldedByGandalf && foes.some(f => (f.k === 30 || f.k === 35) && dist(u, f) <= 185)) rateBoost *= .82
-    if (u.rapidUntil > t) rateBoost *= 2.4
-    if (u.frenzyUntil > t) { rateBoost *= 1.35; speed *= 1.28 }
-    u.cd -= dt * rateBoost
-    if (u.powerCd > 0) u.powerCd = Math.max(0, u.powerCd - dt)
-    if (u.surge > 0) u.surge = Math.max(0, u.surge - dt)
-    if (u.stun > 0) u.stun = Math.max(0, u.stun - dt)
-    if (u.fear > 0) u.fear = Math.max(0, u.fear - dt)
-    u.flash = Math.max(0, u.flash - dt * 5)
-    u.moving = false
-    if (u.enemy && !started) continue
-    if (u.build || u.transform) continue
-    if (u.stun > 0) continue
-    if (u.surge > 0) speed *= 1.42
-    if (u.boardTarget) continue // handled by tickTransports
-    if (isHero(u) && typeof tickHeroPassive === 'function') tickHeroPassive(u, dt, friends, enemies)
-    if (isEngineer(u) && approachSite(u, dt)) continue
-    if (u.target?.h <= 0) u.target = null
-
-    // Ground melee units cannot directly melee archers perched atop an intact stone wall!
-    const validEnemies = (!isFlying(u) && range < 110) ? enemies.filter(e => !e.mountedWallId) : enemies
-    if (u.target && (!isFlying(u) && range < 110) && u.target.mountedWallId) u.target = null
-
-    let target = u.target || (!u.goal && range && nearest(u, validEnemies, isAISide(side) ? (u.k === 38 ? range + 80 : 420) : Math.max(range + 45, 220)))
-    let dest = u.mountedWallId ? null : u.goal
-
-    // AI combat steering
-    if (isAISide(side) && !isEngineer(u) && D[u.k][3] && !u.mountedWallId) {
-      if (side === 'mordor') {
-        const objective = nearest(u, greatGates()) || citadel()
-        if (objective) {
-          const nearby = nearest(u, validEnemies.filter(v => v !== base || objective === base), Math.max(range + 60, 240))
-          const reachBonus = !D[objective.k][3] ? D[objective.k][1] * .36 : 0
-          const inReach = dist(u, objective) <= range + reachBonus
-          target = (u.k === 29 && dist(u, objective) < 620) ? objective : (inReach ? objective : nearby)
-          dest = target ? null : u.goal || objective
-        }
-      } else {
-        const nearby = nearest(u, validEnemies, u.k === 20 || isHero(u) ? 720 : Math.max(range + 150, 420))
-        if (nearby && !u.goal) target = nearby
-        else if (u.target && u.target.h > 0) target = u.target
-        dest = target ? null : u.goal
-      }
-    }
-
-    if (target) {
-      turn(u, target, dt)
-      const d = dist(u, target)
-      const tgtRadius = !D[target.k][3] ? D[target.k][1] * .38 : D[target.k][1] * .24
-      if (isEngineer(u)) {
-        if (d < 56 + D[target.k][1] * .28) {
-          if (target.k === 8) collectIron(u, target, dt)
-          else if (target.k === 9 && u.k === 22 && !target.transform) {
-            const nextK = nextBargeTarget()
-            if (nextK && startTransform(target, nextK, u)) continue
-          } else if (target.h < maxHp(target) && eco[side].metal >= dt) {
-            eco[side].metal -= dt; target.h = Math.min(maxHp(target), target.h + dt * 22)
+  const gondorAI = isAISide('gondor'), mordorAI = isAISide('mordor')
+  const groups = [allies, foes]
+  for (let gi = 0; gi < 2; gi++) {
+    const friends = groups[gi], enemies = groups[1 - gi]
+    const side = gi === 0 ? 'gondor' : 'mordor'
+    const sideAI = gi === 0 ? gondorAI : mordorAI
+    for (let ui = 0; ui < friends.length; ui++) {
+      const u = friends[ui]
+      if (u.h <= 0) continue
+      const dk = D[u.k]
+      let speed = dk[3], range = dk[4]
+      if ((u.k === 19 || u.k === 25) && inTrench(u)) range += 85
+      if (typeof mtRangeBonus === 'function') range += mtRangeBonus(u)
+      let rateBoost = typeof heroAuraRate === 'function' ? heroAuraRate(u, friends) : 1
+      // Nazgûl Black Breath dread aura slows nearby Good troops' attack rate by 18% (negated by Gandalf the White!)
+      if (!u.enemy && nazgulList.length) {
+        let shielded = false
+        if (hGandalf && hGandalf.h > 0) { const dx = u.x - hGandalf.x, dy = u.y - hGandalf.y; if (dx * dx + dy * dy <= 72900) shielded = true }
+        if (!shielded) {
+          for (let ni = 0; ni < nazgulList.length; ni++) {
+            const nz = nazgulList[ni], dx = u.x - nz.x, dy = u.y - nz.y
+            if (dx * dx + dy * dy <= 34225) { rateBoost *= .82; break }
           }
-        } else dest = target
-      } else if (range && d <= range + tgtRadius) {
-        if (isHero(u)) {
-          if (started && u.cd <= 0) heroAttack(u, target, friends, enemies)
-        } else if (started && u.cd <= 0) {
-          performUnitAttack(u, target, friends, enemies)
         }
-      } else if (range && speed && !u.mountedWallId) {
-        dest = target
-        // Riders of Rohan build up lance charge while galloping at a target!
-        if (u.k === 20 && d > 130) u.chargeReady = true
       }
+      if (u.rapidUntil > t) rateBoost *= 2.4
+      if (u.frenzyUntil > t) { rateBoost *= 1.35; speed *= 1.28 }
+      u.cd -= dt * rateBoost
+      if (u.powerCd > 0) u.powerCd = Math.max(0, u.powerCd - dt)
+      if (u.surge > 0) u.surge = Math.max(0, u.surge - dt)
+      if (u.stun > 0) u.stun = Math.max(0, u.stun - dt)
+      if (u.fear > 0) u.fear = Math.max(0, u.fear - dt)
+      u.flash = Math.max(0, u.flash - dt * 5)
+      u.moving = false
+      if (u.enemy && !started) continue
+      if (u.build || u.transform) continue
+      if (u.stun > 0) continue
+      if (u.surge > 0) speed *= 1.42
+      if (u.boardTarget) continue
+      if (isHero(u) && typeof tickHeroPassive === 'function') tickHeroPassive(u, dt, friends, enemies)
+      if (isEngineer(u) && approachSite(u, dt)) continue
+      if (u.target?.h <= 0) u.target = null
+
+      // Ground melee units cannot directly melee archers perched atop an intact stone wall!
+      const noMounted = !isFlying(u) && range < 110
+      if (u.target && noMounted && u.target.mountedWallId) u.target = null
+
+      let target = u.target || (!u.goal && range && nearest(u, enemies, sideAI ? (u.k === 38 ? range + 80 : 420) : Math.max(range + 45, 220), noMounted))
+      let dest = u.mountedWallId ? null : u.goal
+
+      // AI combat steering
+      if (sideAI && !isEngineer(u) && speed && !u.mountedWallId) {
+        if (side === 'mordor') {
+          const objective = (cachedGates.length ? nearest(u, cachedGates) : null) || cachedCit
+          if (objective) {
+            // Find nearest enemy skipping Citadel while Gate stands
+            let nearby = null, nearD2 = Math.max(range + 60, 240) ** 2
+            const skipBase = objective !== base
+            for (let ei = 0; ei < enemies.length; ei++) {
+              const v = enemies[ei]
+              if (v.h <= 0 || (noMounted && v.mountedWallId) || (skipBase && v === base)) continue
+              const dx = u.x - v.x, dy = u.y - v.y, d2 = dx * dx + dy * dy
+              if (d2 < nearD2) { nearD2 = d2; nearby = v }
+            }
+            const reachBonus = !D[objective.k][3] ? D[objective.k][1] * .36 : 0
+            const objDist = dist(u, objective)
+            const inReach = objDist <= range + reachBonus
+            target = (u.k === 29 && objDist < 620) ? objective : (inReach ? objective : nearby)
+            dest = target ? null : u.goal || objective
+          }
+        } else {
+          const nearby = nearest(u, enemies, u.k === 20 || isHero(u) ? 720 : Math.max(range + 150, 420), noMounted)
+          if (nearby && !u.goal) target = nearby
+          else if (u.target && u.target.h > 0) target = u.target
+          dest = target ? null : u.goal
+        }
+      }
+
+      if (target) {
+        turn(u, target, dt)
+        const d = dist(u, target)
+        const tgtRadius = !D[target.k][3] ? D[target.k][1] * .38 : D[target.k][1] * .24
+        if (isEngineer(u)) {
+          if (d < 56 + D[target.k][1] * .28) {
+            if (target.k === 8) collectIron(u, target, dt)
+            else if (target.k === 9 && u.k === 22 && !target.transform) {
+              const nextK = nextBargeTarget()
+              if (nextK && startTransform(target, nextK, u)) continue
+            } else if (target.h < maxHp(target) && eco[side].metal >= dt) {
+              eco[side].metal -= dt; target.h = Math.min(maxHp(target), target.h + dt * 22)
+            }
+          } else dest = target
+        } else if (range && d <= range + tgtRadius) {
+          if (isHero(u)) {
+            if (started && u.cd <= 0) heroAttack(u, target, friends, enemies)
+          } else if (started && u.cd <= 0) {
+            performUnitAttack(u, target, friends, enemies)
+          }
+        } else if (range && speed && !u.mountedWallId) {
+          dest = target
+          if (u.k === 20 && d > 130) u.chargeReady = true
+        }
+      }
+      if (dest && speed && !u.mountedWallId) terrainMove(u, dest, speed, dt, !!target)
     }
-    if (dest && speed && !u.mountedWallId) terrainMove(u, dest, speed, dt, !!target)
   }
 
-  // Smooth unit separation (flying Nazgûl & wall-mounted archers don't push ground troops!)
+  // O(N) Spatial-Hash Unit Separation (zero allocations, skips flying/wall-mounted mismatches!)
+  _sepClear()
+  const mobileList = []
   for (let i = 0; i < units.length; i++) {
-    const a = units[i]; if (!D[a.k][3] || a.h <= 0 || a.mountedWallId) continue
-    for (let j = i + 1; j < units.length; j++) {
-      const b = units[j]; if (!D[b.k][3] || b.h <= 0 || b.mountedWallId) continue
-      if (isFlying(a) !== isFlying(b)) continue
-      if (a.enemy !== b.enemy && !isFlying(a)) continue
-      const r = Math.min(82, (D[a.k][1] + D[b.k][1]) * .34)
-      const dx = a.x - b.x || .01, dy = a.y - b.y, d = Math.hypot(dx, dy)
-      if (d < r) {
-        const f = (r - d) * .42 / d
-        for (const [v, sign] of [[a, 1], [b, -1]]) {
-          const q = { x: clamp(v.x + sign * dx * f, 20, MW - 20), y: clamp(v.y + sign * dy * f, 20, MH - 20) }
-          if (isFlying(v) || openGround[tile(q)]) Object.assign(v, q)
+    const a = units[i]
+    if (!D[a.k][3] || a.h <= 0 || a.mountedWallId) continue
+    mobileList.push(a)
+    _sepInsert(a)
+  }
+  for (let i = 0; i < mobileList.length; i++) {
+    const a = mobileList[i]
+    const cx = (a.x / _SEP_CELL) | 0, cy = (a.y / _SEP_CELL) | 0
+    const aFly = isFlying(a), aW = D[a.k][1]
+    for (let oy = -1; oy <= 1; oy++) {
+      const ny = cy + oy; if (ny < 0) continue
+      const rowKey = ny << 12
+      for (let ox = -1; ox <= 1; ox++) {
+        const nx = cx + ox; if (nx < 0) continue
+        const bucket = _sepBuckets.get(rowKey | nx)
+        if (!bucket) continue
+        for (let j = 0; j < bucket.length; j++) {
+          const b = bucket[j]
+          if (b.id <= a.id) continue
+          if (aFly !== isFlying(b)) continue
+          if (a.enemy !== b.enemy && !aFly) continue
+          const r = Math.min(82, (aW + D[b.k][1]) * .34)
+          const dx = a.x - b.x || .01, dy = a.y - b.y
+          const d2 = dx * dx + dy * dy
+          if (d2 < r * r) {
+            const d = Math.sqrt(d2), f = (r - d) * .42 / d
+            const ax = clamp(a.x + dx * f, 20, MW - 20), ay = clamp(a.y + dy * f, 20, MH - 20)
+            if (aFly || openGround[tileXY(ax, ay)]) { a.x = ax; a.y = ay }
+            const bx = clamp(b.x - dx * f, 20, MW - 20), by = clamp(b.y - dy * f, 20, MH - 20)
+            if (aFly || openGround[tileXY(bx, by)]) { b.x = bx; b.y = by }
+          }
         }
       }
     }
     a.x = clamp(a.x, 16, MW - 16); a.y = clamp(a.y, 16, MH - 16)
   }
 
-  for (const u of units) if (D[u.k][3] && u.h > 0) terrainUpdate(u, dt)
-  for (const u of units) if (u.salvage && u.salvage.tick !== t) u.salvage = null
+  for (let i = 0; i < units.length; i++) { const u = units[i]; if (D[u.k][3] && u.h > 0) terrainUpdate(u, dt) }
+  for (let i = 0; i < units.length; i++) { const u = units[i]; if (u.salvage && u.salvage.tick !== t) u.salvage = null }
   updateConstruction(dt)
 
   let wallCollapsed = false
-  for (const u of units) {
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i]
     if (u.h <= 0 && u.k !== 8 && !u._countedDead && !u._boarded) {
       u._countedDead = true
-      // If a Mûmakil dies while transporting troops, surviving troops tumble out!
       if (u.k === 28 && u.cargo?.length && typeof deployMumakilCargo === 'function') {
         deployMumakilCargo(u, true)
       }
-      // If a Minas Tirith Wall collapses into a breach: safely drop mounted archers & shatter any Trebuchet on its bastion!
       if (u.k === 37) {
         wallCollapsed = true
         dismountWallArchers(u, 15)
-        for (const tr of units) {
+        for (let ti = 0; ti < units.length; ti++) {
+          const tr = units[ti]
           if (tr.k === 38 && tr.trebWallSlotId === u.wallSlotId && tr.h > 0) tr.h = 0
         }
       }
@@ -804,11 +893,19 @@ function tick(dt) {
       }
     }
   }
-  units = units.filter(u => u.h > 0)
+  let writeIdx = 0
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i]
+    if (u.h > 0) units[writeIdx++] = u
+    else _unitMap.delete(u.id)
+  }
+  units.length = writeIdx
   if (wallCollapsed && typeof rebuildNavGrid === 'function') rebuildNavGrid()
   sel = sel.filter(u => u.h > 0)
-  tracks = tracks.filter(q => t - q.time < q.life)
-  shots = shots.filter(q => (q.life -= dt) > 0)
+  let tw = 0; for (let i = 0; i < tracks.length; i++) if (t - tracks[i].time < tracks[i].life) tracks[tw++] = tracks[i]
+  tracks.length = tw
+  let sw = 0; for (let i = 0; i < shots.length; i++) if ((shots[i].life -= dt) > 0) shots[sw++] = shots[i]
+  shots.length = sw
 
   // Victory & Defeat checks
   const ctAlive = units.some(u => u.k === 0 && u.h > 0)
@@ -940,11 +1037,19 @@ function performUnitAttack(u, target, friends, enemies) {
   }
 }
 
+// Static camera-space terrain backdrop cache (world.jpg + mt_base.png) for single-blit 60+ FPS rendering!
+const bgCache = document.createElement('canvas')
+const bgCtx = bgCache.getContext('2d', { alpha: false })
+let _bgKey = '', _lastMiniMs = -999, _lastHudMs = -999, _lastSelId = -1, _lastSelLen = -1, _lastMode = ''
+
 function resize() {
   W = innerWidth; H = innerHeight; T = 62; B = $('info').parentElement.offsetHeight
   const d = Math.min(devicePixelRatio || 1, 2)
-  field.width = W * d; field.height = H * d
-  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'
+  field.width = Math.round(W * d); field.height = Math.round(H * d)
+  bgCache.width = field.width; bgCache.height = field.height
+  _bgKey = ''
+  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'low'
+  bgCtx.imageSmoothingEnabled = true; bgCtx.imageSmoothingQuality = 'low'
   view()
 }
 function view() {
@@ -1080,17 +1185,57 @@ function sprite(u) {
   }
 }
 
-function draw() {
+function draw(forceUI = true) {
   landingCamera(); followTrade(); view()
   const d = field.width / W
+  _paintScale = s * d
+  const halfW = W / (2 * s), halfH = H / (2 * s)
+  const cyOff = (T - B) / (2 * s)
+  viewRect.x0 = Math.max(0, cam.x - halfW - 12)
+  viewRect.y0 = Math.max(0, cam.y - halfH - cyOff - 12)
+  viewRect.x1 = Math.min(MW, cam.x + halfW + 12)
+  viewRect.y1 = Math.min(MH, cam.y + halfH - cyOff + 12)
+
+  // Rebuild offscreen static backdrop (Pelennor world.jpg + Minas Tirith mt_base.png) ONLY when camera/zoom/size changes!
+  const mtReady = (typeof mtArt !== 'undefined' && mtArt.base.naturalWidth) ? 1 : 0
+  const bgKey = ((cam.x * 4) | 0) + ',' + ((cam.y * 4) | 0) + ',' + ((s * 10000) | 0) + ',' + field.width + 'x' + field.height + ',' + (land.naturalWidth ? 1 : 0) + ',' + mtReady
+  let camMoved = false
+  if (_bgKey !== bgKey) {
+    camMoved = true
+    _bgKey = bgKey
+    if (bgCache.width !== field.width || bgCache.height !== field.height) {
+      bgCache.width = field.width; bgCache.height = field.height
+    }
+    bgCtx.setTransform(d, 0, 0, d, 0, 0)
+    bgCtx.translate(W / 2, (H + T - B) / 2)
+    bgCtx.scale(s, s)
+    bgCtx.translate(-cam.x, -cam.y)
+    bgCtx.imageSmoothingEnabled = true
+    bgCtx.imageSmoothingQuality = 'low'
+    if (land.naturalWidth) {
+      const landSrc = typeof getMipLevel === 'function' ? getMipLevel(land, MW * _paintScale, MH * _paintScale) : land
+      const lsw = landSrc.naturalWidth || landSrc.width, lsh = landSrc.naturalHeight || landSrc.height
+      const vx0 = viewRect.x0, vy0 = viewRect.y0, vw = viewRect.x1 - vx0, vh = viewRect.y1 - vy0
+      if (vw > 0 && vh > 0) {
+        bgCtx.drawImage(landSrc, vx0 / MW * lsw, vy0 / MH * lsh, vw / MW * lsw, vh / MH * lsh, vx0, vy0, vw, vh)
+      }
+    } else {
+      bgCtx.fillStyle = '#163542'
+      bgCtx.fillRect(viewRect.x0, viewRect.y0, viewRect.x1 - viewRect.x0, viewRect.y1 - viewRect.y0)
+    }
+    if (typeof drawMinasTirithBase === 'function') drawMinasTirithBase(bgCtx, viewRect, _paintScale)
+  }
+
+  // 1:1 unscaled integer device-pixel copy of the static world + Minas Tirith base!
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  c.drawImage(bgCache, 0, 0)
+
+  // Restore world camera transform & fast hardware-bilinear filtering for dynamic entities!
   c.setTransform(d, 0, 0, d, 0, 0); c.translate(W / 2, (H + T - B) / 2); c.scale(s, s); c.translate(-cam.x, -cam.y)
-  c.fillStyle = '#163542'; c.fillRect(0, 0, MW, MH)
-  if (land.naturalWidth) c.drawImage(land, 0, 0, MW, MH)
+  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'low'
   if (typeof drawLakeSparkles === 'function') drawLakeSparkles()
   drawTracks()
   if (typeof drawCraters === 'function') drawCraters()
-  // Render High-Resolution Multi-Level Minas Tirith Terraces & Carved Marble Stairways!
-  if (typeof drawMinasTirithBase === 'function') drawMinasTirithBase()
   drawWorkOrders()
 
   // Show Minas Tirith multi-level terrace highlights when placing a Good city building!
@@ -1104,59 +1249,80 @@ function draw() {
   }
 
   // Draw Minas Tirith protective Great Gate Bulwark aura around Summit Citadel when Gate stands
-  if (greatGates().length > 0 && citadel()) {
+  const hasMtInView = viewRect.x0 < 3050 && viewRect.x1 > 950 && viewRect.y0 < 2000
+  if (hasMtInView && greatGates().length > 0 && citadel()) {
     const ct = citadel(), p = .6 + .4 * Math.sin(t * 2.2)
     c.save(); c.globalAlpha = .16 * p; c.strokeStyle = '#e8f4ff'; c.lineWidth = 3.5 / s
     c.beginPath(); c.ellipse(ct.x, ct.y - 252, 178, 108, 0, 0, Math.PI * 2); c.stroke(); c.restore()
   }
 
-  const visible = units.filter(u => Math.abs(u.x - cam.x) < W / (2 * s) + 540 && Math.abs(u.y - cam.y) < (H - T - B) / (2 * s) + 540)
-  for (const u of visible) if (typeof mtLevelAt !== 'function' || mtLevelAt(u) < 4) shadow(u)
+  const visX = halfW + 540, visY = (H - T - B) / (2 * s) + 540
+  const visible = [], wallYMap = new Map()
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i]
+    if (Math.abs(u.x - cam.x) < visX && Math.abs(u.y - cam.y) < visY) {
+      visible.push(u)
+      if (u.k === 37 && u.wallSlotId) wallYMap.set(u.wallSlotId, u.y)
+    }
+  }
+  const hasMtLvl = typeof mtLevelAt === 'function'
+  const lowerItems = [], summitItems = [], flyingVisible = []
+  for (let i = 0; i < visible.length; i++) {
+    const u = visible[i]
+    if (isFlying(u)) { flyingVisible.push(u); continue }
+    const lvl4 = hasMtLvl && mtLevelAt(u) === 4
+    if (lvl4) { summitItems.push(u); continue }
+    shadow(u)
+    // Precompute painter's sort Y once in O(1) using _unitMap (zero units.find inside .sort()!)
+    let sy = u.y
+    if (u.mountedWallId) {
+      const wu = _unitMap.get(u.mountedWallId)
+      sy = Math.max(u.y, wu ? wu.y : u.y) + 32
+    } else if (u.k === 38 && u.trebSlotId && typeof trebSlotById === 'function') {
+      const ts = trebSlotById(u.trebSlotId)
+      const wy = ts ? (wallYMap.get(ts.wallSlotId) ?? u.y) : u.y
+      sy = Math.max(u.y, wy) + 36
+    } else if (u.k === 2 && u.wallTowerSlotId && typeof towerSlotById === 'function') {
+      const ts = towerSlotById(u.wallTowerSlotId)
+      let wy = u.y
+      if (ts && ts.wallIds) for (let wi = 0; wi < ts.wallIds.length; wi++) wy = Math.max(wy, wallYMap.get(ts.wallIds[wi]) ?? -1e9)
+      sy = Math.max(u.y, wy) + 44
+    } else if (u.k === 1) {
+      sy = u.y + 24
+    }
+    u._sortY = sy
+    lowerItems.push(u)
+  }
   if (typeof drawDeathFalls === 'function') drawDeathFalls()
 
-  const traders = []
   for (const route of activeRoutesAll()) {
     const p = tradePosition(route)
-    if (p) traders.push({ ...p, route })
+    if (!p) continue
+    const tr = { ...p, route, _sortY: p.y }
+    if (tr.air) flyingVisible.push(tr)
+    else lowerItems.push(tr)
+  }
+  if (typeof OSGILIATH_RUINS !== 'undefined') {
+    const rVisX = halfW + 380, rVisY = (H - T - B) / (2 * s) + 380
+    for (let i = 0; i < OSGILIATH_RUINS.length; i++) {
+      const r = OSGILIATH_RUINS[i]
+      if (Math.abs(r.x - cam.x) < rVisX && Math.abs(r.y - cam.y) < rVisY) {
+        lowerItems.push({ ...r, isRuin: true, _sortY: r.y })
+      }
+    }
+  }
+  if (hasMtInView && typeof drawMinasTirithProw === 'function') {
+    const py = (typeof MT !== 'undefined' ? MT.y : 1070) + 240
+    lowerItems.push({ isProw: true, y: py, _sortY: py })
   }
 
-  // Exact unified 3D painter's sort across double-height walls, stepped Prow, Watchtowers, Trebuchets & troops!
-  const wallYMap = new Map()
-  for (const u of visible) if (u.k === 37 && u.wallSlotId) wallYMap.set(u.wallSlotId, u.y)
-  function drawSortY(o) {
-    if (o.isProw) return o.y
-    if (o.k === 37) return o.y
-    if (o.mountedWallId) {
-      const wu = units.find(v => v.id === o.mountedWallId)
-      return Math.max(o.y, wu ? wu.y : o.y) + 32
-    }
-    if (o.k === 38 && o.trebSlotId && typeof trebSlotById === 'function') {
-      const ts = trebSlotById(o.trebSlotId)
-      const wy = ts ? (wallYMap.get(ts.wallSlotId) ?? o.y) : o.y
-      return Math.max(o.y, wy) + 36
-    }
-    if (o.k === 2 && o.wallTowerSlotId && typeof towerSlotById === 'function') {
-      const ts = towerSlotById(o.wallTowerSlotId)
-      let wy = o.y
-      if (ts && ts.wallIds) for (const wid of ts.wallIds) wy = Math.max(wy, wallYMap.get(wid) ?? -1e9)
-      return Math.max(o.y, wy) + 44
-    }
-    if (o.k === 1) return o.y + 24
-    return o.y
-  }
+  lowerItems.sort((a, b) => a._sortY - b._sortY)
+  if (summitItems.length > 1) summitItems.sort((a, b) => a.y - b.y)
+  if (flyingVisible.length > 1) flyingVisible.sort((a, b) => a.y - b.y)
 
-  const lowerItems = [
-    ...visible.filter(u => !isFlying(u) && (typeof mtLevelAt !== 'function' || mtLevelAt(u) < 4)),
-    ...traders.filter(tr => !tr.air),
-    ...(typeof OSGILIATH_RUINS !== 'undefined' ? OSGILIATH_RUINS.filter(r => Math.abs(r.x - cam.x) < W / (2 * s) + 380 && Math.abs(r.y - cam.y) < (H - T - B) / (2 * s) + 380).map(r => ({ ...r, isRuin: true })) : []),
-    ...(typeof drawMinasTirithProw === 'function' ? [{ isProw: true, y: (typeof MT !== 'undefined' ? MT.y : 1070) + 240 }] : [])
-  ].sort((a, b) => drawSortY(a) - drawSortY(b))
-
-  const summitItems = visible.filter(u => !isFlying(u) && typeof mtLevelAt === 'function' && mtLevelAt(u) === 4).sort((a, b) => a.y - b.y)
-  const flyingVisible = [...visible.filter(u => isFlying(u)), ...traders.filter(tr => tr.air)].sort((a, b) => a.y - b.y)
-
-  for (const L of landings) drawLandingOne(L)
-  for (const o of lowerItems) {
+  for (let i = 0; i < landings.length; i++) drawLandingOne(landings[i])
+  for (let i = 0; i < lowerItems.length; i++) {
+    const o = lowerItems[i]
     if (o.isProw) drawMinasTirithProw()
     else if (o.isRuin) drawOsgiliathRuin(o)
     else if (o.route) drawTrader(o.route, o)
@@ -1165,8 +1331,8 @@ function draw() {
   if (typeof drawWallAndTrebGuides === 'function') drawWallAndTrebGuides()
 
   // Draw Level 4 Citadel Summit (Tower of Ecthelion + heroes/troops on Summit & Jutting Prow Deck!)
-  for (const u of summitItems) shadow(u)
-  for (const u of summitItems) sprite(u)
+  for (let i = 0; i < summitItems.length; i++) shadow(summitItems[i])
+  for (let i = 0; i < summitItems.length; i++) sprite(summitItems[i])
 
   drawSalvage()
   if (typeof drawProjectiles === 'function') drawProjectiles()
@@ -1258,7 +1424,13 @@ function draw() {
     c.restore()
   }
   drawEmbers(d)
-  minimap(); hud()
+  const nowMs = performance.now()
+  if (forceUI || camMoved || nowMs - _lastMiniMs >= 66) { _lastMiniMs = nowMs; minimap() }
+  const curSelId = sel[0] ? sel[0].id : -1
+  if (forceUI || cache === '' || curSelId !== _lastSelId || sel.length !== _lastSelLen || mode !== _lastMode || nowMs - _lastHudMs >= 100) {
+    _lastHudMs = nowMs; _lastSelId = curSelId; _lastSelLen = sel.length; _lastMode = mode
+    hud()
+  }
 }
 
 const miniLand = document.createElement('canvas')
@@ -2078,16 +2250,16 @@ window.addEventListener('DOMContentLoaded', () => {
   resize()
   let last = performance.now()
   function frame(now) {
-    const dt = Math.min(100, now - last); last = now
+    const dt = Math.min(50, now - last); last = now
     const v = dt * .6 / s
     cam.x += v * ((keys.KeyD || keys.ArrowRight || 0) - (keys.KeyA || keys.ArrowLeft || 0))
     cam.y += v * ((keys.KeyS || keys.ArrowDown || 0) - (keys.KeyW || keys.ArrowUp || 0))
-    advance(dt)
+    advance(dt, false)
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
 })
-function advance(ms) { while (ms > 0) { const dt = Math.min(1 / 30, ms / 1000); tick(dt); ms -= dt * 1000 } draw() }
+function advance(ms, forceUI = true) { while (ms > 0) { const dt = Math.min(1 / 30, ms / 1000); tick(dt); ms -= dt * 1000 } draw(forceUI) }
 window.advanceTime = advance
 window.render_game_to_text = () => JSON.stringify({
   coordinates: '7200x4000, upper left (0,0), Minas Tirith at (2000,1070)',

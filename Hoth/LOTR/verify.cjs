@@ -89,26 +89,44 @@ const outDir = path.resolve(__dirname, 'art-raw')
       throw new Error('Minas Tirith multi-level traversal failed: ' + JSON.stringify(step3))
     }
 
-    // 4. Verify Buildable Ring Walls Surrounding Levels 1, 2 & 3 + Breach Sealing!
+    // 4. Verify Full Gondor Outer Black Wall + Multi-Level Wall Building & Breach Sealing!
     const step4 = await page.evaluate(() => {
       startMatch('gondor')
       eco.gondor.cash = 6000; eco.gondor.metal = 4000; eco.gondor.baseLevel = 3
+
+      // All 5 Level 1 outer Black Wall segments MUST start built around the base of Minas Tirith when playing as Gondor!
+      const l1Ids = ['w1_ne', 'w1_e', 'w1_se', 'w1_s', 'w1_sw']
+      const allOuterWallsStartBuilt = l1Ids.every(isWallSlotBuilt)
+      const prowTowerRemoved = !towerSlotById('wt2_e') && !units.some(u => u.wallTowerSlotId === 'wt2_e')
+
+      // Capture fresh 1P Gondor start overview showing the unbroken outer Black Wall & clean Prow!
+      tour = null; mode = ''; sel = []
+      cam = { x: MT.x + 80, y: MT.y + 80 }; zoom = 0.78; view(); draw(true)
+      return { allOuterWallsStartBuilt, prowTowerRemoved, startOuterWalls: l1Ids.filter(isWallSlotBuilt).length }
+    })
+    await page.screenshot({ path: path.join(outDir, 'v8_gondor_start_full_outer_wall.png') })
+
+    const step4b = await page.evaluate(() => {
       const mason = units.find(u => u.k === 16)
       sel = [mason]
 
-      const sl1 = wallSlotById('w1_ne') // unbuilt L1 outer black wall
+      // Simulate Sauron breaching w1_ne so we test dynamic breach opening AND mason breach rebuilding!
+      const w1ne = wallUnitOnSlot('w1_ne')
+      if (w1ne) { w1ne.h = 0; advanceTime(100) }
+
+      const sl1 = wallSlotById('w1_ne') // breached L1 outer black wall
       const sl2 = wallSlotById('w2_se') // unbuilt L2 middle white wall
       const sl3 = wallSlotById('w3_e')  // unbuilt L3 upper citadel wall
 
-      // Unbuilt L1 outer wall slot should be passable until fortified!
+      // Breached L1 outer wall slot should be passable until refortified!
       const openBeforeBuild = openGround[tile({ x: sl1.x, y: sl1.y })] === 1
       const canPlaceL1 = validSite(sl1, 37)
       const canPlaceL2 = validSite(sl2, 37)
       const canPlaceL3 = validSite(sl3, 37)
 
-      // Build walls across ALL THREE levels in parallel via order() — one Mason per level!
+      // Rebuild breached L1 wall + build L2 & L3 walls in parallel via order()!
       const masons = units.filter(u => u.k === 16)
-      const targets = [sl1, sl2, sl3, wallSlotById('w1_s'), wallSlotById('w2_ne'), wallSlotById('w3_se')]
+      const targets = [sl1, sl2, sl3, wallSlotById('w2_ne'), wallSlotById('w3_se')]
       targets.forEach((sl, idx) => {
         sel = [masons[idx % masons.length]]
         mode = '37'
@@ -128,9 +146,9 @@ const outDir = path.resolve(__dirname, 'art-raw')
         totalWallsBuilt: units.filter(u => u.k === 37 && !u.build).length
       }
     })
-    console.log('4. Multi-Level Wall Building & Breach Sealing:', JSON.stringify(step4))
-    if (!step4.openBeforeBuild || !step4.canPlaceL1 || !step4.canPlaceL2 || !step4.canPlaceL3 || !step4.builtL1 || !step4.builtL2 || !step4.builtL3 || !step4.blockedAfterBuild) {
-      throw new Error('Wall building verification failed: ' + JSON.stringify(step4))
+    console.log('4. Full Gondor Outer Wall + Breach Sealing:', JSON.stringify({ ...step4, ...step4b }))
+    if (!step4.allOuterWallsStartBuilt || !step4.prowTowerRemoved || !step4b.openBeforeBuild || !step4b.canPlaceL1 || !step4b.canPlaceL2 || !step4b.canPlaceL3 || !step4b.builtL1 || !step4b.builtL2 || !step4b.builtL3 || !step4b.blockedAfterBuild) {
+      throw new Error('Wall building verification failed: ' + JSON.stringify({ ...step4, ...step4b }))
     }
 
     // 5. Verify Archers Mounting Walls (Elevation, Range Bonus, 45% Cover, Melee Immunity) + Wall Trebuchet Spaces (Locked until Siege Workshop!)
@@ -294,7 +312,7 @@ const outDir = path.resolve(__dirname, 'art-raw')
       }
     })
     console.log('8. Wall-Embedded Watchtower Sockets:', JSON.stringify(step8))
-    if (step8.startWallTowers < 2 || step8.startTowerHp !== 700 || !step8.canSnapL1 || !step8.canSnapL2 || !step8.canSnapL3) {
+    if (step8.startWallTowers < 1 || step8.startTowerHp !== 700 || !step8.canSnapL1 || !step8.canSnapL2 || !step8.canSnapL3) {
       throw new Error('Wall-embedded watchtower check failed: ' + JSON.stringify(step8))
     }
     await page.screenshot({ path: path.join(outDir, 'v5_wall_tower_placement_hud.png') })
@@ -324,8 +342,8 @@ const outDir = path.resolve(__dirname, 'art-raw')
       }
     })
     console.log('9. Wall Watchtowers + Double-Height Wall Atlas + Obtuse Mountain Wedge:', JSON.stringify(step9))
-    if (step9.builtWallTowers < 5 || step9.lvls.length < 3 || !step9.wallAtlasLoaded || step9.wallHeights[0] < 60 || !step9.obtuseMountainCheck) {
-      throw new Error('Expected >=5 wall towers + loaded double-height wall atlas + obtuse mountain check: ' + JSON.stringify(step9))
+    if (step9.builtWallTowers < 4 || step9.lvls.length < 3 || !step9.wallAtlasLoaded || step9.wallHeights[0] < 60 || !step9.obtuseMountainCheck) {
+      throw new Error('Expected >=4 wall towers + loaded double-height wall atlas + obtuse mountain check: ' + JSON.stringify(step9))
     }
     await page.screenshot({ path: path.join(outDir, 'v5_photoreal_minas_tirith_closeup.png') })
 
