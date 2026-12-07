@@ -216,4 +216,14 @@ function terrainUpdate(u,dt){
 }
 function inTrench(u){return (u.depth||0)>.56}
 function trenchDefence(u){return inTrench(u)?.65:1}
-function terrainOffset(u){return (u.depth||0)*9-(u.elevation||0)*.12}
+function terrainOffset(u){
+ const depth=u.depth||0
+ let off=depth*9-(u.elevation||0)*.12
+ if((u.k===6||u.k===11)&&depth>.35&&typeof trenchFireLean==='function'){
+  // Entrenched Rebel soldiers stay tucked lower in cover when idle/moving, and pop up onto
+  // the top edge of the trench parapet when aiming & firing at enemies!
+  const cov=clamp((depth-.35)/.4,0,1),lean=trenchFireLean(u)
+  off+=cov*3.2-lean*8.5
+ }
+ return off
+}

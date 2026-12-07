@@ -616,6 +616,11 @@ function drawMobile(c,u,x,y,w,h,t,isShadow=false){
   v.bank+=(Math.max(-1,Math.min(1,delta))-v.bank)*(1-Math.exp(-dt*5));v.walk+=((u.moving?1:0)-v.walk)*(1-Math.exp(-dt*12))
  }
  c.save();c.translate(x+w/2,y+h/2)
+ if((k===6||k===11)&&typeof rebelScale==='function'){
+  const rs=rebelScale(u)
+  // Scale around feet anchor (y + h/2 -> bottom of sprite at +h/2) so shorter/taller soldiers stand flush on the snow!
+  c.translate(0,h/2);c.scale(rs.sx,rs.sy);c.translate(0,-h/2)
+ }
  if(k===10){drawBike(c,u,w,h,t);c.restore();return}
  if(k===5){drawSpeeder(c,u,a,w,h,t,v);c.restore();return}
  if(heroRigDefs[k]){drawArticulatedHero(c,u,a,w,h,t,v,isShadow);c.restore();return}

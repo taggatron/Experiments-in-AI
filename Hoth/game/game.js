@@ -7,14 +7,14 @@ const D=[
  ['Echo Base',298,2000,0,0,0,0,0,0],
  ['Shield generator',184,800,0,0,0,120,80,10],
  ['Laser turret',80,450,0,290,32,90,60,7],
- ['AT-AT',195,780,12,205,32,320,160,16],
+ ['AT-AT',195,780,12,360,32,320,160,16],
  ['AT-ST',85,260,24,155,17,150,65,9],
  ['Snowspeeder',108,240,108,190,25,160,70,12],
  ['Trooper',27,85,47,128,9,45,0,4],
  ['Snowtrooper',25,70,31,118,8,45,0,4],
  ['Engineer',27,80,44,0,0,55,0,5],
  ['Salvage cache',52,1,0,0,0,0,0,0],
- ['Snow speeder bike',74,145,82,147,14,95,30,6],
+ ['Snow speeder bike',84,145,82,147,14,95,30,6],
  ['Rebel sniper',29,85,39,345,54,110,25,8],
  ['Imperial sniper',29,85,36,345,54,110,25,8],
  ['Hangar',225,1050,0,0,0,180,110,14],
@@ -40,6 +40,7 @@ const HERO_TYPES=new Set([22,23,24,25])
 const CARRIER_CHAIN=[15,16,17,18]
 const specialFire=k=>[6,7,10,11,12].includes(k)
 const isEngineer=u=>!!u&&(u.k===8||u.k===19)
+const isSoldier=u=>!!u&&[6,7,8,11,12,19].includes(u.k)
 const isHero=u=>!!u&&HERO_TYPES.has(u.k)
 const isFlying=u=>!!u&&(u.k===5||u.k===24)
 const unitSide=u=>!u?'neutral':u.k===9?'neutral':u.enemy?'empire':'rebel'
@@ -103,6 +104,7 @@ function setupBattlefield(newMode='rebel'){
  if(typeof droidFX!=='undefined')droidFX.length=0
  if(typeof explosions!=='undefined')explosions.length=0
  if(typeof craters!=='undefined')craters.length=0
+ if(typeof blastRagdolls!=='undefined')blastRagdolls.length=0
  if(typeof constructionDrones!=='undefined')constructionDrones.clear()
  if(typeof shieldWaves!=='undefined'){shieldWaves.length=0;shieldLevel=1;shieldOnline=true;shieldHit=-100}
  if(typeof resetTrade==='function')resetTrade()
@@ -390,10 +392,23 @@ function tick(dt){
      const rapid=(u.k===2||u.k===20)&&typeof isTurretRapid==='function'&&isTurretRapid(u)
      u.cd=rapid?.28:u.k===28?1.45:u.k===3?1.65:.95
      if(u.k===2||u.k===20||u.k===28)u.recoil=1
-     const dishMult=u.k===28&&typeof dishDamageMultiplier==='function'?dishDamageMultiplier(target):1
-     const dmgMult=(typeof heroAuraDamage==='function'?heroAuraDamage(u,friends):1)*morale.dmg*dishMult
-     dealDamage(u,target,damage*dmgMult)
-     impact(u,target)
+     if(u.k===3&&isSoldier(target)){
+      // AT-AT heavy turbolasers one-shot kill exposed soldiers, while entrenched soldiers have 65% miss cover!
+      if(inTrench(target)&&Math.random()<.65){
+       const sgn=Math.random()<.5?-1:1
+       const missPt={x:target.x+sgn*(16+Math.random()*16),y:target.y+terrainOffset(target)+(Math.random()-.5)*14}
+       impact(u,target,null,{miss:true,point:missPt})
+      }else{
+       dealDamage(u,target,Math.max(target.h*3,999))
+       if(target.h>0)target.h=0
+       impact(u,target)
+      }
+     }else{
+      const dishMult=u.k===28&&typeof dishDamageMultiplier==='function'?dishDamageMultiplier(target):1
+      const dmgMult=(typeof heroAuraDamage==='function'?heroAuraDamage(u,friends):1)*morale.dmg*dishMult
+      dealDamage(u,target,damage*dmgMult)
+      impact(u,target)
+     }
     }
    }else if(range&&speed)dest=target
   }
@@ -822,7 +837,10 @@ function hud(){
    det=rly
   }
   else if(u.k===0||u.k===15)det='Level '+eco[unitSide(u)].baseLevel+' HQ · '+UNIT_DESC[k]
-  else det=UNIT_DESC[k]+(inTrench(u)?' · In cover':'')+(u.stun>0?' · Stunned':'')
+  else{
+   const sp=(k===6||k===11)&&typeof rebelSpeciesName==='function'?rebelSpeciesName(u):''
+   det=(sp?sp+' · ':'')+UNIT_DESC[k]+(inTrench(u)?' · In cover':'')+(u.stun>0?' · Stunned':'')
+  }
  }
  put('details',det)
  const activeQ=u?.k===0?eco.rebel.queue:u?.queue

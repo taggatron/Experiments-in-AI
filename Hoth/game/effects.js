@@ -118,7 +118,7 @@ function drawTracks(){
 // ============================================================================
 // PHOTOREALISTIC MULTI-STAGE VOLUMETRIC VEHICLE EXPLOSIONS & BLAST CRATERS
 // ============================================================================
-let explosions=[], craters=[]
+let explosions=[], craters=[], blastRagdolls=[]
 const puffCache={}
 function makePuffStamp(stops,seed){
  const b=document.createElement('canvas');b.width=b.height=128
@@ -253,6 +253,143 @@ function tickExplosions(dt){
  for(let i=craters.length-1;i>=0;i--){
   if(t-craters[i].start>=craters[i].life)craters.splice(i,1)
  }
+ tickBlastRagdolls(dt)
+}
+
+// ============================================================================
+// REALISTIC BALLISTIC FLIPPING & FLYING BLAST RAGDOLL SOLDIERS
+// ============================================================================
+function spawnBlastRagdoll(u,blastX,blastY,power=1){
+ if(!u||u._ragdolled)return
+ if(typeof isSoldier==='function'&&!isSoldier(u))return
+ u._ragdolled=true
+ const seed=(u.id*9301+49297)%233280
+ const r0=(seed%1000)/1000,r1=((seed*7+13)%1000)/1000,r2=((seed*13+29)%1000)/1000
+ let dx=u.x-blastX,dy=u.y-blastY,d=Math.hypot(dx,dy)
+ if(d<4){
+  const a=r0*Math.PI*2;dx=Math.cos(a);dy=Math.sin(a)
+ }else{dx/=d;dy/=d}
+ const ang=Math.atan2(dy,dx)+(r1-.5)*.46
+ const horiz=(135+r0*95)*power
+ const vz=(175+r2*105)*power
+ const dirSign=Math.cos(ang)>=0?1:-1
+ const sc=(typeof rebelScale==='function'&&(u.k===6||u.k===11))?rebelScale(u):{sx:1,sy:1}
+ blastRagdolls.push({
+  k:u.k,id:u.id,
+  x:u.x,y:u.y+terrainOffset(u),z:6,
+  vx:Math.cos(ang)*horiz,vy:Math.sin(ang)*horiz*.68,vz,
+  rot:0,spin:dirSign*(9.2+r1*6.8)*power,
+  flip:Math.cos(u.facing??0)<0?-1:1,
+  sx:sc.sx,sy:sc.sy,
+  bounces:0,age:0,settledAt:-1,
+  puffs:[],
+  w:D[u.k][1]
+ })
+}
+
+function tickBlastRagdolls(dt){
+ const grav=540
+ for(let i=blastRagdolls.length-1;i>=0;i--){
+  const r=blastRagdolls[i]
+  r.age+=dt
+  for(let j=r.puffs.length-1;j>=0;j--){
+   const pf=r.puffs[j];pf.age+=dt;pf.x+=pf.vx*dt;pf.y+=pf.vy*dt
+   if(pf.age>=pf.life)r.puffs.splice(j,1)
+  }
+  if(r.settledAt<0){
+   r.x=clamp(r.x+r.vx*dt,14,MW-14)
+   r.y=clamp(r.y+r.vy*dt,N+14,S-14)
+   r.z+=r.vz*dt
+   r.vz-=grav*dt
+   r.rot+=r.spin*dt
+   if(r.age<.38&&r.z>8&&Math.random()<dt*22){
+    r.puffs.push({x:r.x,y:r.y-r.z,vx:(Math.random()-.5)*14,vy:-12-Math.random()*14,r:6+Math.random()*6,age:0,life:.45,smoke:r.age<.16})
+   }
+   if(r.z<=0){
+    r.z=0
+    for(let k=0;k<(r.bounces===0?7:3);k++){
+     const a=Math.atan2(r.vy,r.vx)+(Math.random()-.5)*1.4
+     const spd=22+Math.random()*48
+     r.puffs.push({x:r.x+(Math.random()-.5)*8,y:r.y,vx:Math.cos(a)*spd,vy:Math.sin(a)*spd*.55-18-Math.random()*24,r:7+Math.random()*11,age:0,life:.55+Math.random()*.35,smoke:false})
+    }
+    if(r.bounces===0&&Math.abs(r.vz)>68){
+     r.bounces=1
+     r.vz=-r.vz*.32
+     r.vx*=.48;r.vy*=.48;r.spin*=.32
+    }else{
+     r.vz=0;r.settledAt=r.age
+     const halfPi=Math.PI/2
+     r.restRot=Math.round((r.rot-halfPi)/Math.PI)*Math.PI+halfPi
+    }
+   }
+  }else{
+   const damp=Math.exp(-8.5*dt)
+   r.vx*=damp;r.vy*=damp
+   r.x=clamp(r.x+r.vx*dt,14,MW-14)
+   r.y=clamp(r.y+r.vy*dt,N+14,S-14)
+   r.rot+=(r.restRot-r.rot)*(1-Math.exp(-10*dt))
+   if(r.age-r.settledAt>3.6)blastRagdolls.splice(i,1)
+  }
+ }
+}
+
+function drawBlastRagdolls(){
+ if(!blastRagdolls.length)return
+ const stamps=getPuffs()
+ c.save()
+ for(const r of blastRagdolls){
+  const fade=r.settledAt>=0?clamp(1-(r.age-r.settledAt-2.2)/1.4,0,1):1
+  if(fade<=.01)continue
+  const a=art[r.k===11?6:r.k===12?7:r.k]
+  if(!a?.naturalWidth)continue
+  const w=r.w*r.sx,h=(r.w*a.naturalHeight/a.naturalWidth)*r.sy
+
+  // 1. Dynamic altitude-scaled ground shadow on the snow
+  const shScale=clamp(1-r.z/150,.38,1)
+  c.save()
+  c.globalAlpha=.28*fade*shScale
+  ellipse(r.x+r.z*.25,r.y+4,w*.52*shScale,w*.19*shScale,'#162c48')
+  c.restore()
+
+  // 2. Kicked-up snow impact spray & flight smoke puffs
+  for(const pf of r.puffs){
+   const f=clamp(pf.age/pf.life,0,1),rad=pf.r*(.6+f*1.1)
+   c.save()
+   c.globalAlpha=(pf.smoke?.34:.52)*(1-f)*fade
+   c.drawImage(pf.smoke?stamps.sootDark:stamps.snowSpray,pf.x-rad,pf.y-rad,rad*2,rad*2)
+   c.restore()
+  }
+
+  // 3. Tumbling articulated soldier sprite (preserves Rebel species head + flailing splayed legs!)
+  const rigKey=r.k===11?6:r.k===12?7:r.k
+  const parts=typeof mobileParts!=='undefined'?mobileParts.get(rigKey):null
+  const flail=r.settledAt<0?Math.sin(r.age*20+r.id)*.65:.14
+  c.save()
+  c.globalAlpha=fade
+  c.translate(r.x,r.y-r.z-h*.18)
+  c.rotate(r.rot)
+  if(parts&&parts.body&&parts.legs?.length>=2){
+   const H=400*h/w
+   const varBody=(r.k===6||r.k===11)&&typeof rebelBodyFor==='function'?rebelBodyFor(r,parts.body):parts.body
+   c.scale(r.flip*w/400,w/400)
+   c.translate(-200,-H*.46)
+   for(let li=0;li<parts.legs.length;li++){
+    const lg=parts.legs[li],sgn=li===0?-1:1
+    c.save()
+    c.translate(lg.hx,lg.hy);c.rotate(sgn*(.38+flail*.55));c.translate(-lg.hx,-lg.hy)
+    paintSprite(c,lg.top,0,0,400,H)
+    c.translate(lg.kx,lg.ky);c.rotate(.45+sgn*flail*.4);c.translate(-lg.kx,-lg.ky)
+    paintSprite(c,lg.bottom,0,0,400,H)
+    c.restore()
+   }
+   paintSprite(c,varBody,0,0,400,H)
+  }else{
+   c.scale(r.flip,1)
+   paintSprite(c,a,-w/2,-h/2,w,h)
+  }
+  c.restore()
+ }
+ c.restore()
 }
 
 function drawCraters(){
@@ -390,7 +527,7 @@ function drawExplosions(){
  c.restore()
 }
 
-function impact(u,v,color=null){
+function impact(u,v,color=null,opts={}){
  u.flash=1
  let w=D[u.k][1],x=u.x+Math.cos(u.facing)*w*.42,y=u.y-w*.18+Math.sin(u.facing)*w*.15-(u.k===5?16:0)
  if(u.k===5){
@@ -402,15 +539,26 @@ function impact(u,v,color=null){
  }else{
   y+=terrainOffset(u)
  }
- let b={x:v.x,y:v.y+terrainOffset(v)-D[v.k][1]*.1}
+ let b=opts.point||{x:v.x,y:v.y+terrainOffset(v)-D[v.k][1]*.1}
  const rapid=typeof isTurretRapid==='function'&&isTurretRapid(u)
  const shotCol=color||(u.k===28?'#6cf0ff':rapid?(u.enemy?'#ff7840':'#9ef8ff'):null)
  shots.push({a:{x,y},b,red:u.enemy,color:shotCol,heavy:u.k===28||u.k===3,life:.26})
+ if(u.k===3){
+  shots.push({a:{x:x-5,y:y+5},b:{x:b.x-4,y:b.y+3},red:true,color:shotCol,heavy:true,life:.26})
+ }
  if(typeof SFX!=='undefined')SFX.blaster(u,x,y,{rapid})
+ if(opts.miss){
+  spawnExplosion(b.x,b.y,26,{quick:true})
+  return
+ }
  if(v.h<=0){
-  const sz=clamp(D[v.k][1]*.64,20,125)
+  const sz=u.k===3&&typeof isSoldier==='function'&&isSoldier(v)?36:clamp(D[v.k][1]*.64,20,125)
   const isVeh=[0,1,2,3,4,5,10,13,14,15,16,17,18,20,21,26,27,28].includes(v.k)
-  spawnExplosion(b.x,b.y,sz,{vehicle:isVeh,secondary:isVeh&&D[v.k][1]>=85})
+  spawnExplosion(b.x,b.y,sz,{vehicle:isVeh,secondary:isVeh&&D[v.k][1]>=85,quick:u.k===3&&!isVeh})
+  if(typeof isSoldier==='function'&&isSoldier(v)){
+   const bx=u.k===3?b.x+(u.x-b.x)*.08:u.x,by=u.k===3?b.y+(u.y-b.y)*.08:u.y
+   spawnBlastRagdoll(v,bx,by,u.k===3?1.42:u.k===28?1.25:u.k===4?1.15:1.0)
+  }
  }
 }
 function smoke(x,y,id){
@@ -444,6 +592,7 @@ function drawShots(){
   }
  }
  c.restore()
+ drawBlastRagdolls()
  drawExplosions()
 }
 function snowfall(d){

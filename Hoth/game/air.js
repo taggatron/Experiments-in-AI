@@ -63,7 +63,10 @@ function tickAir(dt){
     if(Math.hypot(x-clamp(x,-airLength/2,along),y)>airRadius)continue
     run.hit.add(u.id)
     dealDamage({enemy:emp},u,340)
-    if(u.h<=0)shots.push({b:{x:u.x,y:u.y},life:1.45,size:clamp(D[u.k][1]*.58,17,115)})
+    if(u.h<=0){
+     shots.push({b:{x:u.x,y:u.y},life:1.45,size:clamp(D[u.k][1]*.58,17,115)})
+     if(typeof spawnBlastRagdoll==='function')spawnBlastRagdoll(u,b.x,b.y,1.45)
+    }
     else shots.push({b:{x:u.x,y:u.y},life:1.45,size:33})
    }
   }

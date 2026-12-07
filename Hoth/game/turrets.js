@@ -239,9 +239,12 @@ function tickTurrets(dt){
       const baseDmg=VEHICLE_TYPES.has(e.k)?(direct?245:125):INFANTRY_TYPES.has(e.k)?(direct?85:45):(direct?175:90)
       dealDamage(u,e,baseDmg)
       if(D[e.k][3]&&e.k!==3)e.stun=Math.max(e.stun||0,1.6)
-      if(e.h<=0&&typeof spawnExplosion==='function'){
-       const isV=VEHICLE_TYPES.has(e.k)||!D[e.k][3]
-       spawnExplosion(e.x,e.y,clamp(D[e.k][1]*.66,24,128),{vehicle:isV,secondary:isV&&D[e.k][1]>=85})
+      if(e.h<=0){
+       if(typeof spawnExplosion==='function'){
+        const isV=VEHICLE_TYPES.has(e.k)||!D[e.k][3]
+        spawnExplosion(e.x,e.y,clamp(D[e.k][1]*.66,24,128),{vehicle:isV,secondary:isV&&D[e.k][1]>=85})
+       }
+       if(typeof spawnBlastRagdoll==='function')spawnBlastRagdoll(e,tx,ty,1.35)
       }
      }
     }

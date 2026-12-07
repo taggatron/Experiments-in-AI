@@ -159,7 +159,10 @@ function castHeroPower(u,rawTarget){
    const amt=(e.k===3||e.k===4||!D[e.k][3])?265:185
    dealDamage(u,e,amt)
    if(D[e.k][3])e.stun=Math.max(e.stun||0,3.5)
-   if(e.h<=0)shots.push({b:{x:e.x,y:e.y},life:1.45,size:clamp(D[e.k][1]*.58,17,115),color:'#42ff82'})
+   if(e.h<=0){
+    shots.push({b:{x:e.x,y:e.y},life:1.45,size:clamp(D[e.k][1]*.58,17,115),color:'#42ff82'})
+    if(typeof spawnBlastRagdoll==='function')spawnBlastRagdoll(e,tx,ty,1.25)
+   }
   }
   if(unitSide(u)===activeSide)say('Chewbacca: Bowcaster Overload!')
  }else if(u.k===23){
@@ -185,7 +188,10 @@ function castHeroPower(u,rawTarget){
      if(isFlying(e)||openGround[tile(q)]){e.x=q.x;e.y=q.y}
     }
    }
-   if(e.h<=0)shots.push({b:{x:e.x,y:e.y},life:1.45,size:clamp(D[e.k][1]*.58,17,115),color:'#3ce8ff'})
+   if(e.h<=0){
+    shots.push({b:{x:e.x,y:e.y},life:1.45,size:clamp(D[e.k][1]*.58,17,115),color:'#3ce8ff'})
+    if(typeof spawnBlastRagdoll==='function')spawnBlastRagdoll(e,u.x,u.y,1.45)
+   }
   }
   if(unitSide(u)===activeSide)say('Luke Skywalker: Force Push & Saber Surge!')
  }else if(u.k===24){
@@ -198,7 +204,10 @@ function castHeroPower(u,rawTarget){
   for(const e of foes){
    if(dist(e,{x:tx,y:ty})>info.radius)continue
    dealDamage(u,e,180)
-   if(e.h<=0)shots.push({b:{x:e.x,y:e.y},life:1.45,size:clamp(D[e.k][1]*.58,17,115)})
+   if(e.h<=0){
+    shots.push({b:{x:e.x,y:e.y},life:1.45,size:clamp(D[e.k][1]*.58,17,115)})
+    if(typeof spawnBlastRagdoll==='function')spawnBlastRagdoll(e,tx,ty,1.35)
+   }
   }
   if(unitSide(u)===activeSide)say('Boba Fett: Jetpack Rocket Salvo!')
  }else if(u.k===25){
@@ -226,7 +235,10 @@ function tickHeroFX(dt){
    for(const e of units){
     if(e.h>0&&!e.enemy&&e.k!==9&&dist(e,fx)<=fx.r){
      dealDamage(fx.caster||{enemy:true},e,13)
-     if(e.h<=0)shots.push({b:{x:e.x,y:e.y},life:1.45,size:clamp(D[e.k][1]*.58,17,115)})
+     if(e.h<=0){
+    shots.push({b:{x:e.x,y:e.y},life:1.45,size:clamp(D[e.k][1]*.58,17,115)})
+    if(typeof spawnBlastRagdoll==='function')spawnBlastRagdoll(e,tx,ty,1.35)
+   }
     }
    }
   }
