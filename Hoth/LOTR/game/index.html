@@ -1,0 +1,204 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>Battle of Minas Tirith | Lord of the Rings RTS</title><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='47' fill='%23180c0d' stroke='%23e8963c' stroke-width='4'/%3E%3Cpath d='M12 50Q50 16 88 50Q50 84 12 50Z' fill='%23ff5a1f'/%3E%3Cpath d='M25 50Q50 28 75 50Q50 72 25 50Z' fill='%23ffb838'/%3E%3Cellipse cx='50' cy='50' rx='6' ry='21' fill='%23120607'/%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#12171e;color:#f5efe2;font:15px 'Trebuchet MS',Arial,sans-serif;overflow:hidden;user-select:none;--gold:#e6c478;--edge:#9c8656;--dock:160px}
+body.mordor{--gold:#ff9852;--edge:#9c4a32}
+canvas{display:block;touch-action:none}#field{width:100vw;height:100dvh;cursor:grab}
+header,footer,aside,dialog,#notice,#versusBar{background:linear-gradient(125deg,#1d2938fa,#0d141efa),#141f2d;border:1px solid var(--edge);box-shadow:0 4px 20px #0008}
+body.mordor header,body.mordor footer,body.mordor aside,body.mordor #notice,body.mordor #versusBar,body.mordor dialog{background:linear-gradient(125deg,#281817fa,#110a0cfa),#1a0f10}
+header,footer{position:absolute;left:0;right:0;display:flex;align-items:center}
+header{top:0;height:62px;padding:0 16px;gap:12px;border-width:0 0 2px;z-index:5}
+h1,h2,h3{font-family:Georgia,'Palatino Linotype',serif;margin:0;letter-spacing:.9px}
+h1{text-transform:uppercase;font-size:18.5px;color:#f8edd2}
+body.mordor h1{color:#ffd8b0}
+small,label{font:bold 11px Arial;letter-spacing:1.7px;color:var(--gold);text-transform:uppercase}
+#stock{display:flex;margin:auto;gap:clamp(10px,3vw,50px)}
+#stock b{display:flex;align-items:center;gap:8px;font:bold 18px Georgia}
+svg{vertical-align:middle}
+button{font:inherit;cursor:pointer;color:inherit;background:#243240;border:1px solid #637380;padding:8px 10px;border-radius:3px;transition:border-color .14s,background .14s}
+body.mordor button{background:#321d1c;border-color:#744439}
+button:hover:not(:disabled),button.active{border-color:var(--gold);background:#34485c;color:#ffe29d}
+body.mordor button:hover:not(:disabled),body.mordor button.active{background:#4d2622;color:#ffd09e}
+button:disabled{opacity:.54;cursor:default}
+#modeSwitch{display:flex;gap:3px;background:#0b121a;padding:3px;border:1px solid #4d5d6b;border-radius:3px}
+body.mordor #modeSwitch{background:#12090a;border-color:#63362c}
+#modeSwitch button{padding:5px 9px;font:bold 11px Arial;letter-spacing:.7px;text-transform:uppercase;background:transparent;border:1px solid transparent;color:#c2ccd6;min-width:0}
+#modeSwitch button.active{background:#2d4054;border-color:var(--gold);color:#ffe4a0}
+body.mordor #modeSwitch button.active{background:#52221a;color:#ffd2a4}
+#versusBar{position:absolute;top:62px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:5px 10px;border-top:0;border-radius:0 0 6px 6px;z-index:4;font-size:12px}
+#versusBar[hidden]{display:none}
+#versusBar button.pbtn{padding:5px 11px;font:bold 12px Arial;display:flex;align-items:center;gap:7px;background:#16222e;border:1px solid #526474}
+#versusBar button.pbtn.p1.active{background:#4f1c18;border-color:#ff7b3b;color:#ffd7ba;box-shadow:0 0 10px #ff5c2244}
+#versusBar button.pbtn.p2.active{background:#1b3850;border-color:#82d4ff;color:#d6f2ff;box-shadow:0 0 10px #54c4ff44}
+#versusBar .vstats{font-weight:normal;color:#c9d6e2;font-size:11px}
+#versusBar #swapPause{font-size:11px;padding:5px 8px;background:#141b24}
+#versusBar #swapPause[aria-pressed="true"]{border-color:var(--gold);color:#ffda96;background:#362925}
+aside{position:absolute;top:76px;left:18px;padding:11px 15px;border-left:3px solid var(--gold);line-height:1.45;background:#101a24ee;max-width:356px;z-index:3}
+body.mordor aside{background:#1c1010ef}
+aside h2{font-size:19px;margin:2px 0 3px}#wave{color:#d5dce3;font-size:13px;margin-top:2px}
+#objPowers{display:flex;gap:6px;margin-top:7px}
+#objPowers[hidden]{display:none}
+.miniPower{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:6px;padding:4px 7px;text-align:left;font-size:11px;line-height:1.22;color:#ffde99}
+.miniPower[hidden]{display:none}
+.miniPower img{width:32px;height:28px;object-fit:contain;flex-shrink:0;filter:drop-shadow(0 2px 3px #0009)}
+.miniPower span{min-width:0;overflow:hidden}
+.miniPower b{display:block;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.miniPower i{display:block;font-style:normal;font-size:10px;color:#cfdae3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.miniPower.active{border-color:var(--gold);background:#483024;box-shadow:0 0 8px #ffae4455}
+footer{bottom:0;height:var(--dock);border-width:2px 0 0;padding:12px 18px;gap:18px;z-index:5}
+#map{width:228px;height:100%;border:1px solid var(--edge);cursor:pointer;background:#10222e}
+#portrait,.card img{object-fit:contain;background:radial-gradient(#5c7388,#202d3a 76%);border:1px solid var(--edge)}
+body.mordor #portrait,body.mordor .card img{background:radial-gradient(#66423d,#1e1112 76%)}
+#portrait{width:130px;height:122px}#info{width:236px;line-height:1.48}#info h2{margin:3px 0;font-size:19.5px}
+#bar{background:#090d11;height:7px;margin:6px 0 3px;border-radius:1px}#hp{height:100%;background:#67ca98}
+#details,#health{font-size:12.5px;color:#cad4de}
+section{border-left:1px solid #59616a;padding-left:18px;flex:1;min-width:0}
+body.mordor section{border-left-color:#5a3730}
+#actions{display:flex;gap:8px;margin-top:7px;overflow-x:auto;padding-bottom:2px}
+#actions button{flex-shrink:0}
+button.card{position:relative;padding:4px 5px;width:114px;font-size:11.8px;text-align:center}
+.card img{display:block;width:100%;height:52px;margin-bottom:4px;border:0}
+.card span{display:block;color:var(--gold);font-size:10.8px;margin-top:2px;white-space:nowrap}
+.card .badge{position:absolute;top:3px;left:3px;background:#0e1722e6;border:1px solid var(--edge);color:#ffe4a6;font:bold 8.8px Arial;padding:1px 4px;letter-spacing:.4px;text-transform:uppercase;border-radius:2px}
+body.mordor .card .badge{background:#210e0ee6;color:#ffd096}
+.card.hero{border-color:#dfb54c;background:linear-gradient(180deg,#382f1e,#1e222a)}
+.card.power{border-color:#5ce0ff;background:linear-gradient(180deg,#1a3b4e,#122430)}
+body.mordor .card.power{border-color:#ff6a33;background:linear-gradient(180deg,#4c2017,#241110)}
+.card.upgrade{border-color:#7fd49d;background:linear-gradient(180deg,#1d382f,#162428)}
+.card.locked{opacity:.52;filter:grayscale(.48)}
+#notice{position:absolute;bottom:calc(var(--dock) + 16px);left:50%;transform:translateX(-50%);padding:10px 18px;pointer-events:none;z-index:6;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis;font-weight:bold;letter-spacing:.2px}
+#zoom{position:absolute;right:18px;bottom:calc(var(--dock) + 15px);z-index:4;display:flex;gap:4px}
+#zoom button,header>button{min-width:39px;background:#152230;color:#fff;font-size:18px}
+body.mordor #zoom button,body.mordor header>button{background:#281515}
+#mute[aria-pressed="true"]{opacity:.58;border-color:#708090}
+dialog{color:#f5efe2;width:min(540px,95vw);padding:24px;line-height:1.55;max-height:89dvh;overflow:auto}
+dialog::backdrop{background:#060c14a6}dialog button{margin:6px 6px 0 0}
+.modeGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.modeGrid button{padding:10px 8px;text-align:left;font-size:12px;line-height:1.35}
+.modeGrid button strong{display:block;font-size:13.5px;color:var(--gold);margin-bottom:2px}
+.modeGrid button.active{border-color:var(--gold);background:#2e4252}
+body.mordor .modeGrid button.active{background:#4d231b}
+.scoreBox{margin:12px 0 10px;padding:13px 14px;background:linear-gradient(155deg,#172634,#0d1722);border:1px solid var(--edge);border-radius:3px}
+body.mordor .scoreBox{background:linear-gradient(155deg,#2a1816,#120b0c)}
+.scoreTop{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid #3c4d5b}
+.scoreVal{font:bold 31px Georgia;color:var(--gold);line-height:1;letter-spacing:.5px}
+.scoreMeta{font-size:11.5px;color:#b8c8d6;margin-top:4px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.scoreBadge{display:inline-flex;align-items:center;gap:7px;padding:6px 10px;background:#0c151f;border:1px solid var(--gold);border-radius:3px;text-align:right}
+.scoreGrade{font:bold 24px Georgia;color:var(--gold);line-height:1}
+.scoreTitle{font:bold 10px Arial;letter-spacing:1.1px;text-transform:uppercase;color:#e6eff7;line-height:1.25}
+.scoreTitle span{display:block;color:#9eb3c4;font-weight:normal;letter-spacing:.6px}
+.newBest{display:inline-block;padding:1px 6px;border-radius:2px;background:#e6c478;color:#111b24;font:bold 9.5px Arial;letter-spacing:1px;text-transform:uppercase}
+.scoreStats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;margin-top:10px}
+.scoreStat{background:#121f2b;border:1px solid #30414f;padding:7px 9px;border-radius:2px;line-height:1.3}
+body.mordor .scoreStat{background:#1e1213;border-color:#4f2d26}
+.scoreStat small{display:block;font-size:9.5px;letter-spacing:1.3px;margin-bottom:2px}
+.scoreStat b{font:bold 14px Georgia;color:#f5efe2}
+.scoreStat i{display:block;font-style:normal;font-size:11px;color:#aebfcd}
+.scoreBreak{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:9px;padding-top:8px;border-top:1px solid #2b3a47;font-size:11.5px;color:#c2d0dc}
+.scoreBreak span b{color:var(--gold);font-weight:bold}
+.scoreVersus{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}
+.scoreCol{background:#121f2b;border:1px solid #384a59;padding:9px 10px;border-radius:2px;font-size:12px;line-height:1.45}
+body.mordor .scoreCol{background:#1e1213;border-color:#53322a}
+.scoreCol.win{border-color:var(--gold);box-shadow:inset 0 0 0 1px #e3bc7844}
+.scoreCol .colHead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:5px}
+.scoreCol .colHead small{font-size:10px;letter-spacing:1px;white-space:nowrap}
+.scoreCol .colScore{font:bold 20px Georgia;color:var(--gold);white-space:nowrap}
+.scoreCol .colLine{display:flex;justify-content:space-between;color:#c2d0dc;font-size:11.5px}
+.scoreCol .colLine b{color:#f5efe2}
+dialog.ended{width:min(560px,95vw);padding:20px 22px}
+#time{font:16px monospace}#queue{color:#ffda96;font-size:12px}
+#zoom button[aria-pressed="true"]{color:#142332;background:#e6c478}
+#shieldStatus{font-size:12.8px;margin:4px 0}
+#baseTierStatus{font-size:11.8px;color:#d6e0ea;margin:2px 0}
+button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
+#stock .ironIcon{width:1.42em;height:auto;vertical-align:middle}
+#stock [role=button]{cursor:pointer;color:#ffda96;border-bottom:1px dotted var(--edge);padding:4px 0}
+#stock [role=button]::after{content:'▾';font:12px Arial;margin-left:2px}
+#trade{width:min(560px,96vw);padding:22px 25px;line-height:1.45}
+#trade h2{font-size:27px;margin:4px 0}
+#trade p,#routes article div div{color:#c9d2dc;font-size:13px}
+#tradeBalance,#tradeTotal,#routes strong{color:#ffda96;font-size:14px}
+#closeTrade{float:right;margin:0;font-size:22px;padding:2px 12px}
+#routes article{display:grid;grid-template-columns:108px 1fr 102px;align-items:center;gap:14px;border-top:1px solid #53474a;padding:12px 0}
+#routes img{width:100%;height:76px;object-fit:contain;filter:drop-shadow(0 5px 4px #0008)}
+#routes h3{font:18.5px Georgia;margin:2px 0}#routes small{font-size:10px}
+#routes button{margin:0;border-color:var(--gold);color:#ffe0a4}
+#routes button:disabled{color:#a4b0ba;border-color:#475661;cursor:default;background:#1c242c}
+#tradeTotal{border-top:1px solid var(--edge);padding-top:13px}
+#following:not([hidden]){display:block;font-size:13px;margin-top:6px;color:#ffe0a4}
+@media(max-width:1120px){#modeSwitch button{padding:4px 6px;font-size:10px}}
+@media(max-width:970px){#portrait,header small{display:none}footer{gap:10px;padding:8px}#map{width:165px}#info{width:165px}section{padding-left:10px}header{gap:6px;padding:6px}#stock{gap:12px}}
+@media(max-width:720px){body{--dock:138px}h1,#time,#info label,#details,header>svg,#modeSwitch{display:none}#stock b{font-size:14px;gap:2px}#stock svg{width:18px}#map{position:absolute;right:8px;top:-100px;width:130px;height:90px}#zoom{bottom:calc(var(--dock) + 109px);right:8px}aside{left:8px;top:69px;padding:6px 10px}aside h2,#info h2{font-size:16px}#info{width:26%}button.card{min-width:74px;width:82px;font-size:11px}.card img{height:40px}#actions{overflow:auto;gap:4px}section{min-width:0}#notice{bottom:calc(var(--dock) + 105px)}}
+@media(max-width:540px){#trade{padding:14px}#routes article{grid-template-columns:60px 1fr 74px;gap:8px;padding:9px 0}#routes h3{font-size:16px}.modeGrid,.scoreStats,.scoreVersus{grid-template-columns:1fr}}
+</style>
+<canvas id="field"></canvas>
+<header>
+  <svg id="crest" width="40" height="40" viewBox="0 0 100 100"></svg>
+  <div><h1>Battle of Minas Tirith</h1><small id="factionSub">Armies of Sauron</small></div>
+  <div id="modeSwitch" role="group" aria-label="Game mode">
+    <button id="m-mordor" class="active" title="1-Player Armies of Sauron siege">1P Sauron</button>
+    <button id="m-gondor" title="1-Player Gondor & Rohan defence">1P Gondor</button>
+    <button id="m-versus" title="2-Player Human Battle (Sauron vs Gondor)">2P Battle</button>
+  </div>
+  <div id="stock"></div>
+  <span id="time"></span>
+  <button id="mute" title="Mute sound effects (M)" aria-pressed="false">🔊</button>
+  <button id="pause" title="Pause (Space)">Ⅱ</button>
+  <button id="menu" title="Campaign, faction modes and controls">☰</button>
+</header>
+<div id="versusBar" hidden>
+  <button id="v-mordor" class="pbtn p1 active" title="Switch to Player 1: Armies of Sauron (Tab)">P1 Sauron <span id="vs-mordor" class="vstats"></span></button>
+  <button id="swapTab" title="Switch active commander (Tab)">⇄ Tab</button>
+  <button id="v-gondor" class="pbtn p2" title="Switch to Player 2: Gondor & Rohan (Tab)">P2 Gondor <span id="vs-gondor" class="vstats"></span></button>
+  <button id="swapPause" aria-pressed="false" title="Automatically pause when switching players">Pause on switch</button>
+</div>
+<aside>
+  <small id="objLabel">◆ &nbsp; Dark Lord's Command</small>
+  <h2 id="objTitle">Conquer Minas Tirith</h2>
+  <div id="shieldStatus"></div>
+  <div id="baseTierStatus"></div>
+  <div id="wave"></div>
+  <div id="landing" hidden><span id="phase"></span> &nbsp;<button id="watch"></button></div>
+  <div id="objPowers" hidden>
+    <button hidden id="support" class="miniPower"><img id="supportIcon" alt=""><span id="supportTxt"></span></button>
+  </div>
+  <button hidden id="following" title="Stop following"></button>
+</aside>
+<div id="zoom">
+  <button id="boxSelect" aria-label="Select a group" aria-pressed="false" title="Drag a selection box (Shift-drag)">⬚</button>
+  <button id="home" title="Return to Command Base (Home)">⌂</button>
+  <button id="out" title="Zoom out">−</button>
+  <button id="in" title="Zoom in">+</button>
+</div>
+<div id="notice" hidden></div>
+<footer>
+  <canvas id="map" width="420" height="240" title="Click to centre camera"></canvas>
+  <img id="portrait" alt="">
+  <div id="info"><label id="side"></label><h2 id="name"></h2><div id="bar"><div id="hp"></div></div><div id="health"></div><div id="details"></div><div id="queue"></div></div>
+  <section><label id="heading"></label><div id="actions"></div></section>
+</footer>
+<dialog id="trade" aria-labelledby="tradeTitle">
+  <button id="closeTrade" aria-label="Close routes">×</button>
+  <small id="tradeSub">Mordor Logistics &nbsp; / &nbsp; War Tribute</small><h2 id="tradeTitle">War Supply Routes</h2>
+  <div id="tradeBalance"></div>
+  <p id="tradeDesc">Commission one supply route each. Pay once and collect gold on every return. Convoys use no troop slots. Naval &amp; aerial routes require a Nazgûl Aerie or Eagles' Eyrie.</p>
+  <div id="routes"></div><div id="tradeTotal"></div>
+</dialog>
+<dialog id="panel"></dialog>
+<script src="filter.js"></script>
+<script src="terrain_grid.js"></script>
+<script src="audio.js"></script>
+<script src="game.js"></script>
+<script src="navigation.js"></script>
+<script src="effects.js"></script>
+<script src="structures.js"></script>
+<script src="mobile.js"></script>
+<script src="lakes.js"></script>
+<script src="transports.js"></script>
+<script src="air.js"></script>
+<script src="construction.js"></script>
+<script src="salvage.js"></script>
+<script src="trade.js"></script>
+<script src="heroes.js"></script>
+<script src="ai.js"></script>
+</html>
