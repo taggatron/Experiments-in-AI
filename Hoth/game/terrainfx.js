@@ -27,13 +27,9 @@ const bankProbe=document.createElement('canvas').getContext('2d')
 function clipBank(u){
  if(!u.bank||!u.depth)return
  const mask=bankMask(u.bank.line),foot=trenchAnchor(u)
- // When a Rebel soldier leans up onto the snowy top rim to fire, shift the bank clip down slightly
- // so their leaning chest, braced forearms, and rifle rest cleanly ON TOP of the parapet edge!
- const lean=typeof trenchFireLean==='function'?trenchFireLean(u):0
- if(!bankProbe.isPointInPath(mask.front,foot.x,foot.y,'evenodd')){
-  if(lean>.05){c.translate(0,lean*10);c.clip(mask.visible,'evenodd');c.translate(0,-lean*10)}
-  else c.clip(mask.visible,'evenodd')
- }
+ // Keep lower legs tucked behind the real painted snow trench bank while leaning upper torso
+ // and braced rifle extend cleanly above the snowy parapet rim!
+ if(!bankProbe.isPointInPath(mask.front,foot.x,foot.y,'evenodd'))c.clip(mask.visible,'evenodd')
 }
 function terrainShadow(u){
  const depth=u.depth||0

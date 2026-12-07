@@ -92,17 +92,17 @@ function trooperPose(u,t){
  const light=Math.max(0,1-age/.092),face=u.facing??Math.PI
  const flip=Math.cos(face)<0?-1:1
  // Lean distinctly forward over the snowy trench top rim when firing from a trench!
- const lean=ready*.073+tLean*.23-kick*.075
- const bob=Math.sin(phase)*(2-tLean*1.1)+(u.moving?6*Math.cos((u.stride||0)*Math.PI/7.5+u.id*1.74):0)
+ const lean=ready*.073+tLean*.28-kick*.075
+ const bob=Math.sin(phase)*(2-tLean*1.2)+(u.moving?6*Math.cos((u.stride||0)*Math.PI/7.5+u.id*1.74):0)
  const torso=new DOMMatrix()
-  .translate(190+tLean*32,390+bob+ready*8+tLean*14)
+  .translate(190+tLean*38,390+bob+ready*8-tLean*16)
   .rotate(lean*57.2958)
   .translate(-190,-390)
  // Keep blaster rested level & steady across the trench parapet rim while aiming!
- const aimPitch=ready*(.62*Math.sin(face))*(1-tLean*.32)+tLean*(.14*Math.sin(face))
+ const aimPitch=ready*(.62*Math.sin(face))*(1-tLean*.38)+tLean*(.12*Math.sin(face))
  const angle=(1-ready)*.46+aimPitch+.018*Math.sin(phase)-kick*.075
  const prop=torso
-  .translate(238+tLean*34-kick*16,286-ready*86+tLean*18)
+  .translate(238+tLean*40-kick*16,286-ready*86+tLean*22)
   .rotate(angle*57.2958)
   .scale(1-.24*Math.abs(Math.sin(face)),1)
  return {ready,tLean,flip,torso,prop,light,kick,longShot,rebel,tip:longShot?397:284,colour:rebel?'#31caff':'#ff4822'}
@@ -266,12 +266,12 @@ function bikeOrigin(u){
 function drawBike(c,u,w,h,t){
  applyPose(c,bikePose(u,w,h,t))
  paintSprite(c,art[10],-w/2,-h/2,w,h)
- // Rear upper amber repulsor nozzle & main lower exhaust heat glow on photorealistic 10.png
- const thr=w*(.085+(u.moving?.13:0)+.012*Math.sin(t*40))
- mobileGlow(c,w*.46,-h*.14,thr,'#ff8234')
- mobileGlow(c,w*.49,h*.01,thr*.72,'#ff5420')
+ // Crisp rear amber repulsor jet core on photorealistic 10.png
+ const thr=w*(.044+(u.moving?.056:0)+.008*Math.sin(t*40))
+ mobileGlow(c,w*.465,-h*.145,thr,'#ff8234')
+ mobileGlow(c,w*.49,h*.015,thr*.52,'#ff5420')
  const f=1-(t-(u.pulseTime??-1))/.11
- if(f>0)mobileGlow(c,-w*.195,h*.27,w*.26*f,'#ff3220')
+ if(f>0)mobileGlow(c,-w*.195,h*.27,w*.21*f,'#ff3220')
 }
 function bikeShadow(u){
  const w=D[10][1],h=w*art[10].height/art[10].width

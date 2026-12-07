@@ -204,7 +204,8 @@ function spawnExplosion(x,y,size=42,opts={}){
    vx:Math.cos(a)*vxy,vy:Math.sin(a)*vxy*.52,vz,
    life:(quick?.5:.95)+rng(200+i*11)*1.05,
    plate:big&&i<9,size:big&&i<9?(3+rng(200+i*13)*4.5):(1.2+rng(200+i*13)*1.6),
-   rot:rng(200+i*17)*6,spin:(rng(200+i*19)-.5)*14
+   rot:rng(200+i*17)*6,spin:(rng(200+i*19)-.5)*14,
+   shape:i%4,tone:rng(200+i*23)
   })
  }
 
@@ -504,18 +505,59 @@ function drawExplosions(){
    const fade=1-f
    c.save()
    if(db.plate){
-    // Smoke trail behind spinning metal shard
-    if(z>3){
-     c.strokeStyle='rgba(36,44,54,'+(.42*fade)+')';c.lineWidth=1.8
-     c.beginPath();c.moveTo(px,py);c.lineTo(px-db.vx*.08,py-(db.vy*.08-(db.vz-grav*age)*.08));c.stroke()
+    // Soft ground shadow directly beneath airborne metal shard
+    if(z>2){
+     c.save()
+     c.globalAlpha=.18*fade*clamp(1-z/160,.25,1)
+     ellipse(px+z*.22,py+z+2,db.size*.72,db.size*.34,'#182d46')
+     c.restore()
     }
-    // Irregular jagged armor shard polygon (never a boxy rectangle)
-    c.translate(px,py);c.rotate(db.rot+db.spin*age)
+    // Soft wispy soot trail behind spinning metal shard
+    if(z>3){
+     const tx=db.vx*.095,ty=db.vy*.095-(db.vz-grav*age)*.095
+     for(let k=1;k<=3;k++){
+      const kt=k/3,pr=db.size*(.48+kt*.55)
+      c.globalAlpha=.22*fade*(1-kt*.65)
+      c.drawImage(stamps.sootDark,px-tx*kt-pr,py-ty*kt-pr,pr*2,pr*2)
+     }
+    }
+    // Shaded 3D-tumbling jagged durasteel armor shard (no colored/orange outline)
+    const ang=db.rot+db.spin*age
+    const tumble=.45+.55*Math.abs(Math.cos(ang*.75+db.tone*4))
+    const glint=Math.pow(Math.max(0,Math.sin(ang*.75+db.tone*4)),3)
+    c.translate(px,py);c.rotate(ang);c.scale(1,tumble)
     c.globalAlpha=clamp(fade*1.5,0,1)
-    const sz=db.size*.78
-    c.beginPath();c.moveTo(-sz,-sz*.4);c.lineTo(sz*.8,-sz*.7);c.lineTo(sz,sz*.5);c.lineTo(-sz*.4,sz*.7);c.closePath()
-    c.fillStyle='#242b33';c.fill()
-    c.strokeStyle=f<.4?'#ff8826':'#8e9aa6';c.lineWidth=.8;c.stroke()
+    const sz=db.size*.82
+    c.beginPath()
+    if(db.shape===0){
+     c.moveTo(-sz,-sz*.42);c.lineTo(sz*.78,-sz*.68);c.lineTo(sz,sz*.48);c.lineTo(-sz*.38,sz*.68)
+    }else if(db.shape===1){
+     c.moveTo(-sz*1.1,-sz*.28);c.lineTo(sz*.95,-sz*.44);c.lineTo(sz*.82,sz*.34);c.lineTo(-sz*.9,sz*.42)
+    }else if(db.shape===2){
+     c.moveTo(-sz*.85,-sz*.62);c.lineTo(sz*.95,-sz*.18);c.lineTo(sz*.24,sz*.76);c.lineTo(-sz*.62,sz*.32)
+    }else{
+     c.moveTo(-sz*.92,-sz*.32);c.lineTo(sz*.12,-sz*.76);c.lineTo(sz*.94,sz*.22);c.lineTo(sz*.18,sz*.62);c.lineTo(-sz*.74,sz*.44)
+    }
+    c.closePath()
+    const g=c.createLinearGradient(-sz,-sz,sz,sz)
+    if(db.tone>.62){
+     // Weathered light-grey hull plating (AT-AT / Snowspeeder / turret armor)
+     g.addColorStop(0,'#98a4b0');g.addColorStop(.52,'#5e6975');g.addColorStop(1,'#2c333c')
+    }else if(db.tone>.28){
+     // Mid-gunmetal structural plate
+     g.addColorStop(0,'#6e7a86');g.addColorStop(.55,'#3d4650');g.addColorStop(1,'#1e242c')
+    }else{
+     // Soot-charred dark durasteel shard
+     g.addColorStop(0,'#4b545e');g.addColorStop(.55,'#272e37');g.addColorStop(1,'#14191f')
+    }
+    c.fillStyle=g;c.fill()
+    // Subtle metallic sunlight glint on one interior facet as the shard tumbles
+    if(glint>.18){
+     c.save();c.clip()
+     c.fillStyle='rgba(218,230,242,'+(.42*glint)+')'
+     c.beginPath();c.moveTo(-sz,-sz*.8);c.lineTo(sz*.6,-sz*.8);c.lineTo(-sz*.1,sz*.25);c.closePath();c.fill()
+     c.restore()
+    }
    }else{
     c.globalAlpha=fade
     c.strokeStyle=f<.35?'#fff4ba':'#ff781c';c.lineWidth=db.size

@@ -220,10 +220,10 @@ function terrainOffset(u){
  const depth=u.depth||0
  let off=depth*9-(u.elevation||0)*.12
  if((u.k===6||u.k===11)&&depth>.35&&typeof trenchFireLean==='function'){
-  // Entrenched Rebel soldiers stay tucked lower in cover when idle/moving, and pop up onto
-  // the top edge of the trench parapet when aiming & firing at enemies!
+  // Entrenched Rebel soldiers crouch lower inside cover when idle/moving, and rise slightly
+  // to rest their torso, elbows, and rifle squarely on the top snowy edge when firing!
   const cov=clamp((depth-.35)/.4,0,1),lean=trenchFireLean(u)
-  off+=cov*3.2-lean*8.5
+  off+=cov*3.4-lean*3.6
  }
  return off
 }
