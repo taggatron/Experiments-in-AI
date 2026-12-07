@@ -944,6 +944,7 @@ function resize() {
   W = innerWidth; H = innerHeight; T = 62; B = $('info').parentElement.offsetHeight
   const d = Math.min(devicePixelRatio || 1, 2)
   field.width = W * d; field.height = H * d
+  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'
   view()
 }
 function view() {

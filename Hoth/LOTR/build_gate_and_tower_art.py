@@ -141,14 +141,14 @@ def build_great_gate():
     # Interior perspective: lower ~36% shows sunlit flagstone causeway receding UP-LEFT into Level 1 plaza;
     # upper ~64% shows deep shadowed vaulted stone tunnel ceiling & ribbed arches + warm torch sconce glow!
     floor_f = smoothstep(0.60, 0.72, v_a)
-    floor_col = pave_tex[np.mod((yy * 1.4).astype(np.int32), ph), np.mod((xx * 1.4).astype(np.int32), pw)].copy()
+    floor_col = pave_tex[np.mod((yy * 2.4).astype(np.int32), ph), np.mod((xx * 2.4).astype(np.int32), pw)].copy()
     road_sun = 0.46 + 0.50 * smoothstep(0.62, 0.96, v_a) * (0.68 + 0.32 * np.sin(u_a * math.pi))
     floor_col *= road_sun[:, :, None]
     floor_col[:, :, 0] *= 1.06
     floor_col[:, :, 2] *= 0.92
 
     # Deep dark vaulted stone tunnel walls & arched stone vault ribs overhead
-    vault_col = stone_tex[np.mod((yy * 1.5).astype(np.int32), sh), np.mod((xx * 1.5).astype(np.int32), sw)].copy()
+    vault_col = stone_tex[np.mod((yy * 2.6).astype(np.int32), sh), np.mod((xx * 2.6).astype(np.int32), sw)].copy()
     # Deep ambient tunnel shadow (darkest right under the front arch rim, soft light deeper inside courtyard)
     depth_sh = 0.16 + 0.24 * smoothstep(0.18, 0.68, v_a) * np.sin(u_a * math.pi)
     # Ribbed Gothic vault arches stepping deeper into the gatehouse tunnel
@@ -305,16 +305,34 @@ def build_integrated_watchtower(dark=True):
         (pad_x + 150.0, y_foot_s - 10), (pad_x + 140.5, y_foot_s - 2)
     ]
 
-    # Render each bastion face with exact wall-matched ashlar masonry, twin belt moldings, arrow slits & basal moss!
+    # Render each bastion face with exact PBR wall-matched bilinear ashlar, Sobel normal-mapped lighting,
+    # twin profiled string-course moldings, splayed arched Gothic arrow slits & mossy basal patina!
+    lum_t = (0.299 * stone_tex[:, :, 0] + 0.587 * stone_tex[:, :, 1] + 0.114 * stone_tex[:, :, 2]) / 255.0
+    gx_t = -(np.roll(lum_t, -1, axis=1) - np.roll(lum_t, 1, axis=1)) * 2.8
+    gy_t = -(np.roll(lum_t, -1, axis=0) - np.roll(lum_t, 1, axis=0)) * 2.8
+
+    def sample_bilin(arr_t, u_f, v_f):
+        uf = np.mod(u_f, tw)
+        vf = np.mod(v_f, th)
+        u0 = np.floor(uf).astype(np.int32)
+        v0 = np.floor(vf).astype(np.int32)
+        u1 = (u0 + 1) % tw
+        v1 = (v0 + 1) % th
+        fu = uf - u0
+        fv = vf - v0
+        if arr_t.ndim == 3:
+            fu = fu[:, None]
+            fv = fv[:, None]
+        return (arr_t[v0, u0] * (1.0 - fu) + arr_t[v0, u1] * fu) * (1.0 - fv) + (arr_t[v1, u0] * (1.0 - fu) + arr_t[v1, u1] * fu) * fv
+
     def paint_face(poly, is_right, is_fillet=False):
         mask_im = Image.new('L', (W, H), 0)
         ImageDraw.Draw(mask_im).polygon(poly, fill=255)
-        mask_im = mask_im.filter(ImageFilter.GaussianBlur(radius=0.55))
+        mask_im = mask_im.filter(ImageFilter.GaussianBlur(radius=0.50))
         m = np.asarray(mask_im, dtype=np.float32) / 255.0
         ys, xs = np.where(m > 0.01)
         if not len(ys):
             return
-        # Exact isometric slant along the face (follows the 2:1 isometric V-angle of 2.png!)
         dx_c = np.abs(xs - x_c)
         face_w = 64.0
         u_f = np.clip(dx_c / face_w, 0.0, 1.0)
@@ -322,51 +340,65 @@ def build_integrated_watchtower(dark=True):
         y_bot_col = y_foot_c - dx_c * ((y_foot_c - y_foot_s) / 68.0)
         vf = np.clip((ys - y_top_col) / np.maximum(1.0, y_bot_col - y_top_col), 0.0, 1.0)
 
-        # Sample exact matching wall stone texture!
-        su = np.mod((dx_c * 1.65 + (80 if is_right else 0)).astype(np.int32), tw)
-        sv = np.mod((vf * 265.0).astype(np.int32), th)
-        col = stone_tex[sv, su].copy()
+        # Bilinear photographic 512x512 wall stone + normal-map micro-relief!
+        su = dx_c * 3.1 + (180.0 if is_right else 0.0)
+        sv = vf * 485.0
+        col = sample_bilin(stone_tex, su, sv)
+        tnx = sample_bilin(gx_t, su, sv)
+        tny = sample_bilin(gy_t, su, sv)
 
-        # Match 2.png's exact crisp two-plane lighting: warm sunlit right face, cool shadowed left face!
+        # Match 2.png & upgraded walls exact cinematic warm-right vs cool-left two-plane PBR lighting!
+        bump_lit = (tnx * (0.34 if is_right else -0.18) - tny * 0.24)
         if is_right:
-            col[:, 0] *= 1.07 if not dark else 1.16
-            col[:, 1] *= 1.05 if not dark else 1.15
-            col[:, 2] *= 1.00 if not dark else 1.12
+            col[:, 0] *= (1.08 if not dark else 1.24) + bump_lit * 0.42
+            col[:, 1] *= (1.04 if not dark else 1.22) + bump_lit * 0.38
+            col[:, 2] *= (0.96 if not dark else 1.18) + bump_lit * 0.34
+            if dark:
+                # Subtle volcanic basalt mineral specular glint on sunlit face!
+                col += np.clip(bump_lit, 0.0, 1.0)[:, None] * np.array([28.0, 32.0, 38.0], dtype=np.float32)
         else:
-            col[:, 0] *= 0.76 if not dark else 0.73
-            col[:, 1] *= 0.77 if not dark else 0.75
-            col[:, 2] *= 0.80 if not dark else 0.80
+            col[:, 0] *= (0.64 if not dark else 0.66) + bump_lit * 0.28
+            col[:, 1] *= (0.66 if not dark else 0.69) + bump_lit * 0.28
+            col[:, 2] *= (0.71 if not dark else 0.76) + bump_lit * 0.30
 
-        # Subtle overhanging cornice shadow directly beneath the y_join parapet ledge!
-        col *= (1.0 - 0.36 * np.exp(-((vf - 0.04) / 0.048) ** 2))[:, None]
+        # Cantilevered overhanging cornice shadow + sculpted dentil corbel shadows directly under y_join!
+        col *= (1.0 - 0.46 * np.exp(-((vf - 0.038) / 0.042) ** 2))[:, None]
+        dent = np.sin(u_f * math.pi * 10.0)
+        in_dent = (vf >= 0.025) & (vf <= 0.095) & (dent < -0.15)
+        col = np.where(in_dent[:, None], col * 0.68, col)
 
-        # Twin beveled horizontal stone string-course belt moldings aligned with our curved walls (v=0.48 & v=0.78)!
-        for bm_v, bw_v in [(0.48, 0.032), (0.78, 0.038)]:
-            hi = np.exp(-((vf - bm_v) / (bw_v * 0.42)) ** 2)
-            sh = np.exp(-((vf - (bm_v + bw_v * 0.95)) / (bw_v * 0.50)) ** 2)
-            col = col * (1.0 + hi[:, None] * 0.28) * (1.0 - sh[:, None] * 0.40)
+        # Twin beveled horizontal stone string-course belt moldings aligned with our curved walls!
+        for bm_v, bw_v in [(0.48, 0.030), (0.78, 0.036)]:
+            hi = np.exp(-((vf - bm_v) / (bw_v * 0.40)) ** 2)
+            sh = np.exp(-((vf - (bm_v + bw_v * 0.92)) / (bw_v * 0.46)) ** 2)
+            col = col * (1.0 + hi[:, None] * 0.30) * (1.0 - sh[:, None] * 0.48)
 
-        # Corner quoin highlight right along center vertical ridge + darker plinth lower 22%!
+        # Corner quoin relief right along center vertical ridge + heavier battered plinth lower 22%!
         in_plinth = smoothstep(0.77, 0.82, vf)
-        col *= (1.0 - in_plinth[:, None] * 0.12)
+        col *= (1.0 - in_plinth[:, None] * 0.11)
         if not is_fillet:
-            quoin = (1.0 - smoothstep(0.0, 0.14, u_f)) * (0.14 if is_right else -0.06)
+            quoin_step = np.where(np.mod(vf * 16.0, 2.0) < 1.0, 0.14, 0.09)
+            quoin = (1.0 - smoothstep(0.0, quoin_step, u_f)) * (0.12 if is_right else -0.05)
             col *= (1.0 + quoin)[:, None]
-            # Slender chamfered Gothic arrow slit centered in the upper bastion register (replaces awkward cliff doorway!)
-            in_sy = (vf >= 0.19) & (vf <= 0.41)
-            in_sx = np.abs(u_f - 0.48) < 0.055
-            in_fr = (np.abs(u_f - 0.48) >= 0.055) & (np.abs(u_f - 0.48) < 0.11)
-            col = np.where((in_sy & in_sx)[:, None], np.array([18.0, 20.0, 22.0], dtype=np.float32),
-                           np.where((in_sy & in_fr)[:, None], col * 0.78, col))
-            is_sill = (vf > 0.41) & (vf <= 0.445) & (np.abs(u_f - 0.48) < 0.105)
-            col = np.where(is_sill[:, None], col * 1.18, col)
+            # Splayed arched Gothic arrow slit (matching 2.png upper tower & upgraded curved walls!)
+            du_s = (u_f - 0.48)
+            dv_s = (vf - 0.30)
+            is_arch_cap = (dv_s < -0.085) & (dv_s >= -0.115) & (np.hypot(du_s / 0.044, (dv_s + 0.085) / 0.028) <= 1.0)
+            is_slit = ((dv_s >= -0.085) & (dv_s <= 0.10) & (np.abs(du_s) <= 0.044)) | is_arch_cap
+            is_jamb = (dv_s >= -0.118) & (dv_s <= 0.105) & (np.abs(du_s) > 0.044) & (np.abs(du_s) <= 0.095) & (~is_slit)
+            jamb_lit = np.where((du_s < 0) if is_right else (du_s > 0), 1.18, 0.62)
+            col = np.where(is_jamb[:, None], col * jamb_lit[:, None], col)
+            col = np.where(is_slit[:, None], np.array([15.0, 17.0, 21.0], dtype=np.float32), col)
+            is_sill = (dv_s > 0.10) & (dv_s <= 0.128) & (np.abs(du_s) <= 0.098)
+            col = np.where(is_sill[:, None], col * 1.24, col)
+            is_sill_sh = (dv_s > 0.128) & (dv_s <= 0.155) & (np.abs(du_s) <= 0.092)
+            col = np.where(is_sill_sh[:, None], col * 0.68, col)
 
-        # Mossy weathered basal patina pooling along wall foot (EXACT match to w1/w2/w3 wall bases!)
-        grime = smoothstep(0.62, 1.0, vf) * (0.42 if dark else 0.46)
-        g_col = np.array([22.0, 24.0, 28.0], dtype=np.float32) if dark else np.array([58.0, 62.0, 48.0], dtype=np.float32)
+        # Mossy weathered basal patina pooling along wall foot (EXACT match to upgraded curved walls!)
+        grime = smoothstep(0.64, 1.0, vf) * (0.38 if dark else 0.44)
+        g_col = np.array([22.0, 25.0, 30.0], dtype=np.float32) if dark else np.array([54.0, 58.0, 44.0], dtype=np.float32)
         col = col * (1.0 - grime[:, None]) + g_col[None, :] * grime[:, None]
 
-        # For side fillets, feather outer edge softly so it blends seamlessly into the adjacent curved wall!
         am = m[ys, xs]
         if is_fillet:
             edge_dist = np.abs(xs - (pad_x + 12.0 if not is_right else pad_x + 136.0))
