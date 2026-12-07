@@ -356,7 +356,22 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
     ctx.restore(); return
   }
 
-  // Witch-king of Angmar (35): hovering dark spectral stride + blazing Morgul blade!
+  // Witch-king of Angmar (35) & Gandalf the White (36) custom heroic stride & weapon aura FX!
+  if (k === 36) {
+    const walkBob = moving ? -Math.abs(Math.sin(phase * 1.2)) * 4.0 : Math.sin(simT * 2.5 + u.id) * 1.0
+    const lean = moving ? .06 : 0
+    ctx.translate(swingF * 7, walkBob)
+    ctx.rotate(lean + swingF * .10)
+    paintSprite(ctx, a, -w / 2, -h, w, h)
+    // Radiant blazing white-gold Wizard Staff crown aura!
+    const lp = .78 + .22 * Math.sin(simT * 11 + u.id) + swingF * .45
+    const gx = -w * .082, gy = -h * .909
+    const g = ctx.createRadialGradient(gx, gy, 2, gx, gy, 24 * lp)
+    g.addColorStop(0, '#ffffff'); g.addColorStop(.34, '#fff0b2cc'); g.addColorStop(1, '#ffe47a00')
+    ctx.fillStyle = g; ctx.fillRect(gx - 28, gy - 28, 56, 56)
+    ctx.restore(); return
+  }
+
   const hover = Math.sin(simT * 3.2 + u.id) * 2.6 - (moving ? 3.5 : 0)
   ctx.translate(-swingF * 8, hover)
   ctx.rotate((moving ? -.06 : 0) - swingF * .16)

@@ -153,8 +153,8 @@ function heroAttack(u, target, friends, enemies) {
     u.cd = .88
     const isNaz = target.k === 30 || target.k === 35
     dealDamage(u, target, dmg)
-    const sy = u.y + terrainOffset(u) - 34, ty = target.y + terrainOffset(target) - (isFlying(target) ? 76 : 18)
-    heroFX.push({ type: 'whiteBeam', ax: u.x + Math.cos(u.facing) * 14, ay: sy, bx: target.x, by: ty, r: isNaz ? 68 : 38, color: '#fff8d6', start: t, dur: .42 })
+    const sy = u.y + terrainOffset(u) - 44, ty = target.y + terrainOffset(target) - (isFlying(target) ? 76 : 18)
+    heroFX.push({ type: 'whiteBeam', ax: u.x - (Math.cos(u.facing) < 0 ? -4 : 4), ay: sy, bx: target.x, by: ty, r: isNaz ? 68 : 38, color: '#fff8d6', start: t, dur: .42 })
     // Radiant light splash hits nearby Orcs & Nazgûl
     for (const e of enemies) {
       if (e !== target && e.h > 0 && dist(e, target) <= (isNaz ? 82 : 52)) dealDamage(u, e, dmg * .45)
@@ -275,8 +275,8 @@ function castHeroPower(u, rawTarget) {
   } else if (u.k === 36) {
     // GANDALF THE WHITE: Word of Power — Blinding Light of Valinor!
     // Massive smiting beam that banishes & shreds Nazgûl Fellbeasts (520 dmg) & Witch-king (420 dmg)!
-    const sy = u.y + terrainOffset(u) - 36, tyOff = ty + terrainOffset({ x: tx, y: ty })
-    heroFX.push({ type: 'valinorBurst', ax: u.x, ay: sy, x: tx, y: tyOff, r: info.radius, color: '#fff8d4', start: t, dur: 1.55 })
+    const sy = u.y + terrainOffset(u) - 44, tyOff = ty + terrainOffset({ x: tx, y: ty })
+    heroFX.push({ type: 'valinorBurst', ax: u.x - (Math.cos(u.facing) < 0 ? -4 : 4), ay: sy, x: tx, y: tyOff, r: info.radius, color: '#fff8d4', start: t, dur: 1.55 })
     for (const e of foes) {
       const ed = dist(e, { x: tx, y: ty })
       if (ed > info.radius) continue

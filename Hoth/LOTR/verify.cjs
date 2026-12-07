@@ -161,7 +161,55 @@ const outDir = path.resolve(__dirname, 'art-raw')
     if (!step5.onProw) throw new Error('Hero could not walk out onto the Jutting Prow deck!')
     await page.screenshot({ path: path.join(outDir, 'v2_5_minas_tirith_multilevel.png') })
 
-    // 6. Full battlefield overview showing Multi-Level Minas Tirith, River Anduin & Osgiliath Ruins!
+    // 6. Verify Gandalf the White (Level 3 Hero) & his 2.5x/2.0x Anti-Nazgûl Damage + Light of Valinor [Q]!
+    const step6 = await page.evaluate(() => {
+      startMatch('gondor')
+      eco.gondor.cash = 3000; eco.gondor.metal = 1500
+      const lockedLv1 = canTrainHero('gondor', 36)
+      eco.gondor.baseLevel = 2
+      const lockedLv2 = canTrainHero('gondor', 36)
+      eco.gondor.baseLevel = 3
+      const unlockedLv3 = canTrainHero('gondor', 36)
+      const queued = train(36, base, 'gondor', true)
+      advanceTime(13000)
+      const gandalf = units.find(u => u.k === 36 && u.h > 0)
+      if (!gandalf) return { ok: false, reason: 'Gandalf failed to train' }
+
+      // Compare Gandalf's damage vs regular Orc vs Nazgûl Fellbeast (2.5x) & Witch-king (2.0x)!
+      const orc = add(23, gandalf.x + 140, gandalf.y)
+      const naz = add(30, gandalf.x + 180, gandalf.y - 30)
+      const wk = add(35, gandalf.x + 210, gandalf.y + 30)
+      const dOrc = dealDamage(gandalf, orc, 52)
+      const dNaz = dealDamage(gandalf, naz, 52)
+      const dWk = dealDamage(gandalf, wk, 52)
+
+      // Cast Light of Valinor [Q] directly onto the Nazgûl & Witch-king!
+      const nazHpBefore = naz.h, wkHpBefore = wk.h
+      const castOk = castHeroPower(gandalf, naz)
+      const nazHpAfter = naz.h, wkHpAfter = wk.h
+
+      // Stage dramatic close-up of Gandalf driving back Nazgûl & Witch-king on the Jutting Prow / Great Gate!
+      gandalf.x = MT.x + Math.cos(MT.prowAng) * 320; gandalf.y = MT.y + Math.sin(MT.prowAng) * 320 * MT.ry
+      const nazShow = add(30, gandalf.x + 210, gandalf.y + 60)
+      const wkShow = add(35, gandalf.x + 260, gandalf.y + 110)
+      gandalf.powerCd = 0
+      castHeroPower(gandalf, nazShow)
+      cam = { x: gandalf.x + 90, y: gandalf.y - 40 }; zoom = 1.45; sel = [gandalf]
+      advanceTime(350)
+      return {
+        ok: true,
+        lockedLv1: !!lockedLv1, lockedLv2: !!lockedLv2, unlockedLv3: unlockedLv3 === '',
+        queued, dOrc: Math.round(dOrc), dNaz: Math.round(dNaz), dWk: Math.round(dWk),
+        castOk, nazKilledByValinor: nazHpAfter <= 0, wkSmoteDmg: Math.round(wkHpBefore - wkHpAfter)
+      }
+    })
+    console.log('6. Gandalf the White (Lv3 + Anti-Nazgûl):', JSON.stringify(step6))
+    if (!step6.ok || !step6.lockedLv1 || !step6.lockedLv2 || !step6.unlockedLv3 || step6.dNaz < step6.dOrc * 2.2 || step6.dWk < step6.dOrc * 1.8 || !step6.castOk) {
+      throw new Error('Gandalf verification failed: ' + JSON.stringify(step6))
+    }
+    await page.screenshot({ path: path.join(outDir, 'v3_gandalf_nazgul.png') })
+
+    // 7. Full battlefield overview showing Multi-Level Minas Tirith, River Anduin & Osgiliath Ruins!
     await page.evaluate(() => {
       zoom = .1; cam = { x: MW / 2, y: MH / 2 }; view(); draw()
     })

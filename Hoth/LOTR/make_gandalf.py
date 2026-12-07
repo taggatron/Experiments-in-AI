@@ -1,11 +1,16 @@
-"""Render a high-detail 4x supersampled isometric RTS character sprite of Gandalf the White (36.png)
-matching the exact 35-degree overhead three-quarter right-facing style, lighting, shading,
-and crispness of Aragorn (33.png), Legolas (32.png), and Gimli (31.png)."""
-import math
+"""Extract bespoke painted Gandalf the White sprite from magenta chroma-key render into
+LOTR/game/36.png with clean edge despill, halo cleanup around the glowing staff finial,
+and a comparison sheet alongside Aragorn (33.png) and Legolas (32.png)."""
+from collections import deque
 from pathlib import Path
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageFilter
 
+SRC = Path(
+    '/Users/danieltagg/.gemini/antigravity/brain/'
+    '01f6c092-367e-4cff-a7a0-195987b3413a/'
+    'gandalf_the_white_sprite_v2_1796631876519.jpg'
+)
 GAME_DIR = Path('LOTR/game')
 
 
@@ -21,214 +26,125 @@ def radial_glow(W, H, cx, cy, r, color_rgb, strength=1.0):
     return Image.fromarray(np.uint8(np.clip(out, 0, 255)), 'RGBA')
 
 
-def shaded_poly(canvas, pts, col_lit, col_mid, col_dark, light_vec=(-0.7, -0.7), outline=(42, 40, 36, 235), width=6):
-    """Fill a polygon with smooth directional studio shading + crisp painted rim line."""
-    W, H = canvas.size
-    mask = Image.new('L', (W, H), 0)
-    md = ImageDraw.Draw(mask)
-    md.polygon(pts, fill=255)
-    xs = [p[0] for p in pts]
-    ys = [p[1] for p in pts]
-    x0, x1 = max(0, int(min(xs)) - 2), min(W, int(max(xs)) + 3)
-    y0, y1 = max(0, int(min(ys)) - 2), min(H, int(max(ys)) + 3)
-    if x1 <= x0 or y1 <= y0:
-        return
-    m_crop = np.array(mask.crop((x0, y0, x1, y1)), dtype=np.float32) / 255.0
-    yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
-    nx = (xx - x0) / max(1.0, x1 - x0)
-    ny = (yy - y0) / max(1.0, y1 - y0)
-    # Directional lighting from upper-left
-    lv = np.clip(0.5 + (nx - 0.5) * light_vec[0] + (ny - 0.5) * light_vec[1], 0.0, 1.0)
-    c0, c1, c2 = np.array(col_dark, np.float32), np.array(col_mid, np.float32), np.array(col_lit, np.float32)
-    rgb = np.where(
-        lv[:, :, None] < 0.5,
-        c0 + (c1 - c0) * (lv[:, :, None] * 2.0),
-        c1 + (c2 - c1) * ((lv[:, :, None] - 0.5) * 2.0),
-    )
-    # Subtle woven cloth / metallic grain
-    grain = (np.sin(xx * 0.22 + np.cos(yy * 0.19)) * 4.5 + np.cos(yy * 0.35) * 2.5)[:, :, None]
-    rgb = np.clip(rgb + grain, 0, 255)
-    layer = np.zeros((y1 - y0, x1 - x0, 4), dtype=np.uint8)
-    layer[:, :, :3] = rgb.astype(np.uint8)
-    layer[:, :, 3] = (m_crop * 255.0).astype(np.uint8)
-    patch = Image.fromarray(layer, 'RGBA')
-    canvas.alpha_composite(patch, (x0, y0))
-    if outline and width > 0:
-        od = ImageDraw.Draw(canvas)
-        od.line(pts + [pts[0]], fill=outline, width=width, joint='curve')
-
-
 def main():
-    # Paint at 4x supersampled studio resolution (1100 x 1300) then Lanczos-downsample cleanly!
-    W, H = 1100, 1300
-    im = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-    dr = ImageDraw.Draw(im)
+    im = Image.open(SRC).convert('RGBA')
+    arr = np.array(im, dtype=np.float32)
+    H, W = arr.shape[:2]
+    r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
 
-    # 1. BILLOWING WHITE CLOAK (sweeping back left in dynamic heroic stride!)
-    cloak_back = [
-        (430, 315), (305, 420), (185, 610), (95, 815), (42, 950),
-        (115, 985), (175, 910), (240, 975), (335, 915), (415, 945),
-        (510, 820), (565, 515)
-    ]
-    shaded_poly(im, cloak_back, (242, 240, 232), (196, 198, 204), (124, 132, 146), (-0.75, -0.55), (56, 60, 70, 235), 6)
-    # Deep drapery folds across the billowing cloak
-    for fold in [
-        [(395, 365), (275, 585), (145, 865), (185, 890), (315, 615)],
-        [(445, 415), (360, 665), (260, 915), (305, 900), (410, 645)],
-    ]:
-        shaded_poly(im, fold, (186, 190, 200), (148, 154, 168), (112, 120, 136), (-0.5, -0.5), None, 0)
+    # Magenta excess metric: high on pure #FF00FF AND on pink-tinted glow halo over magenta
+    rb_min = np.minimum(r, b)
+    magenta_excess = rb_min - g  # pure magenta = 255; pink glow halo = 20..240; white robes/ivory = <= 12
 
-    # 2. STRIDING BOOTS & LEGS (separate left & right grey-silver leather boots in mid-stride!)
-    # Back/left boot & lower leg
-    boot_l = [
-        (335, 945), (435, 945), (418, 1085), (382, 1140), (332, 1165),
-        (262, 1172), (242, 1142), (268, 1098), (318, 1055)
-    ]
-    shaded_poly(im, boot_l, (152, 148, 140), (98, 95, 90), (54, 52, 50), (-0.7, -0.5), (34, 32, 30, 240), 6)
+    # Flood-fill background starting from all 4 borders through any pixel with pinkish/magenta cast
+    # Gandalf's robes, skin, hair, brown boots, and silver sword have NO magenta (magenta_excess < 10 everywhere,
+    # except warm skin has r > g > b so min(r,b) - g is NEGATIVE!). That means magenta_excess cleanly
+    # separates the entire background AND the pinkish staff-glow halo from the painted figure!
+    is_bg_cand = (magenta_excess > 16.0) & (b > g + 8.0) & (r > g + 8.0)
 
-    # Front/right boot & lower leg striding forward
-    boot_r = [
-        (545, 945), (660, 945), (695, 1085), (722, 1165), (788, 1192),
-        (802, 1228), (748, 1252), (656, 1244), (622, 1198), (582, 1095)
-    ]
-    shaded_poly(im, boot_r, (168, 164, 156), (112, 108, 102), (62, 60, 58), (-0.7, -0.5), (34, 32, 30, 240), 6)
+    bg = np.zeros((H, W), dtype=bool)
+    q = deque()
+    for x in range(W):
+        if is_bg_cand[0, x]:
+            bg[0, x] = True
+            q.append((0, x))
+        if is_bg_cand[H - 1, x]:
+            bg[H - 1, x] = True
+            q.append((H - 1, x))
+    for y in range(H):
+        if is_bg_cand[y, 0]:
+            bg[y, 0] = True
+            q.append((y, 0))
+        if is_bg_cand[y, W - 1]:
+            bg[y, W - 1] = True
+            q.append((y, W - 1))
 
-    # 3. GLEAMING SILVER ELVEN SWORD GLAMDRING (held in left/back hand extending diagonally forward-down!)
-    # Blade
-    blade = [(675, 575), (968, 378), (1018, 355), (982, 405), (695, 602)]
-    shaded_poly(im, blade, (250, 253, 255), (195, 212, 228), (118, 136, 158), (-0.8, -0.8), (44, 54, 68, 235), 5)
-    # Bright center fuller ridge along Glamdring
-    dr.line([(700, 582), (998, 368)], fill=(255, 255, 255, 220), width=5)
-    # Crossguard & pommel
-    guard = [(638, 535), (662, 524), (724, 624), (702, 636)]
-    shaded_poly(im, guard, (238, 224, 184), (176, 168, 148), (104, 100, 92), (-0.6, -0.6), (40, 38, 35, 235), 4)
-    hilt = [(588, 622), (668, 570), (682, 592), (602, 644)]
-    shaded_poly(im, hilt, (112, 134, 168), (68, 86, 118), (38, 48, 72), (-0.6, -0.6), (30, 35, 45, 235), 4)
+    while q:
+        cy, cx = q.popleft()
+        for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+            if 0 <= ny < H and 0 <= nx < W and not bg[ny, nx] and is_bg_cand[ny, nx]:
+                bg[ny, nx] = True
+                q.append((ny, nx))
 
-    # 4. LOWER IVORY-WHITE ROBES (layered flowing Gondorian/Valinor ceremonial skirts with silver hem!)
-    robe_skirt = [
-        (378, 635), (632, 630), (708, 875), (748, 1025), (642, 1055),
-        (560, 1015), (488, 1068), (368, 1042), (295, 1005), (332, 845)
-    ]
-    shaded_poly(im, robe_skirt, (254, 252, 246), (226, 224, 216), (154, 158, 168), (-0.75, -0.45), (54, 56, 64, 235), 6)
-    # Vertical draped pleats & gold-silver hem trim
-    for p_fold in [
-        [(465, 655), (432, 1040), (474, 1052), (506, 655)],
-        [(562, 655), (582, 1018), (620, 1034), (595, 655)],
-    ]:
-        shaded_poly(im, p_fold, (220, 220, 214), (186, 188, 194), (144, 150, 162), (-0.5, -0.5), None, 0)
-    # Silver & pale-gold embroidered lower hem border
-    dr.line([(304, 988), (374, 1024), (488, 1048), (560, 998), (642, 1036), (736, 1008)], fill=(214, 198, 154, 235), width=14)
-    dr.line([(304, 988), (374, 1024), (488, 1048), (560, 998), (642, 1036), (736, 1008)], fill=(248, 242, 218, 230), width=5)
+    # Also catch enclosed magenta holes (e.g. between staff, cloak, arm, robe legs)
+    # Any pixel strongly magenta (magenta_excess > 28) is definitely background cutout
+    strong_mag = (magenta_excess > 28.0) & (b > g + 16.0) & (r > g + 16.0)
+    bg = bg | strong_mag
 
-    # 5. UPPER TUNIC, BROCADE VEST & LAYERED WHITE SHOULDERS
-    torso = [
-        (382, 342), (502, 295), (622, 342), (656, 488), (632, 648),
-        (386, 652), (358, 495)
-    ]
-    shaded_poly(im, torso, (255, 254, 248), (232, 230, 222), (168, 170, 178), (-0.75, -0.6), (54, 56, 64, 235), 6)
-    # Ornate white-and-silver embroidered Valinor sash & waist belt!
-    belt = [(376, 608), (636, 604), (640, 656), (374, 660)]
-    shaded_poly(im, belt, (244, 236, 206), (194, 184, 152), (124, 118, 98), (-0.6, -0.6), (52, 48, 40, 240), 5)
-    # Silver buckle clasp
-    shaded_poly(im, [(492, 602), (548, 602), (552, 660), (488, 660)], (250, 252, 255), (194, 202, 212), (118, 126, 138), (-0.7, -0.7), (42, 46, 54, 240), 4)
+    # Build soft anti-aliased alpha around the boundary
+    alpha = np.where(bg, 0.0, 255.0).astype(np.float32)
 
-    # White shoulder mantle & silver collar clasp
-    mantle = [(348, 365), (438, 300), (578, 300), (656, 368), (636, 452), (512, 486), (372, 455)]
-    shaded_poly(im, mantle, (255, 255, 250), (235, 234, 228), (174, 178, 188), (-0.8, -0.7), (56, 58, 66, 235), 6)
+    # Dilate bg by 2 px to find fringe pixels and despill/feather them
+    bg_img = Image.fromarray(np.uint8(bg * 255))
+    dil1 = np.array(bg_img.filter(ImageFilter.MaxFilter(3))) > 0
+    dil2 = np.array(bg_img.filter(ImageFilter.MaxFilter(5))) > 0
+    fringe1 = dil1 & (~bg)
+    fringe2 = dil2 & (~bg)
 
-    # 6. FAR ARM HOLDING GLAMDRING (right side of torso)
-    arm_far = [(595, 378), (675, 465), (710, 562), (656, 590), (618, 502), (568, 438)]
-    shaded_poly(im, arm_far, (250, 248, 242), (218, 218, 214), (156, 160, 170), (-0.7, -0.6), (52, 54, 62, 235), 5)
-    # Hand gripping Glamdring hilt
-    dr.ellipse((642, 548, 704, 606), fill=(228, 190, 162, 255), outline=(66, 48, 38, 235), width=5)
+    # Soften edge alpha where pink bleed exists on 1px fringe
+    pink_frac = np.clip((magenta_excess - 4.0) / 36.0, 0.0, 1.0)
+    alpha = np.where(fringe1, np.clip(alpha * (1.0 - pink_frac * 0.85), 0.0, 255.0), alpha)
 
-    # 7. HEAD, NOBLE FACE, FLOWING SILVER-WHITE HAIR & LONG WHITE BEARD!
-    # Flowing silver-white back hair
-    hair_back = [(392, 162), (465, 108), (558, 118), (595, 185), (568, 338), (442, 355), (368, 285)]
-    shaded_poly(im, hair_back, (255, 255, 255), (222, 226, 234), (156, 164, 178), (-0.8, -0.7), (64, 68, 78, 235), 5)
-    # Face profile facing right-front
-    face = [(466, 152), (558, 152), (582, 212), (574, 268), (512, 294), (462, 258)]
-    shaded_poly(im, face, (244, 206, 176), (214, 170, 140), (158, 116, 94), (-0.7, -0.5), (74, 52, 42, 235), 5)
-    # Bushy white eyebrows, piercing wise eyes, nose ridge
-    dr.line([(516, 202), (546, 198)], fill=(252, 252, 255, 255), width=9)
-    dr.line([(554, 198), (576, 202)], fill=(252, 252, 255, 255), width=8)
-    dr.ellipse((526, 208, 542, 222), fill=(36, 42, 54, 255))
-    dr.ellipse((558, 208, 572, 222), fill=(36, 42, 54, 255))
-    # Flowing long silver-white beard cascading over chest!
-    beard = [
-        (468, 248), (528, 242), (576, 248), (588, 315), (570, 412),
-        (536, 488), (496, 464), (470, 392), (456, 310)
-    ]
-    shaded_poly(im, beard, (255, 255, 255), (232, 234, 240), (170, 176, 188), (-0.75, -0.6), (72, 76, 86, 230), 5)
-    # Moustache & beard hair strands
-    dr.line([(492, 262), (532, 252), (576, 264)], fill=(255, 255, 255, 255), width=11)
-    for sx, ex in [(488, 496), (516, 522), (544, 540), (562, 552)]:
-        dr.line([(sx, 285), (ex, 445)], fill=(176, 182, 194, 155), width=4)
-    # Top sunlit white hair crown locks
-    hair_top = [(412, 162), (464, 106), (542, 108), (582, 156), (544, 164), (482, 168), (444, 212)]
-    shaded_poly(im, hair_top, (255, 255, 255), (234, 236, 242), (178, 184, 196), (-0.8, -0.8), (74, 78, 88, 220), 4)
+    # Despill any remaining magenta tint on 2px perimeter
+    r2 = r.copy()
+    g2 = g.copy()
+    b2 = b.copy()
+    spill = np.maximum(0.0, np.minimum(r2, b2) - g2)
+    mask_despill = fringe2 & (spill > 2.0)
+    r2 = np.where(mask_despill, np.clip(r2 - spill * 0.72, 0, 255), r2)
+    b2 = np.where(mask_despill, np.clip(b2 - spill * 0.82, 0, 255), b2)
 
-    # 8. NEAR ARM & ICONIC CARVED WHITE WIZARD'S STAFF OF GANDALF THE WHITE!
-    # Carved ivory-white staff shaft rising diagonally forward-up into a radiant ornate crown!
-    staff_bot = (288, 1110)
-    staff_top = (836, 185)
-    # Staff wood shaft
-    dx, dy = staff_top[0] - staff_bot[0], staff_top[1] - staff_bot[1]
-    ln = math.hypot(dx, dy)
-    px, py = -dy / ln * 13, dx / ln * 13
-    shaft = [
-        (staff_bot[0] - px * .75, staff_bot[1] - py * .75),
-        (staff_bot[0] + px * .75, staff_bot[1] + py * .75),
-        (staff_top[0] + px, staff_top[1] + py),
-        (staff_top[0] - px, staff_top[1] - py),
-    ]
-    shaded_poly(im, shaft, (252, 248, 236), (218, 212, 194), (144, 138, 122), (-0.8, -0.6), (58, 54, 46, 240), 5)
+    # Also subtly despill near the staff finial tip where JPEG halo slightly warmed the outer outline
+    out = np.stack([r2, g2, b2, alpha], axis=-1)
+    fg = Image.fromarray(np.uint8(np.clip(out, 0, 255)), 'RGBA')
 
-    # Ornate branching white wood lattice crown at top of Gandalf the White's staff!
-    cx, cy = staff_top[0] + dx / ln * 58, staff_top[1] + dy / ln * 58
-    crown_pts = [
-        (staff_top[0] - px * 1.1, staff_top[1] - py * 1.1),
-        (cx - px * 2.7, cy - py * 2.7),
-        (cx + dx / ln * 42, cy + dy / ln * 42),
-        (cx + px * 2.7, cy + py * 2.7),
-        (staff_top[0] + px * 1.1, staff_top[1] + py * 1.1),
-    ]
-    shaded_poly(im, crown_pts, (255, 253, 245), (224, 218, 200), (156, 148, 132), (-0.8, -0.7), (64, 60, 50, 240), 5)
+    # Find staff crystal finial center in original coordinates (bright ivory tip near top-left of staff)
+    # In 1024x1024 v2 image, the staff crystal sits around x=410..445, y=105..195
+    finial_mask = (~bg) & (r > 220) & (g > 210) & (np.arange(H)[:, None] < int(H * 0.23)) & (np.arange(W)[None, :] < int(W * 0.50))
+    fy, fx = np.where(finial_mask)
+    orb_x = float(fx.mean()) if len(fx) else W * 0.421
+    orb_y = float(fy.mean()) if len(fy) else H * 0.145
+    print(f'Detected staff finial center in source: ({orb_x:.1f}, {orb_y:.1f})')
 
-    # Blinding radiant white-gold light orb blazing inside Gandalf's staff crown!
-    im.alpha_composite(radial_glow(W, H, cx, cy, 175, (255, 232, 140), 0.72))
-    im.alpha_composite(radial_glow(W, H, cx, cy, 88, (255, 252, 224), 0.96))
-    dr = ImageDraw.Draw(im)
-    dr.ellipse((cx - 26, cy - 26, cx + 26, cy + 26), fill=(255, 255, 255, 255))
+    # Add a clean, subtle warm-white/gold alpha glow behind the staff finial (replacing the removed pink halo)
+    glow_layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    glow_layer.alpha_composite(radial_glow(W, H, orb_x, orb_y, 72, (255, 240, 175), 0.55))
+    glow_layer.alpha_composite(radial_glow(W, H, orb_x, orb_y, 34, (255, 254, 238), 0.78))
+    combined = Image.alpha_composite(glow_layer, fg)
 
-    # Near/left billowing sleeve arm reaching across to grip Gandalf's Staff firmly!
-    arm_near = [
-        (366, 372), (434, 378), (476, 515), (578, 598), (546, 668),
-        (416, 616), (344, 492)
-    ]
-    shaded_poly(im, arm_near, (255, 255, 250), (232, 232, 226), (170, 174, 184), (-0.8, -0.6), (54, 56, 64, 235), 6)
-    # Near hand firmly grasping the white wizard staff
-    dr = ImageDraw.Draw(im)
-    dr.ellipse((538, 592, 602, 654), fill=(238, 200, 170, 255), outline=(72, 52, 42, 240), width=5)
+    # Crop tightly to solid foreground (alpha > 18) with small padding for the staff glow
+    fg_bbox = Image.fromarray(np.uint8(alpha > 20) * 255).getbbox()
+    pad = 22
+    x0 = max(0, fg_bbox[0] - pad)
+    y0 = max(0, fg_bbox[1] - pad)
+    x1 = min(W, fg_bbox[2] + pad)
+    y1 = min(H, fg_bbox[3] + pad)
+    cropped = combined.crop((x0, y0, x1, y1))
 
-    # Crop tightly and Lanczos-downsample to crisp studio sprite size (380px tall)!
-    bbox = im.getbbox()
-    cropped = im.crop(bbox)
-    scale = 380.0 / max(cropped.width, cropped.height)
-    final = cropped.resize((round(cropped.width * scale), round(cropped.height * scale)), Image.Resampling.LANCZOS)
+    # Resize to match Aragorn (330x380) & Legolas (332x378) sprite resolution
+    target_max = 385.0
+    sc = target_max / max(cropped.width, cropped.height)
+    final = cropped.resize((round(cropped.width * sc), round(cropped.height * sc)), Image.Resampling.LANCZOS)
+
     out_path = GAME_DIR / '36.png'
     final.save(out_path, optimize=True)
-    print(f'Saved {out_path} ({final.width}x{final.height})')
 
-    # Render side-by-side comparison next to Aragorn (33.png) & Legolas (32.png) on Pelennor grass!
+    # Compute normalized staff crystal position relative to bottom-center draw anchor (like mobile.js: dx = x - w/2, dy = y - h)
+    orb_crop_x = (orb_x - x0) / (x1 - x0)
+    orb_crop_y = (orb_y - y0) / (y1 - y0)
+    gx_ratio = orb_crop_x - 0.5  # relative to sprite center
+    gy_ratio = -(1.0 - orb_crop_y)  # relative to sprite bottom (negative upwards)
+    print(f'Saved {out_path} ({final.width}x{final.height})')
+    print(f'Normalized staff finial for mobile.js: gx = w * {gx_ratio:.3f}, gy = h * {gy_ratio:.3f}')
+
+    # Side-by-side comparison on grass background alongside Aragorn (33.png) & Legolas (32.png)
     comp = Image.new('RGB', (780, 320), (88, 102, 58))
     for i, fn in enumerate(['33.png', '32.png', '36.png']):
         sp = Image.open(GAME_DIR / fn).convert('RGBA')
-        sc = 240.0 / max(sp.width, sp.height)
-        sp = sp.resize((round(sp.width * sc), round(sp.height * sc)), Image.Resampling.LANCZOS)
-        comp.paste(sp, (40 + i * 250 + (220 - sp.width) // 2, 280 - sp.height), sp)
-    comp.save('LOTR/art-raw/gandalf_compare.jpg', quality=92)
+        s = 248.0 / max(sp.width, sp.height)
+        sp = sp.resize((round(sp.width * s), round(sp.height * s)), Image.Resampling.LANCZOS)
+        comp.paste(sp, (40 + i * 250 + (220 - sp.width) // 2, 286 - sp.height), sp)
+    comp.save('LOTR/art-raw/gandalf_compare.jpg', quality=93)
     print('Saved LOTR/art-raw/gandalf_compare.jpg')
 
 
