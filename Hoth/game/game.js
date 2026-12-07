@@ -1186,7 +1186,10 @@ function hit(p){return [...units].reverse().sort((a,b)=>Number(b.k===5)-Number(a
 function validSite(p,k){
  const side=EMPIRE_TYPES.has(k)?'empire':'rebel'
  const hq=factionBase(side)
- return isEngineer(sel[0])&&unitSide(sel[0])===side&&((hq&&dist(hq,p)<=560)||dist(sel[0],p)<=280)
+ const inRange=(hq&&dist(hq,p)<=1250)
+  ||sel.some(w=>isEngineer(w)&&unitSide(w)===side&&dist(w,p)<=650)
+  ||units.some(b=>unitSide(b)===side&&!D[b.k][3]&&b.h>0&&dist(b,p)<=560)
+ return isEngineer(sel[0])&&unitSide(sel[0])===side&&inRange
   &&!units.some(v=>v.k!==5&&dist(p,v)<(D[k][1]+D[v.k][1])*.44)
   &&!trenchAt(p,22)&&openGround[tile(p)]&&p.y>=N+70&&p.y<=S-70&&p.x>=70&&p.x<=MW-70
 }
