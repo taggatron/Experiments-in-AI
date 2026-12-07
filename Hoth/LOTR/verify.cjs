@@ -336,7 +336,60 @@ const outDir = path.resolve(__dirname, 'art-raw')
     })
     await page.screenshot({ path: path.join(outDir, 'v6_obtuse_mountain_fit.png') })
 
-    // 10. Full 7200x4000 Battlefield Overview
+    // 10. Verify Great Gate Animated Opening & Closing When Units Enter/Leave + Integrated Wall Watchtowers!
+    const step10a = await page.evaluate(() => {
+      const gate = units.find(u => u.k === 1 && u.h > 0)
+      // Move any nearby friendly ground units well away from gate first so we confirm gate closes cleanly!
+      for (const v of units) {
+        if (!v.enemy && D[v.k][3] && !v.mountedWallId && dist(v, gate) < 220) {
+          v.x = mtPt(620, 1.35).x; v.y = mtPt(620, 1.35).y; v.goal = null; v.target = null
+        }
+      }
+      for (let i = 0; i < 20; i++) advanceTime(150)
+      const closedVal = +(gate.gateOpen || 0).toFixed(3)
+      cam = { x: gate.x - 45, y: gate.y - 30 }; zoom = 1.48; sel = []; mode = ''; view(); draw()
+      return {
+        closedVal,
+        gateAssetsLoaded: !!(mtArt.gateOpen.naturalWidth && mtArt.gateDoorL.naturalWidth && mtArt.gateDoorR.naturalWidth && mtArt.wtBlack.naturalWidth && mtArt.wtWhite.naturalWidth)
+      }
+    })
+    await page.screenshot({ path: path.join(outDir, 'v7_gate_closed_closeup.png') })
+
+    const step10b = await page.evaluate(() => {
+      const gate = units.find(u => u.k === 1 && u.h > 0)
+      // March a Gondor Rider of Rohan & Gondor Soldiers straight out through the Great Gate!
+      const rider = add(20, mtPt(665, 0.56).x, mtPt(665, 0.56).y)
+      const guard = add(17, mtPt(695, 0.56).x, mtPt(695, 0.56).y)
+      rider.goal = mtPt(855, 0.56); guard.goal = mtPt(830, 0.56)
+      let maxOpen = 0
+      for (let i = 0; i < 12; i++) {
+        advanceTime(120)
+        maxOpen = Math.max(maxOpen, gate.gateOpen || 0)
+      }
+      const openNow = +(gate.gateOpen || 0).toFixed(3)
+      cam = { x: gate.x - 45, y: gate.y - 30 }; zoom = 1.48; sel = []; mode = ''; view(); draw()
+      return { openNow, maxOpen: +maxOpen.toFixed(3) }
+    })
+    await page.screenshot({ path: path.join(outDir, 'v7_gate_open_units_passing.png') })
+
+    const step10c = await page.evaluate(() => {
+      const gate = units.find(u => u.k === 1 && u.h > 0)
+      // Once units leave the threshold, advance so the Great Gate swings smoothly shut behind them!
+      for (const v of units) {
+        if (!v.enemy && D[v.k][3] && !v.mountedWallId && dist(v, gate) < 220) {
+          v.x = mtPt(980, 0.56).x; v.y = mtPt(980, 0.56).y; v.goal = null
+        }
+      }
+      for (let i = 0; i < 20; i++) advanceTime(150)
+      return { reclosedVal: +(gate.gateOpen || 0).toFixed(3) }
+    })
+    const step10 = { ...step10a, ...step10b, ...step10c }
+    console.log('10. Animated Great Gate + Wall-Integrated Watchtowers:', JSON.stringify(step10))
+    if (!step10.gateAssetsLoaded || step10.closedVal > 0.05 || step10.maxOpen < 0.85 || step10.reclosedVal > 0.05) {
+      throw new Error('Great Gate open/close animation or integrated tower check failed: ' + JSON.stringify(step10))
+    }
+
+    // 11. Full 7200x4000 Battlefield Overview
     await page.evaluate(() => {
       if (!OSGILIATH_RUINS.length && typeof buildOsgiliathRuins === 'function') OSGILIATH_RUINS = buildOsgiliathRuins()
       tour = null; zoom = .08; cam = { x: MW / 2, y: MH / 2 }; sel = []; mode = ''; view(); draw()

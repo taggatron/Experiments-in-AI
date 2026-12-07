@@ -219,6 +219,15 @@
       const a = atten(x, y) * (u.k === 28 || u.k === 29 ? .9 : .38)
       tone(u.k === 28 || u.k === 29 ? 54 : 110, .14, 'sine', .22 * a, 28)
     },
+    gate(opening, x, y) {
+      if (!gate('greatgate', 480)) return
+      const a = atten(x, y) * .65
+      if (a <= .02) return
+      // Deep heavy iron-bound oak timber creak + stone bolt thud
+      tone(opening ? 76 : 92, .42, 'sawtooth', .16 * a, opening ? 108 : 54)
+      noiseBurst(.38, opening ? 320 : 240, 2.2, .14 * a, 'bandpass')
+      if (!opening) tone(52, .18, 'triangle', .22 * a, 28, null, .34)
+    },
     economy(kind) {
       if (kind === 'gold') { tone(660, .14, 'triangle', .16, 880, S.ui); tone(880, .18, 'triangle', .15, 1175, S.ui, .08) }
       else if (kind === 'iron') tone(520, .12, 'triangle', .12, 660, S.ui)

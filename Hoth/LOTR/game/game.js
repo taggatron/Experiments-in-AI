@@ -668,6 +668,7 @@ function tick(dt) {
   const foes = units.filter(u => u.enemy && u.h > 0)
   if (typeof tickTransports === 'function') tickTransports(dt, allies)
   if (typeof tickWallMounting === 'function') tickWallMounting()
+  if (typeof tickGreatGates === 'function') tickGreatGates(dt)
 
   for (const u of [...allies, ...foes]) {
     if (u.h <= 0) continue
@@ -961,7 +962,7 @@ function ellipse(x, y, a, b, color, stroke) {
 
 const shadows = []
 function shadow(u) {
-  const k = u.k, a = art[k], w = D[k][1]; if (!a?.naturalWidth || k === 37) return
+  const k = u.k, a = art[k], w = D[k][1]; if (!a?.naturalWidth || k === 37 || k === 1 || (k === 2 && u.wallTowerSlotId)) return
   if (!shadows[k]) {
     const b = document.createElement('canvas'); b.width = a.width; b.height = a.height
     const g = b.getContext('2d'); g.drawImage(a, 0, 0)
@@ -1005,6 +1006,10 @@ function sprite(u) {
       return
     }
   }
+  // Aligned Great Gatehouse with Animated Swinging Twin Doors (k=1)!
+  if (k === 1 && typeof drawGreatGate === 'function' && drawGreatGate(c, u)) return
+  // Seamlessly Wall-Integrated Gondor Watchtowers (Level 1 Black Basalt & Level 2/3 White Limestone)!
+  if (k === 2 && u.wallTowerSlotId && typeof drawWallWatchtower === 'function' && drawWallWatchtower(c, u)) return
   const flyLift = isFlying(u) ? 72 + Math.sin(t * 3.4 + u.id) * 10 : 0
   const y = u.y + h * .26 + terrainOffset(u) - flyLift
   if (!isFlying(u)) ellipse(u.x, u.y + h * .22 + terrainOffset(u), w * .4, w * .12, 'rgba(18,22,12,.22)')
@@ -1135,7 +1140,7 @@ function draw() {
       if (ts && ts.wallIds) for (const wid of ts.wallIds) wy = Math.max(wy, wallYMap.get(wid) ?? -1e9)
       return Math.max(o.y, wy) + 44
     }
-    if (o.k === 1) return o.y + 42
+    if (o.k === 1) return o.y + 24
     return o.y
   }
 

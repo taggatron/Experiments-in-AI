@@ -9,14 +9,20 @@ const MT = { x: 2000, y: 1070, ry: 0.72, prowAng: 0.56 }
 const MT_CITY_A0 = -0.80, MT_CITY_A1 = 2.70
 const MT_BW = 2100, MT_BH = 1920, MT_OX = MT_BW / 2, MT_OY = MT_BH / 2 + 235
 
-// Photorealistic pre-rendered architectural layers, 2x-supersampled double-height wall atlas & textures!
+// Photorealistic pre-rendered architectural layers, 2x-supersampled double-height wall atlas,
+// aligned animated Great Gatehouse & wall-integrated Gondor Watchtowers!
 const mtArt = {
   base: img('mt_base.png'),
   prow: img('mt_prow.png'),
   walls: img('mt_walls.png'),
   white: img('mt_stone_white.jpg'),
   black: img('mt_stone_black.jpg'),
-  pave: img('mt_pave.jpg')
+  pave: img('mt_pave.jpg'),
+  gateOpen: img('gate_open.png'),
+  gateDoorL: img('gate_door_l.png'),
+  gateDoorR: img('gate_door_r.png'),
+  wtBlack: img('wt_wall_black.png'),
+  wtWhite: img('wt_wall_white.png')
 }
 let mtPats = null
 function getMtPatterns(ctx) {
@@ -129,11 +135,11 @@ const MT_TREB_SLOTS = MT_WALL_SLOTS.filter(sl => sl.trebA !== null).map((sl, idx
 // Watchtowers (k=2) embed seamlessly directly INTO the curved Minas Tirith walls at junctions & flanks,
 // gaining +180 fortified wall HP (700 HP) and elevated tier firing range!
 const MT_TOWER_SLOTS = [
-  // LEVEL 1: Outer Black Wall Bastion Towers (6 sockets flanking Great Gate & outer ring junctions!)
-  { id: 'wt1_gate_s', lvl: 1, wallIdx: 0, a:  0.73, wallIds: ['w1_se'],          startSauron: true,  startGondor: true,  label: 'Level 1 Great Gate South Wall Tower' },
-  { id: 'wt1_gate_n', lvl: 1, wallIdx: 0, a:  0.39, wallIds: ['w1_e'],           startSauron: true,  startGondor: false, label: 'Level 1 Great Gate North Wall Tower' },
+  // LEVEL 1: Outer Black Wall Bastion Towers (6 sockets cleanly flanking Great Gate & outer ring junctions!)
+  { id: 'wt1_gate_s', lvl: 1, wallIdx: 0, a:  0.80, wallIds: ['w1_se'],          startSauron: true,  startGondor: true,  label: 'Level 1 Great Gate South Wall Tower' },
+  { id: 'wt1_gate_n', lvl: 1, wallIdx: 0, a:  0.34, wallIds: ['w1_e'],           startSauron: true,  startGondor: false, label: 'Level 1 Great Gate North Wall Tower' },
   { id: 'wt1_ne',     lvl: 1, wallIdx: 0, a: -0.12, wallIds: ['w1_ne', 'w1_e'],  startSauron: false, startGondor: false, label: 'Level 1 North-East Wall Tower' },
-  { id: 'wt1_n',      lvl: 1, wallIdx: 0, a: -0.78, wallIds: ['w1_ne'],          startSauron: false, startGondor: false, label: 'Level 1 Northern Flank Wall Tower' },
+  { id: 'wt1_n',      lvl: 1, wallIdx: 0, a: -0.76, wallIds: ['w1_ne'],          startSauron: false, startGondor: false, label: 'Level 1 Northern Flank Wall Tower' },
   { id: 'wt1_s',      lvl: 1, wallIdx: 0, a:  1.28, wallIds: ['w1_se', 'w1_s'],  startSauron: false, startGondor: false, label: 'Level 1 South Wall Tower' },
   { id: 'wt1_sw',     lvl: 1, wallIdx: 0, a:  1.98, wallIds: ['w1_s', 'w1_sw'],  startSauron: false, startGondor: false, label: 'Level 1 South-West Wall Tower' },
   // LEVEL 2: Middle White Wall Bastion Towers (4 sockets commanding the Causeway & Pelennor!)
@@ -146,7 +152,8 @@ const MT_TOWER_SLOTS = [
   { id: 'wt3_se',     lvl: 3, wallIdx: 2, a:  1.04, wallIds: ['w3_se'],          startSauron: false, startGondor: false, label: 'Level 3 Citadel South Wall Tower' }
 ].map(ts => {
   const tier = MT_WALLS[ts.wallIdx]
-  const r = (tier.rIn + tier.rOut) * 0.5 + 2
+  // Seat tower flush into the outer fighting wall bastion line so base & parapet cornice fuse with the curved wall!
+  const r = tier.rOut - 10
   const p = mtPt(r, ts.a)
   const workP = mtPt(tier.rIn - 28, ts.a)
   return {
@@ -568,18 +575,183 @@ function drawCurvedWallArc(ctx, sl, opts = {}) {
   ctx.restore()
 }
 
-// Draw stone plinth collar seamlessly anchoring a Wall-Embedded Watchtower (k=2) into the Minas Tirith wall!
-function drawWallTowerPlinth(ctx, u) {
-  if (!u || !u.wallTowerSlotId) return
-  const ts = towerSlotById(u.wallTowerSlotId); if (!ts) return
-  const pats = getMtPatterns(ctx)
-  const bx = ts.x, by = ts.y - ts.elevBase
-  ctx.save()
-  ctx.beginPath(); ctx.ellipse(bx, by + 6, 36, 18, 0, 0, Math.PI * 2)
-  ctx.fillStyle = pats ? (ts.dark ? pats.black : pats.white) : '#8c8a82'; ctx.fill()
-  ctx.strokeStyle = ts.dark ? '#282c32' : '#706c62'; ctx.lineWidth = 1.8; ctx.stroke()
-  ctx.restore()
+// ---- ALIGNED GREAT GATEHOUSE WITH ANIMATED INWARD-SWINGING TWIN IRON-BOUND OAK DOORS! ----
+function tickGreatGates(dt) {
+  if (typeof units === 'undefined') return
+  for (const u of units) {
+    if (u.k !== 1 || u.h <= 0 || u.build) continue
+    if (u.gateOpen == null) u.gateOpen = 0
+    if (u.gateHold == null) u.gateHold = 0
+    // Detect friendly Gondor ground units entering or leaving through the Great Gate archway!
+    let traffic = false
+    for (const v of units) {
+      if (v.h <= 0 || v.enemy || !D[v.k][3] || isFlying(v) || v.mountedWallId) continue
+      const d = Math.hypot(v.x - u.x, v.y - u.y)
+      if (d < 168) { traffic = true; break }
+    }
+    if (traffic) u.gateHold = 0.78
+    else u.gateHold = Math.max(0, u.gateHold - dt)
+    const target = u.gateHold > 0 ? 1 : 0
+    if (u._gateTarget !== target) {
+      if (typeof SFX !== 'undefined' && typeof SFX.gate === 'function' && t > 0.3) SFX.gate(target === 1, u.x, u.y)
+      u._gateTarget = target
+    }
+    const rate = target > u.gateOpen ? 1.85 : 1.55
+    if (u.gateOpen < target) u.gateOpen = Math.min(target, u.gateOpen + rate * dt)
+    else if (u.gateOpen > target) u.gateOpen = Math.max(target, u.gateOpen - rate * dt)
+  }
 }
+
+function drawGreatGate(ctx, u) {
+  const im = mtArt.gateOpen
+  if (!im?.naturalWidth || typeof MT_GATE_META === 'undefined') return false
+  const w = 228, h = w * im.height / im.width
+  // Anchor EXACT center of the arched doorway threshold (0.6811, 0.7119) cleanly on the Pelennor Causeway (u.x, u.y)!
+  const archCx = (MT_GATE_META.archBottomL[0] + MT_GATE_META.archBottomR[0]) * 0.5
+  const archCy = (MT_GATE_META.archBottomL[1] + MT_GATE_META.archBottomR[1]) * 0.5
+  const dx = u.x - archCx * w
+  const dy = u.y - archCy * h + 12
+
+  ctx.save()
+  // Soft grounded isometric shadow along the 45-degree gatehouse wall footprint
+  ctx.fillStyle = 'rgba(18, 22, 14, 0.28)'
+  ctx.beginPath()
+  ctx.ellipse(u.x - 24, u.y + 18, w * 0.44, 34, -0.62, 0, Math.PI * 2)
+  ctx.fill()
+  if (sel.includes(u)) {
+    ctx.strokeStyle = '#7ae2ff'; ctx.fillStyle = '#70d8ff1a'; ctx.lineWidth = 2.2
+    ctx.beginPath(); ctx.ellipse(u.x - 20, u.y + 12, w * 0.50, 42, -0.62, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+  }
+
+  const paintGateBody = () => {
+    ctx.drawImage(im, dx, dy, w, h)
+    // Draw animated twin iron-bound oak doors clipped strictly inside the stone arch!
+    const open = clamp(u.gateOpen || 0, 0, 1)
+    const e = open * open * (3 - 2 * open)
+    if (mtArt.gateDoorL.naturalWidth && mtArt.gateDoorR.naturalWidth) {
+      ctx.save()
+      ctx.beginPath()
+      MT_GATE_META.archPoly.forEach((pt, idx) => {
+        const px = dx + pt[0] * w, py = dy + pt[1] * h
+        if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py)
+      })
+      ctx.closePath()
+      ctx.clip()
+
+      // Warm golden torchlight spill inside the open vaulted tunnel when doors open!
+      if (e > 0.04) {
+        const gx = dx + archCx * w, gy = dy + (archCy - 0.10) * h
+        const g = ctx.createRadialGradient(gx, gy, 3, gx, gy, 38)
+        g.addColorStop(0, `rgba(255, 206, 118, ${(0.24 * e).toFixed(3)})`)
+        g.addColorStop(1, 'rgba(255, 180, 80, 0)')
+        ctx.fillStyle = g
+        ctx.fillRect(dx + 0.56 * w, dy + 0.40 * h, 0.24 * w, 0.40 * h)
+      }
+
+      // Swing LEFT & RIGHT iron-bound oak leaves INWARD into the vaulted tunnel around their exact stone jamb hinges!
+      const swingCos = Math.max(0.06, Math.cos(e * 1.38))
+      const [dlx, dly, dlw, dlh] = MT_GATE_META.doorL
+      const [drx, dry, drw, drh] = MT_GATE_META.doorR
+      const hxL = dx + MT_GATE_META.hingeL[0] * w, hyL = dy + MT_GATE_META.hingeL[1] * h
+      const hxR = dx + MT_GATE_META.hingeR[0] * w, hyR = dy + MT_GATE_META.hingeR[1] * h
+
+      // Left leaf (pivots inward from left jamb toward upper-left tunnel wall!)
+      ctx.save()
+      ctx.translate(hxL, hyL)
+      ctx.transform(swingCos, -0.34 * e, 0, 1 - 0.03 * e, 0, -5 * e)
+      ctx.drawImage(mtArt.gateDoorL, dx + dlx * w - hxL, dy + dly * h - hyL, dlw * w, dlh * h)
+      if (e > 0.02) {
+        ctx.fillStyle = `rgba(10, 12, 16, ${(0.60 * e).toFixed(3)})`
+        ctx.fillRect(dx + dlx * w - hxL, dy + dly * h - hyL, dlw * w, dlh * h)
+      }
+      ctx.restore()
+
+      // Right leaf (pivots inward from right jamb toward upper-left tunnel wall!)
+      ctx.save()
+      ctx.translate(hxR, hyR)
+      ctx.transform(swingCos, 0.24 * e, 0, 1 - 0.03 * e, 0, -5 * e)
+      ctx.drawImage(mtArt.gateDoorR, dx + drx * w - hxR, dy + dry * h - hyR, drw * w, drh * h)
+      if (e > 0.02) {
+        ctx.fillStyle = `rgba(10, 12, 16, ${(0.60 * e).toFixed(3)})`
+        ctx.fillRect(dx + drx * w - hxR, dy + dry * h - hyR, drw * w, drh * h)
+      }
+      ctx.restore()
+
+      ctx.restore()
+    }
+  }
+
+  if (u.build) {
+    ctx.globalAlpha = 0.36; paintGateBody(); ctx.globalAlpha = 1
+    ctx.save()
+    const prog = 1 - u.build / D[1][8]
+    ctx.beginPath(); ctx.rect(dx - 4, dy + h * (1 - prog), w + 8, h + 8); ctx.clip()
+    paintGateBody()
+    ctx.restore()
+  } else {
+    paintGateBody()
+  }
+  ctx.restore()
+
+  // Smoke when heavily damaged & crisp HP bar above twin gatehouse towers
+  const mh = maxHp(u)
+  if (u.h < mh * 0.45 && typeof smoke === 'function') smoke(u.x, dy + h * 0.48, u.id)
+  if (sel.includes(u) || u.h < mh || u.build) {
+    const l = 112, barY = dy + 32
+    ctx.fillStyle = '#12171e'; ctx.fillRect(u.x - l / 2 - 1, barY - 1, l + 2, 6)
+    ctx.fillStyle = '#59e2a4'
+    const ratio = u.build ? 1 - u.build / D[1][8] : u.h / mh
+    ctx.fillRect(u.x - l / 2, barY, l * clamp(ratio, 0, 1), 4)
+  }
+  return true
+}
+
+// ---- SEAMLESSLY WALL-INTEGRATED GONDOR WATCHTOWER RENDERER (LEVEL 1 BLACK BASALT & LEVEL 2/3 WHITE LIMESTONE!) ----
+function drawWallWatchtower(ctx, u) {
+  if (!u || !u.wallTowerSlotId) return false
+  const ts = towerSlotById(u.wallTowerSlotId); if (!ts) return false
+  const im = ts.dark ? mtArt.wtBlack : mtArt.wtWhite
+  if (!im?.naturalWidth) return false
+  // Scale so tower body is ~94px wide (184px sprite incl. 18px margins -> w=116, h=272px)!
+  const w = 116, h = w * im.height / im.width
+  // Lock tower parapet cornice (0.620 * h from top) FLUSH to exact curved wall parapet height (ts.elevTop)!
+  // On Level 1 (elevTop=110), lower 105px basalt bastion drops straight down to ground level 0!
+  // On Levels 2 & 3, lower 105px limestone bastion fuses cleanly into the upper curved white wall!
+  const corniceY = ts.y - ts.elevTop + 14
+  const dx = ts.x - w * 0.5
+  const dy = corniceY - 0.620 * h
+
+  ctx.save()
+  if (sel.includes(u)) {
+    ctx.strokeStyle = '#7ae2ff'; ctx.fillStyle = '#70d8ff1c'; ctx.lineWidth = 2.0
+    ctx.beginPath(); ctx.ellipse(ts.x, dy + h * 0.96, 44, 21, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+  }
+  if (u.build) {
+    ctx.globalAlpha = 0.36; ctx.drawImage(im, dx, dy, w, h); ctx.globalAlpha = 1
+    ctx.save()
+    const prog = 1 - u.build / D[2][8]
+    ctx.beginPath(); ctx.rect(dx - 2, dy + h * (1 - prog), w + 4, h + 4); ctx.clip()
+    ctx.drawImage(im, dx, dy, w, h)
+    ctx.restore()
+  } else {
+    ctx.drawImage(im, dx, dy, w, h)
+  }
+  ctx.restore()
+
+  const mh = maxHp(u)
+  if (u.h < mh * 0.45 && typeof smoke === 'function') smoke(ts.x, dy + h * 0.42, u.id)
+  if (sel.includes(u) || u.h < mh || u.build) {
+    const l = 58, barY = dy - 8
+    ctx.fillStyle = '#12171e'; ctx.fillRect(ts.x - l / 2 - 1, barY - 1, l + 2, 6)
+    ctx.fillStyle = '#59e2a4'
+    const ratio = u.build ? 1 - u.build / D[2][8] : u.h / mh
+    ctx.fillRect(ts.x - l / 2, barY, l * clamp(ratio, 0, 1), 4)
+  }
+  return true
+}
+
+// Draw stone plinth collar (no longer needed for wall-integrated Watchtowers — kept as no-op for compatibility)
+function drawWallTowerPlinth() {}
 
 // Draw helpful glowing wall / Watchtower / Trebuchet socket guides when placing or mounting!
 function drawWallAndTrebGuides() {
