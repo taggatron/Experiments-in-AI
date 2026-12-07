@@ -270,7 +270,58 @@ const outDir = path.resolve(__dirname, 'art-raw')
     console.log('7. Gandalf Lv3 + Anti-Nazgûl Regression:', JSON.stringify(step7))
     if (!step7.l1 || !step7.l3 || step7.dNaz !== 130) throw new Error('Gandalf regression: ' + JSON.stringify(step7))
 
-    // 8. Full 7200x4000 Battlefield Overview (Restored Painterly Pelennor Ground + Bigger Minas Tirith + Distant River Anduin!)
+    // 8. Verify Wall-Embedded Watchtowers (starting + building MORE Watchtowers into Levels 1, 2 & 3 walls!)
+    const step8 = await page.evaluate(() => {
+      // Check starting embedded wall towers and build 3 MORE right into open Level 1, 2 & 3 wall sockets!
+      const startWallTowers = units.filter(u => u.k === 2 && u.wallTowerSlotId && !u.build)
+      const masons = units.filter(u => u.k === 16)
+      const wt1 = towerSlotById('wt1_gate_n')
+      const wt2 = towerSlotById('wt2_se')
+      const wt3 = towerSlotById('wt3_e')
+      sel = [masons[0]]
+      const canSnapL1 = validSite(wt1, 2)
+      const canSnapL2 = validSite(wt2, 2)
+      const canSnapL3 = validSite(wt3, 2)
+
+      // Capture Watchtower wall-socket placement preview screenshot!
+      mode = '2'; mouse = { x: wt2.x, y: wt2.y }
+      tour = null; cam = { x: MT.x + 360, y: MT.y + 120 }; zoom = 1.08; view(); draw()
+      return {
+        startWallTowers: startWallTowers.length,
+        startTowerHp: startWallTowers[0] ? maxHp(startWallTowers[0]) : 0,
+        startTowerBonus: startWallTowers[0] ? mtRangeBonus(startWallTowers[0]) : 0,
+        canSnapL1, canSnapL2, canSnapL3
+      }
+    })
+    console.log('8. Wall-Embedded Watchtower Sockets:', JSON.stringify(step8))
+    if (step8.startWallTowers < 2 || step8.startTowerHp !== 700 || !step8.canSnapL1 || !step8.canSnapL2 || !step8.canSnapL3) {
+      throw new Error('Wall-embedded watchtower check failed: ' + JSON.stringify(step8))
+    }
+    await page.screenshot({ path: path.join(outDir, 'v5_wall_tower_placement_hud.png') })
+
+    // 9. Build those extra Watchtowers directly into the walls & capture close-up matching user's screenshot framing!
+    const step9 = await page.evaluate(() => {
+      const masons = units.filter(u => u.k === 16)
+      for (const m of masons) clearWork(m)
+      const toBuild = [towerSlotById('wt1_gate_n'), towerSlotById('wt2_se'), towerSlotById('wt3_e')]
+      toBuild.forEach((wt, i) => {
+        sel = [masons[i % masons.length]]
+        mode = '2'
+        order({ x: wt.x, y: wt.y }, null)
+      })
+      for (let i = 0; i < 65; i++) advanceTime(1000)
+      const builtWallTowers = units.filter(u => u.k === 2 && u.wallTowerSlotId && !u.build)
+      const gateWall = wallUnitOnSlot('w1_se')
+      tour = null; mode = ''; sel = gateWall ? [gateWall] : []
+      // Exact high-res close-up framing of Gatehouse, Wall Watchtowers, Walls, Pavements, Staircases & Jutting Prow!
+      cam = { x: MT.x + 410, y: MT.y + 150 }; zoom = 1.24; view(); draw()
+      return { builtWallTowers: builtWallTowers.length, lvls: [...new Set(builtWallTowers.map(w => w.wallTowerLvl))].sort() }
+    })
+    console.log('9. Wall Watchtowers Built Across Levels 1-3:', JSON.stringify(step9))
+    if (step9.builtWallTowers < 5 || step9.lvls.length < 3) throw new Error('Expected >=5 wall towers across L1-L3: ' + JSON.stringify(step9))
+    await page.screenshot({ path: path.join(outDir, 'v5_photoreal_minas_tirith_closeup.png') })
+
+    // 10. Full 7200x4000 Battlefield Overview
     await page.evaluate(() => {
       if (!OSGILIATH_RUINS.length && typeof buildOsgiliathRuins === 'function') OSGILIATH_RUINS = buildOsgiliathRuins()
       tour = null; zoom = .08; cam = { x: MW / 2, y: MH / 2 }; sel = []; mode = ''; view(); draw()

@@ -120,6 +120,7 @@ function maxHp(u) {
     return D[u.k][2] + (lvl >= 2 ? 550 : 0) + (lvl >= 3 ? 800 : 0)
   }
   if (u.k === 37) return u.wallLvl === 1 ? 1350 : 1100
+  if (u.k === 2 && u.wallTowerSlotId) return 700
   return D[u.k][2]
 }
 
@@ -163,6 +164,17 @@ function placeTrebuchetOnSlot(ts, isBuild = false) {
   u.elevation = ts.elev
   u.facing = ts.a
   if (isBuild) u.build = D[38][8]
+  return u
+}
+
+function placeWallTowerOnSlot(ts, isBuild = false) {
+  if (!ts || towerUnitOnSlot(ts.id)) return null
+  const u = add(2, ts.x, ts.y)
+  u.wallTowerSlotId = ts.id
+  u.wallTowerLvl = ts.lvl
+  u.elevation = ts.elevBase
+  u.h = maxHp(u)
+  if (isBuild) u.build = D[2][8]
   return u
 }
 
@@ -313,13 +325,16 @@ function setupBattlefield(newMode = 'mordor') {
   base = add(0, MT.x, MT.y - 24)
   const gateP = mtPt(746, 0.56)
   add(1, gateP.x, gateP.y)
-  const tw1 = mtPt(650, 0.96), tw2 = mtPt(454, -0.44)
-  add(2, tw1.x, tw1.y)
-  add(2, tw2.x, tw2.y)
 
   // Spawn starting curved Minas Tirith Ring Wall segments surrounding Levels 1, 2 & 3!
   for (const sl of MT_WALL_SLOTS) {
     if (newMode === 'mordor' ? sl.startSauron : sl.startGondor) placeWallOnSlot(sl, false)
+  }
+  // Embed starting Gondor Watchtowers DIRECTLY INTO the Minas Tirith walls!
+  if (typeof MT_TOWER_SLOTS !== 'undefined') {
+    for (const ts of MT_TOWER_SLOTS) {
+      if (newMode === 'mordor' ? ts.startSauron : ts.startGondor) placeWallTowerOnSlot(ts, false)
+    }
   }
   if (typeof rebuildNavGrid === 'function') rebuildNavGrid()
 
@@ -970,7 +985,7 @@ function shadow(u) {
 }
 
 function sprite(u) {
-  const k = u.k, w = D[k][1], a = art[k], h = w * (a.naturalHeight || 1) / (a.naturalWidth || 1)
+  const k = u.k, w = (k === 2 && u.wallTowerSlotId) ? 88 : D[k][1], a = art[k], h = w * (a.naturalHeight || 1) / (a.naturalWidth || 1)
   // Curved Multi-Level Minas Tirith Wall Segment (k=37): render full 3D curved battlements + HP bar!
   if (k === 37 && u.wallSlotId && typeof drawCurvedWallArc === 'function') {
     const sl = wallSlotById(u.wallSlotId)
@@ -993,6 +1008,7 @@ function sprite(u) {
   const flyLift = isFlying(u) ? 72 + Math.sin(t * 3.4 + u.id) * 10 : 0
   const y = u.y + h * .26 + terrainOffset(u) - flyLift
   if (!isFlying(u)) ellipse(u.x, u.y + h * .22 + terrainOffset(u), w * .4, w * .12, 'rgba(18,22,12,.22)')
+  if (k === 2 && u.wallTowerSlotId && typeof drawWallTowerPlinth === 'function') drawWallTowerPlinth(c, u)
   if (u.mountedWallId) {
     // Subtle sky-blue parapet cover ring beneath wall-mounted archers!
     ellipse(u.x, u.y + h * .20 + terrainOffset(u), w * .48, w * .20, 'rgba(116,220,255,0.22)', '#8ce8ff')
@@ -1104,7 +1120,7 @@ function draw() {
     ...visible.filter(u => u.k !== 37 && !isFlying(u) && (typeof mtLevelAt !== 'function' || mtLevelAt(u) < 4)),
     ...traders.filter(tr => !tr.air),
     ...(typeof OSGILIATH_RUINS !== 'undefined' ? OSGILIATH_RUINS.filter(r => Math.abs(r.x - cam.x) < W / (2 * s) + 380 && Math.abs(r.y - cam.y) < (H - T - B) / (2 * s) + 380).map(r => ({ ...r, isRuin: true })) : [])
-  ].sort((a, b) => (a.y + (a.mountedWallId || a.k === 38 ? 22 : 0)) - (b.y + (b.mountedWallId || b.k === 38 ? 22 : 0)))
+  ].sort((a, b) => (a.y + (a.mountedWallId || a.k === 38 || a.wallTowerSlotId ? 24 : 0)) - (b.y + (b.mountedWallId || b.k === 38 || b.wallTowerSlotId ? 24 : 0)))
 
   const summitItems = visible.filter(u => !isFlying(u) && typeof mtLevelAt === 'function' && mtLevelAt(u) === 4).sort((a, b) => a.y - b.y)
   const flyingVisible = [...visible.filter(u => isFlying(u)), ...traders.filter(tr => tr.air)].sort((a, b) => a.y - b.y)
@@ -1165,6 +1181,19 @@ function draw() {
       c.font = 'bold 12px Arial'; c.textAlign = 'center'
       const lbl = !hasGoodBuilding(6) ? 'Build Siege Workshop first!' : !ts ? 'Place on a glowing Wall Trebuchet Pad' : !isWallSlotBuilt(ts.wallSlotId) ? 'Build Level ' + ts.lvl + ' Wall here first' : trebUnitOnSlot(ts.id) ? 'Bastion Occupied' : 'Place Wall Trebuchet (Level ' + ts.lvl + ')'
       c.fillStyle = '#0f1822e4'; c.fillRect(-124, -12, 248, 22)
+      c.fillStyle = ok ? '#8ef5be' : '#ff8c7a'; c.fillText(lbl, 0, 3); c.restore()
+    } else if (k === 2) {
+      // Gondor Watchtower: magnetically snap into any open Wall Watchtower Socket on Levels 1, 2 & 3!
+      const wt = typeof nearestTowerSlot === 'function' ? nearestTowerSlot(mouse, 128, true) : null
+      const ok = validSite(mouse, 2)
+      const pt = wt ? { x: wt.x, y: wt.y, elevation: wt.elevBase, wallTowerSlotId: wt.id } : mouse
+      sprite({ ...pt, k: 2, h: D[2][2], build: D[2][8], enemy: false })
+      const elOff = terrainOffset(pt)
+      ellipse(pt.x, pt.y + elOff, 44, 24, 'transparent', ok ? '#3be090' : '#ea4035')
+      c.save(); c.translate(pt.x, pt.y + elOff - 85); c.scale(1 / s, 1 / s)
+      c.font = 'bold 12px Arial'; c.textAlign = 'center'
+      const lbl = wt ? 'Embed Watchtower in Level ' + wt.lvl + ' Wall (+180 HP, +' + (wt.lvl === 3 ? 155 : wt.lvl === 2 ? 105 : 55) + ' range)' : ok ? 'Place Field Watchtower' : 'Snap to a glowing Wall Tower socket or clear ground'
+      c.fillStyle = '#0f1822e4'; c.fillRect(-156, -12, 312, 22)
       c.fillStyle = ok ? '#8ef5be' : '#ff8c7a'; c.fillText(lbl, 0, 3); c.restore()
     } else {
       const ok = validSite(mouse, k)
@@ -1394,6 +1423,7 @@ function hud() {
       const nA = wallArchersOn(u).length
       det = (sl ? sl.label : 'Minas Tirith Wall') + ' · ' + nA + '/' + (sl?.maxArchers || 4) + ' Archers Mounted' + (sl?.trebA !== null ? (trebUnitOnSlot('treb_' + sl.id) ? ' · Trebuchet Armed' : ' · Open Trebuchet Pad') : '')
     } else if (u.k === 38) det = 'Level ' + (u.trebLvl || 1) + ' Wall Artillery · Range ' + (D[38][4] + mtRangeBonus(u)) + ' · ' + UNIT_DESC[38]
+    else if (u.k === 2 && u.wallTowerSlotId) det = 'Built into Level ' + (u.wallTowerLvl || 1) + ' Wall · 700 HP · +' + mtRangeBonus(u) + ' range · Flaming Volley [Q]'
     else if (u.mountedWallId) det = 'Mounted on Level ' + mtLevelAt(u) + ' Wall · +' + mtRangeBonus(u) + ' range · 45% parapet cover · [G] Dismount'
     else det = UNIT_DESC[k] + (inTrench(u) ? ' · In Cover' : '') + (u.stun > 0 ? ' · Stunned' : '')
   }
@@ -1408,7 +1438,7 @@ function hud() {
   const goodSig = [3, 4, 5, 6, 7].map(gk => hasGoodBuilding(gk) ? 1 : 0).join('')
   const heroSig = [31, 32, 33, 34, 35, 36].map(hk => units.some(v => v.k === hk && v.h > 0) ? 1 : 0).join('')
   const pCd = u && isHero(u) ? heroReady(u) : 0
-  const cargoSig = u?.k === 28 ? (u.cargo?.length || 0) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0)) : u?.mountedWallId ? 99 : 0
+  const cargoSig = u?.k === 28 ? (u.cargo?.length || 0) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0)) : u?.mountedWallId ? 99 : 0
   const twSig = (u?.k === 2 || u?.k === 14) ? (u.rapidUntil > t ? 'A' : (u.rapidCd || 0) > t ? Math.ceil(u.rapidCd - t) : 'R') : ''
   const key = [sel.map(v => v.id).join(','), mode, !!u?.build, u?.transform?.targetK || 0, side, matchMode, eco[side].baseLevel, !!eco[side].upgrade, chainSig, goodSig, heroSig, pCd, airCooldown(side) > 0 ? 1 : 0, cargoSig, twSig].join('-')
   if (cache === key) return
@@ -1435,11 +1465,11 @@ function hud() {
     if (k === 16) {
       for (const i of [3, 4, 5, 6, 7, 37, 38, 2, 1]) {
         const locked = i === 38 && !hasGoodBuilding(6)
-        const badge = GOOD_CITY_BUILDINGS.has(i) ? '<span class="badge">City</span>' : i === 37 ? '<span class="badge">Wall</span>' : i === 38 ? '<span class="badge">Bastion</span>' : i === 1 ? '<span class="badge">Shield</span>' : ''
+        const badge = GOOD_CITY_BUILDINGS.has(i) ? '<span class="badge">City</span>' : i === 37 ? '<span class="badge">Wall</span>' : i === 38 ? '<span class="badge">Bastion</span>' : i === 2 ? '<span class="badge">Wall/Field</span>' : i === 1 ? '<span class="badge">Shield</span>' : ''
         const shortName = i === 3 ? 'Barracks' : i === 4 ? 'Archery' : i === 5 ? 'Rohan Stables' : i === 6 ? 'Siege Works' : i === 7 ? "Eagles' Eyrie" : i === 37 ? 'City Wall' : i === 38 ? 'Trebuchet' : i === 2 ? 'Watchtower' : 'Great Gate'
         btn(badge + '<img alt="" src="' + art[i].src + '">' + shortName + '<span>' + (locked ? 'Needs Siege Works' : '◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7]) + '</span>', () => {
           mode = String(i)
-          say(i === 37 ? 'Click any highlighted Level 1–3 Minas Tirith Wall arc to fortify' : i === 38 ? 'Click any glowing Wall Trebuchet Bastion Pad' : GOOD_CITY_BUILDINGS.has(i) ? 'Place inside Levels 1–3 of Minas Tirith' : 'Place near Minas Tirith or your Mason')
+          say(i === 37 ? 'Click any highlighted Level 1–3 Minas Tirith Wall arc to fortify' : i === 38 ? 'Click any glowing Wall Trebuchet Bastion Pad' : i === 2 ? 'Snap into any glowing Wall Tower socket on Levels 1–3 or place on clear ground!' : GOOD_CITY_BUILDINGS.has(i) ? 'Place inside Levels 1–3 of Minas Tirith' : 'Place near Minas Tirith or your Mason')
         }, UNIT_DESC[i] + ' · ' + D[i][8] + 's', 'card' + (mode == i ? ' active' : '') + (locked ? ' locked' : ''), locked)
       }
     }
@@ -1459,12 +1489,26 @@ function hud() {
         mode = '38'; say('Click any glowing Wall Trebuchet Bastion Pad on Minas Tirith walls!')
       }, UNIT_DESC[38], 'card' + (mode === '38' ? ' active' : ''))
     }
-    // ---- MINAS TIRITH WALL SEGMENT (k=37): MOUNT ARCHERS & PLACE WALL TREBUCHET! ----
+    // ---- MINAS TIRITH WALL SEGMENT (k=37): MOUNT ARCHERS, BUILD WALL WATCHTOWERS & WALL TREBUCHETS! ----
     if (k === 37 && !u.build) {
       const sl = wallSlotById(u.wallSlotId)
       const nArch = wallArchersOn(u).length, maxA = sl?.maxArchers || 4
       btn('<span class="badge">[R] Man</span><img alt="" src="' + art[19].src + '">Mount Archers<span>' + nArch + '/' + maxA + ' on wall</span>', () => rallyArchersToWall(u), 'Summon nearby Gondor Archers (or Legolas) to climb onto this wall parapet [R]', 'card' + (nArch >= maxA ? ' locked' : ''), nArch >= maxA)
       btn('<span class="badge">[E] Drop</span><img alt="" src="' + art[19].src + '">Dismount All<span>' + (nArch ? 'Drop ' + nArch : 'Empty') + '</span>', () => { dismountWallArchers(u, 0); say('Archers dismounted from ' + (sl?.label || 'wall')); cache = '' }, 'Order mounted Archers down from this wall [E]', 'card' + (!nArch ? ' locked' : ''), !nArch)
+      const openTower = sl && typeof adjacentOpenTowerSlot === 'function' ? adjacentOpenTowerSlot(sl.id) : null
+      if (openTower) {
+        btn('<span class="badge">Wall</span><img alt="" src="' + art[2].src + '">Wall Watchtower<span>◉ ' + D[2][6] + ' &nbsp; ◈ ' + D[2][7] + '</span>', () => {
+          if (pay(2, 'gondor')) {
+            const wt = placeWallTowerOnSlot(openTower, true)
+            const mason = units.find(w => w.k === 16 && w.h > 0 && !w.workSite && !w.jobs?.length) || units.find(w => w.k === 16 && w.h > 0)
+            if (mason && wt) assignBuild(mason, wt, false)
+            if (wt) sel = [wt]
+            if (typeof SFX !== 'undefined') SFX.ui('place', { side: 'gondor' })
+            say('Building Watchtower into ' + openTower.label + '!')
+            cache = ''
+          }
+        }, 'Embed a fortified Gondor Watchtower directly into this Minas Tirith wall (+180 HP, +range, Flaming Volley [Q])', 'card')
+      }
       if (sl && sl.trebA !== null) {
         const ts = trebSlotById('treb_' + sl.id)
         const hasT = ts && trebUnitOnSlot(ts.id)
@@ -1740,6 +1784,11 @@ function validSite(p, k) {
     const ts = typeof nearestTrebSlot === 'function' ? nearestTrebSlot(p, 175) : null
     return !!(ts && isWallSlotBuilt(ts.wallSlotId) && !trebUnitOnSlot(ts.id))
   }
+  // Gondor Watchtower (k=2) snapping cleanly into an open Wall Watchtower Socket!
+  if (k === 2 && isEngineer(sel[0]) && unitSide(sel[0]) === 'gondor' && typeof nearestTowerSlot === 'function') {
+    const wt = nearestTowerSlot(p, 128, true)
+    if (wt) return true
+  }
   const hq = factionBase(side)
   // Good production buildings MUST be built cleanly on Level 1, Level 2, or Level 3 of Minas Tirith!
   if (typeof mtValidBuildSpot === 'function' && !mtValidBuildSpot(p, k)) return false
@@ -1798,6 +1847,20 @@ function order(p, v) {
       return
     }
     if (!isEngineer(sel[0]) || !isOwned(sel[0], activeSide)) { mode = ''; return }
+    // Embed Gondor Watchtower (k=2) directly into a Minas Tirith Wall Watchtower Socket if snapped!
+    if (k === 2 && activeSide === 'gondor' && typeof nearestTowerSlot === 'function') {
+      const wt = nearestTowerSlot(p, 128, true)
+      if (wt) {
+        if (pay(2, 'gondor')) {
+          const b = placeWallTowerOnSlot(wt, true)
+          for (const worker of sel.filter(w => isEngineer(w) && isOwned(w, 'gondor'))) assignBuild(worker, b, true)
+          sel = [b]; mode = ''
+          if (typeof SFX !== 'undefined') SFX.ui('place', { side: 'gondor' })
+          say('Building Watchtower into ' + wt.label + ' (+180 HP, +range)!')
+        }
+        return
+      }
+    }
     if (GOOD_CITY_BUILDINGS.has(k) && !inMinasTirithCity(p)) return say('This structure must be built inside the City of Minas Tirith!')
     if (!validSite(p, k)) return say('Choose clear ground near your builder or stronghold')
     if (pay(k, activeSide)) {

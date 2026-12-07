@@ -13,6 +13,10 @@ function workPoint(site, worker) {
     const ts = trebSlotById(site.trebSlotId)
     if (ts) return accessible({ x: ts.workX, y: ts.workY })
   }
+  if (site.k === 2 && site.wallTowerSlotId && typeof towerSlotById === 'function') {
+    const wt = towerSlotById(site.wallTowerSlotId)
+    if (wt) return accessible({ x: wt.workX, y: wt.workY })
+  }
   const w = D[site.k][1], h = w * (art[site.k]?.naturalHeight || 1) / (art[site.k]?.naturalWidth || 1)
   const occupied = units.flatMap(v => v !== worker && v.h > 0 ? (v.jobs || []).filter(j => j.site === site).map(j => j.point) : [])
   let best = null, score = Infinity

@@ -82,8 +82,15 @@ function tickGondorAI() {
       : !gUnits.some(u => u.k === 5) && eco.gondor.cash >= 175 && eco.gondor.metal >= 85 ? 5
       : !gUnits.some(u => u.k === 6) && eco.gondor.cash >= 195 && eco.gondor.metal >= 100 ? 6
       : !gUnits.some(u => u.k === 7) && eco.gondor.cash >= 215 && eco.gondor.metal >= 115 ? 7
-      : towers.length < 4 && eco.gondor.cash >= 135 && eco.gondor.metal >= 75 ? 2 : 0
-    if (wantK) {
+      : towers.length < 6 && eco.gondor.cash >= 135 && eco.gondor.metal >= 75 ? 2 : 0
+    if (wantK === 2 && typeof MT_TOWER_SLOTS !== 'undefined') {
+      const openWt = MT_TOWER_SLOTS.find(ts => !towerUnitOnSlot(ts.id) && ts.wallIds.some(isWallSlotBuilt)) || MT_TOWER_SLOTS.find(ts => !towerUnitOnSlot(ts.id))
+      if (openWt && pay(2, 'gondor', true)) {
+        const b = placeWallTowerOnSlot(openWt, true)
+        const w = masons.find(e => !e.workSite && !e.jobs?.length) || masons[0]
+        if (w && b) assignBuild(w, b, false)
+      }
+    } else if (wantK) {
       const spot = findClearBuildSpot(ct, wantK, 220, 740, GOOD_CITY_BUILDINGS.has(wantK))
       if (spot && pay(wantK, 'gondor', true)) {
         const b = add(wantK, spot.x, spot.y); b.build = D[wantK][8]
