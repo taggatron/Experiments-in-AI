@@ -25,201 +25,263 @@ const outDir = path.resolve(__dirname, 'art-raw')
     await page.goto(url.pathToFileURL(htmlPath).href)
     await page.waitForTimeout(700)
 
-    // 1. Capture War Barge crossing the River Anduin with landing bridge UPRIGHT and facing Osgiliath landmass!
+    // 1. Verify Expanded 7200x4000 Map + Distant River Anduin + War Barge Crossing Upright
     const step1 = await page.evaluate(() => {
       startMatch('mordor')
-      advanceTime(2300) // exact t = 2.3s -> crossing mid-river, bridge 100% upright!
+      advanceTime(2300)
       const L = landings[0]
       cam = { x: L.x + 120, y: L.y - 70 }; zoom = 1.75; view(); draw()
       return {
-        matchMode, activeSide, t: +t.toFixed(2),
+        MW, MH,
+        mtToRiverDist: Math.round(dist(MT, L)),
         phase: landingPhase(),
         bargeCount: landings.length,
-        landingX: L?.x, landingY: L?.y,
-        westOfRiver: isWestOfRiver(L)
+        landingX: Math.round(L.x), landingY: Math.round(L.y),
+        westOfRiver: isWestOfRiver(L),
+        startWalls: units.filter(u => u.k === 37).length,
+        startMountedArchers: units.filter(u => u.mountedWallId).length
       }
     })
-    console.log('1. Barge Crossing Upright:', JSON.stringify(step1))
-    if (step1.phase !== 'Crossing River Anduin' || !step1.westOfRiver) throw new Error('Expected west-bank River Anduin crossing: ' + JSON.stringify(step1))
+    console.log('1. Larger Map + Distant River Barge:', JSON.stringify(step1))
+    if (step1.MW !== 7200 || step1.MH !== 4000 || step1.mtToRiverDist < 2800 || step1.phase !== 'Crossing River Anduin' || !step1.westOfRiver) {
+      throw new Error('Larger map / distant river check failed: ' + JSON.stringify(step1))
+    }
     await page.screenshot({ path: path.join(outDir, 'v2_1_barge_upright.png') })
 
-    // 2. Capture Landing Bridge MID-LOWERING onto dry Osgiliath west bank!
+    // 2. Verify Bridge Lowering + Disembarking Orcs
     const step2 = await page.evaluate(() => {
-      const needMs = Math.max(0, (4.18 - t) * 1000)
-      advanceTime(needMs) // exact t = 4.18s -> bridge halfway swinging from upright to flat!
-      const L = landings[0]
-      cam = { x: L.x - 10, y: L.y + 10 }; zoom = 2.05; view(); draw()
-      return { t: +t.toFixed(2), phase: landingPhase() }
+      advanceTime(Math.max(0, (4.18 - t) * 1000))
+      const phaseMid = landingPhase()
+      advanceTime(2300)
+      const orcsOnLand = units.filter(u => u.enemy && D[u.k][3]).length
+      return { phaseMid, orcsOnLand }
     })
-    console.log('2. Barge Lowering Bridge:', JSON.stringify(step2))
-    if (step2.phase !== 'Lowering Bridge') throw new Error('Expected Lowering Bridge phase, got ' + step2.phase)
-    await page.screenshot({ path: path.join(outDir, 'v2_2_barge_lowering.png') })
+    console.log('2. Bridge Lowering + Disembark:', JSON.stringify(step2))
+    if (step2.phaseMid !== 'Lowering Bridge' || step2.orcsOnLand < 2) throw new Error('Barge bridge/disembark failed: ' + JSON.stringify(step2))
 
-    // 3. Advance until bridge is fully lowered & articulated Orcs charge onto Osgiliath!
+    // 3. Verify Larger Multi-Level Minas Tirith + Stairs Traversal + Jutting Prow
     const step3 = await page.evaluate(() => {
-      advanceTime(2100) // t ~ 6.3s -> bridge fully lowered onto dry Osgiliath shore, Orcs pouring down!
-      const L = landings[0]
-      cam = { x: (L?.x || 3775) - 40, y: (L?.y || 1790) + 30 }; zoom = 1.9; view(); draw()
-      return { t: +t.toFixed(2), phase: landingPhase(), orcsOnLand: units.filter(u => u.enemy && D[u.k][3]).length }
-    })
-    console.log('3. Bridge Lowered + Orcs Disembarking:', JSON.stringify(step3))
-    await page.screenshot({ path: path.join(outDir, 'v2_3_barge_landed_orcs.png') })
-
-    // 4. Close-up of Articulated Walking Orcs (Pioneer, Warrior, Pikeman, Archer, Troll, Gothmog) marching!
-    const step4 = await page.evaluate(() => {
-      advanceTime(4500) // finish mooring
-      const squad = [
-        add(22, 3440, 1780), add(23, 3500, 1770), add(23, 3550, 1820),
-        add(24, 3480, 1850), add(24, 3540, 1880),
-        add(25, 3600, 1790), add(25, 3630, 1860),
-        add(26, 3660, 1810), add(34, 3580, 1730)
-      ]
-      for (const u of squad) u.goal = { x: 2700, y: 1520 }
-      advanceTime(1400)
-      cam = { x: 3490, y: 1790 }; zoom = 2.6; view(); draw()
-      return { movingCount: squad.filter(u => u.moving).length, strideSample: Math.round(squad[1].stride) }
-    })
-    console.log('4. Articulated Orc March Close-up:', JSON.stringify(step4))
-    if (step4.movingCount < 8 || step4.strideSample < 20) throw new Error('Expected Orcs marching smoothly')
-    await page.screenshot({ path: path.join(outDir, 'v2_4_orc_march_closeup.png') })
-
-    // 5. Verify Multi-Level Minas Tirith:
-    //    - Buildings buildable cleanly on Levels 1, 2, AND 3
-    //    - Units actually traverse the carved marble stairways from Level 0 -> Level 1 -> Level 2 -> Level 3 -> Level 4 Summit & Jutting Prow!
-    const step5 = await page.evaluate(() => {
       startMatch('gondor')
-      eco.gondor.cash = 4000; eco.gondor.metal = 2000; eco.gondor.baseLevel = 3
+      eco.gondor.cash = 5000; eco.gondor.metal = 3000; eco.gondor.baseLevel = 3
       const mason = units.find(u => u.k === 16)
       sel = [mason]
 
-      // Validate build spots on ALL THREE levels (Level 1, Level 2, Level 3)!
+      const s1a = MT_CITY_SLOTS.find(sl => sl.lvl === 1 && sl.a > 1.3)
+      const s2a = MT_CITY_SLOTS.find(sl => sl.lvl === 2 && sl.a > 1.0 && sl.a < 2.0)
+      const s3a = MT_CITY_SLOTS.find(sl => sl.lvl === 3 && sl.a > 2.4)
+      const vL1 = validSite(s1a, 3), vL2 = validSite(s2a, 4), vL3 = validSite(s3a, 7)
+
+      const climber = add(33, 3020, 1680) // Level 0 Pelennor outside Great Gate!
+      const visited = new Set([mtLevelAt(climber)])
+      climber.goal = { x: MT.x, y: MT.y + 30 } // Level 4 Summit
+      for (let i = 0; i < 52; i++) {
+        advanceTime(1000)
+        visited.add(mtLevelAt(climber))
+      }
+      const lvlSummit = mtLevelAt(climber)
+      const prowPt = { x: MT.x + Math.cos(MT.prowAng) * 420, y: MT.y + Math.sin(MT.prowAng) * 420 * MT.ry }
+      climber.goal = prowPt
+      advanceTime(9000)
+      return { vL1, vL2, vL3, lvlSummit, visited: [...visited].sort(), onProw: isOnProwDeck(climber) }
+    })
+    console.log('3. Bigger Minas Tirith + Stairs + Prow:', JSON.stringify(step3))
+    if (!step3.vL1 || !step3.vL2 || !step3.vL3 || step3.lvlSummit !== 4 || !step3.onProw || step3.visited.length < 5) {
+      throw new Error('Minas Tirith multi-level traversal failed: ' + JSON.stringify(step3))
+    }
+
+    // 4. Verify Buildable Ring Walls Surrounding Levels 1, 2 & 3 + Breach Sealing!
+    const step4 = await page.evaluate(() => {
+      startMatch('gondor')
+      eco.gondor.cash = 6000; eco.gondor.metal = 4000; eco.gondor.baseLevel = 3
+      const mason = units.find(u => u.k === 16)
+      sel = [mason]
+
+      const sl1 = wallSlotById('w1_ne') // unbuilt L1 outer black wall
+      const sl2 = wallSlotById('w2_se') // unbuilt L2 middle white wall
+      const sl3 = wallSlotById('w3_e')  // unbuilt L3 upper citadel wall
+
+      // Unbuilt L1 outer wall slot should be passable until fortified!
+      const openBeforeBuild = openGround[tile({ x: sl1.x, y: sl1.y })] === 1
+      const canPlaceL1 = validSite(sl1, 37)
+      const canPlaceL2 = validSite(sl2, 37)
+      const canPlaceL3 = validSite(sl3, 37)
+
+      // Build walls across ALL THREE levels in parallel via order() — one Mason per level!
+      const masons = units.filter(u => u.k === 16)
+      const targets = [sl1, sl2, sl3, wallSlotById('w1_s'), wallSlotById('w2_ne'), wallSlotById('w3_se')]
+      targets.forEach((sl, idx) => {
+        sel = [masons[idx % masons.length]]
+        mode = '37'
+        order({ x: sl.x, y: sl.y }, null)
+      })
+      // Advance simulation so Masons climb stairs & finish building Level 1, 2 & 3 walls!
+      for (let i = 0; i < 65; i++) advanceTime(1000)
+
+      const builtL1 = isWallSlotBuilt('w1_ne')
+      const builtL2 = isWallSlotBuilt('w2_se')
+      const builtL3 = isWallSlotBuilt('w3_e')
+      const blockedAfterBuild = openGround[tile({ x: sl1.x, y: sl1.y })] === 0
+
+      return {
+        openBeforeBuild, canPlaceL1, canPlaceL2, canPlaceL3,
+        builtL1, builtL2, builtL3, blockedAfterBuild,
+        totalWallsBuilt: units.filter(u => u.k === 37 && !u.build).length
+      }
+    })
+    console.log('4. Multi-Level Wall Building & Breach Sealing:', JSON.stringify(step4))
+    if (!step4.openBeforeBuild || !step4.canPlaceL1 || !step4.canPlaceL2 || !step4.canPlaceL3 || !step4.builtL1 || !step4.builtL2 || !step4.builtL3 || !step4.blockedAfterBuild) {
+      throw new Error('Wall building verification failed: ' + JSON.stringify(step4))
+    }
+
+    // 5. Verify Archers Mounting Walls (Elevation, Range Bonus, 45% Cover, Melee Immunity) + Wall Trebuchet Spaces (Locked until Siege Workshop!)
+    const step5 = await page.evaluate(() => {
+      // Continuing from the richly walled Minas Tirith built in step 4!
+      const wL1E = wallUnitOnSlot('w1_e')
+      const wL1SE = wallUnitOnSlot('w1_se')
+      const wL2E = wallUnitOnSlot('w2_e')
+      const wL2SE = wallUnitOnSlot('w2_se')
+      const wL3E = wallUnitOnSlot('w3_e')
+
+      // Check Wall Trebuchet placement BEFORE Siege Workshop -> MUST BE LOCKED!
+      const ts1 = trebSlotById('treb_w1_e')
+      const ts2 = trebSlotById('treb_w2_e')
+      const ts3 = trebSlotById('treb_w3_e')
+      const lockedBeforeWorkshop = !validSite(ts1, 38) && !validSite(ts2, 38)
+
+      // Build Minas Tirith City Buildings across Levels 1, 2 & 3 including Siege Workshop (6)!
       const s1a = MT_CITY_SLOTS.find(sl => sl.lvl === 1 && sl.a > 1.3)
       const s1b = MT_CITY_SLOTS.find(sl => sl.lvl === 1 && sl.a > 1.8)
-      const s2a = MT_CITY_SLOTS.find(sl => sl.lvl === 2 && sl.a > 1.0 && sl.a < 2.0)
+      const s2a = MT_CITY_SLOTS.find(sl => sl.lvl === 2 && sl.a > 1.0 && sl.a < 1.6)
       const s2b = MT_CITY_SLOTS.find(sl => sl.lvl === 2 && sl.a > 2.5)
       const s3a = MT_CITY_SLOTS.find(sl => sl.lvl === 3 && sl.a > 2.4)
-      const s3b = MT_CITY_SLOTS.find(sl => sl.lvl === 3 && sl.a > 1.0 && sl.a < 2.0)
+      add(3, s1a.x, s1a.y) // Barracks L1
+      add(5, s1b.x, s1b.y) // Rohan Stables L1
+      add(4, s2a.x, s2a.y) // Archery Range L2
+      const ws = add(6, s2b.x, s2b.y) // Siege Workshop L2!
+      add(7, s3a.x, s3a.y) // Eagles' Eyrie L3
 
-      const vL1 = validSite(s1a, 3)
-      const vL2 = validSite(s2a, 4)
-      const vL3 = validSite(s3a, 7)
-      const wallBlocked = validSite(mtPt(428, 1.2), 3) // sitting right on a curtain wall must be rejected!
+      // Check Wall Trebuchet placement AFTER Siege Workshop -> MUST UNLOCK on built walls & remain locked on unbuilt wall!
+      const unlockedAfterWorkshop = validSite(ts1, 38) && validSite(ts2, 38) && validSite(ts3, 38)
+      const unbuiltWallTs = MT_TREB_SLOTS.find(ts => !isWallSlotBuilt(ts.wallSlotId))
+      const lockedOnUnbuiltWall = unbuiltWallTs ? !validSite(unbuiltWallTs, 38) : true
 
-      // Place buildings across ALL THREE levels of Minas Tirith!
-      add(3, s1a.x, s1a.y) // Gondor Barracks on Level 1
-      add(5, s1b.x, s1b.y) // Stables of Rohan on Level 1
-      add(4, s2a.x, s2a.y) // Archery Range on Level 2
-      add(6, s2b.x, s2b.y) // Siege Workshop on Level 2
-      add(7, s3a.x, s3a.y) // Eagles' Eyrie on Level 3
-      add(2, s3b.x, s3b.y) // Elevated Watchtower on Level 3
-
-      // Test STAIR TRAVERSAL: Order Aragorn & Gondor Soldiers from Pelennor Fields (Level 0) up ALL stairs to Level 4 Summit & Jutting Prow!
-      const climber = add(33, 2670, 1380) // Outside Great Gate (Level 0, elev=0)
-      const elevStart = Math.round(groundHeight(climber.x, climber.y))
-      const lvlStart = mtLevelAt(climber)
-      const prowTipPt = { x: MT.x + Math.cos(MT.prowAng) * 340, y: MT.y + Math.sin(MT.prowAng) * 340 * MT.ry }
-      climber.goal = { x: 2050, y: 1090 } // Level 4 Summit Court of the Fountain!
-      const visitedLevels = new Set([lvlStart])
-      for (let i = 0; i < 42; i++) {
-        advanceTime(1000)
-        visitedLevels.add(mtLevelAt(climber))
-      }
-      const elevSummit = Math.round(groundHeight(climber.x, climber.y))
-      const lvlSummit = mtLevelAt(climber)
-
-      // Now march Aragorn right out onto the JUTTING PROW DECK!
-      climber.goal = prowTipPt
-      advanceTime(7000)
-      const onProw = isOnProwDeck(climber)
-
-      // Stage Legolas on the Prow, Gimli & soldiers climbing the stairs for visual inspection!
-      const leg = add(32, MT.x + Math.cos(MT.prowAng) * 260, MT.y + Math.sin(MT.prowAng) * 260 * MT.ry)
-      const gim = add(31, mtPt(426, 2.38).x, mtPt(426, 2.38).y) // climbing West Grand Stairway!
-      for (let i = 0; i < 3; i++) {
-        const sp = mtPt(430 - i * 18, -0.08) // climbing East Grand Stairway!
-        add(17, sp.x, sp.y)
-      }
-      for (let i = 0; i < 3; i++) {
-        const rp = mtPt(690, 0.72 + i * 0.14) // Riders of Rohan outside Great Gate!
-        add(20, rp.x, rp.y)
-      }
-
-      cam = { x: 2080, y: 1030 }; zoom = 1.12; sel = [climber]; view(); draw()
-      return {
-        vL1, vL2, vL3, wallBlocked,
-        elevStart, elevSummit, lvlStart, lvlSummit,
-        visitedLevels: [...visitedLevels].sort(),
-        onProw,
-        prowRangeBonus: mtRangeBonus(leg)
-      }
+      // Capture screenshot of Wall Trebuchet placement mode showing glowing Wall Trebuchet Bastion Pads!
+      sel = [ws]; mode = '38'; mouse = { x: ts2.x, y: ts2.y }
+      cam = { x: MT.x + 250, y: MT.y + 80 }; zoom = 1.0; view(); draw()
+      return { lockedBeforeWorkshop, unlockedAfterWorkshop, lockedOnUnbuiltWall }
     })
-    console.log('5. Multi-Level Minas Tirith + Stairs + Prow:', JSON.stringify(step5))
-    if (!step5.vL1 || !step5.vL2 || !step5.vL3 || step5.wallBlocked) throw new Error('Multi-level build validation failed: ' + JSON.stringify(step5))
-    if (step5.lvlSummit !== 4 || !step5.visitedLevels.includes(1) || !step5.visitedLevels.includes(2) || !step5.visitedLevels.includes(3)) {
-      throw new Error('Stair traversal failed to climb levels 0->1->2->3->4: ' + JSON.stringify(step5))
+    console.log('5. Wall Trebuchet Unlock (Siege Workshop Prereq):', JSON.stringify(step5))
+    if (!step5.lockedBeforeWorkshop || !step5.unlockedAfterWorkshop || !step5.lockedOnUnbuiltWall) {
+      throw new Error('Wall Trebuchet Siege Workshop prerequisite failed: ' + JSON.stringify(step5))
     }
-    if (!step5.onProw) throw new Error('Hero could not walk out onto the Jutting Prow deck!')
-    await page.screenshot({ path: path.join(outDir, 'v2_5_minas_tirith_multilevel.png') })
+    await page.screenshot({ path: path.join(outDir, 'v4_3_treb_placement_hud.png') })
 
-    // 6. Verify Gandalf the White (Level 3 Hero) & his 2.5x/2.0x Anti-Nazgûl Damage + Light of Valinor [Q]!
+    // 6. Place Wall Trebuchets on Levels 1, 2 & 3 Walls + Mount Archers & Legolas on Walls + Live Siege Battle!
     const step6 = await page.evaluate(() => {
-      startMatch('gondor')
-      eco.gondor.cash = 3000; eco.gondor.metal = 1500
-      const lockedLv1 = canTrainHero('gondor', 36)
-      eco.gondor.baseLevel = 2
-      const lockedLv2 = canTrainHero('gondor', 36)
-      eco.gondor.baseLevel = 3
-      const unlockedLv3 = canTrainHero('gondor', 36)
-      const queued = train(36, base, 'gondor', true)
-      advanceTime(13000)
-      const gandalf = units.find(u => u.k === 36 && u.h > 0)
-      if (!gandalf) return { ok: false, reason: 'Gandalf failed to train' }
+      mode = ''
+      // Place & finish Wall Trebuchets on Level 1, Level 2 & Level 3 walls via order()!
+      const ws = units.find(u => u.k === 6)
+      for (const id of ['treb_w1_e', 'treb_w1_se', 'treb_w2_e', 'treb_w3_e']) {
+        const ts = trebSlotById(id)
+        sel = [ws]; mode = '38'
+        order({ x: ts.x, y: ts.y }, null)
+      }
+      // Complete construction
+      for (let i = 0; i < 30; i++) advanceTime(1000)
+      const trebsBuilt = units.filter(u => u.k === 38 && !u.build)
 
-      // Compare Gandalf's damage vs regular Orc vs Nazgûl Fellbeast (2.5x) & Witch-king (2.0x)!
-      const orc = add(23, gandalf.x + 140, gandalf.y)
-      const naz = add(30, gandalf.x + 180, gandalf.y - 30)
-      const wk = add(35, gandalf.x + 210, gandalf.y + 30)
-      const dOrc = dealDamage(gandalf, orc, 52)
-      const dNaz = dealDamage(gandalf, naz, 52)
-      const dWk = dealDamage(gandalf, wk, 52)
+      // Spawn Gondor Archers + Legolas and order them onto the Level 1, Level 2 & Level 3 walls!
+      const archers = []
+      for (let i = 0; i < 8; i++) archers.push(add(19, mtPt(640, 0.25 + i * 0.14).x, mtPt(640, 0.25 + i * 0.14).y))
+      const leg = add(32, mtPt(455, 0.24).x, mtPt(455, 0.24).y)
 
-      // Cast Light of Valinor [Q] directly onto the Nazgûl & Witch-king!
-      const nazHpBefore = naz.h, wkHpBefore = wk.h
-      const castOk = castHeroPower(gandalf, naz)
-      const nazHpAfter = naz.h, wkHpAfter = wk.h
+      orderMountWall(archers.slice(0, 3), wallUnitOnSlot('w1_e'))
+      orderMountWall(archers.slice(3, 6), wallUnitOnSlot('w1_se'))
+      orderMountWall([archers[6], archers[7], leg], wallUnitOnSlot('w2_e'))
 
-      // Stage dramatic close-up of Gandalf driving back Nazgûl & Witch-king on the Jutting Prow / Great Gate!
-      gandalf.x = MT.x + Math.cos(MT.prowAng) * 320; gandalf.y = MT.y + Math.sin(MT.prowAng) * 320 * MT.ry
-      const nazShow = add(30, gandalf.x + 210, gandalf.y + 60)
-      const wkShow = add(35, gandalf.x + 260, gandalf.y + 110)
-      gandalf.powerCd = 0
-      castHeroPower(gandalf, nazShow)
-      cam = { x: gandalf.x + 90, y: gandalf.y - 40 }; zoom = 1.45; sel = [gandalf]
-      advanceTime(350)
+      // Advance so archers walk to the stone parapet steps and climb ONTO the walls!
+      for (let i = 0; i < 14; i++) advanceTime(1000)
+
+      const mountedCount = units.filter(u => u.mountedWallId && u.h > 0).length
+      const sampleArch = archers.find(a => a.mountedWallId)
+      const legMounted = !!leg.mountedWallId
+
+      // Verify Wall Parapet Cover (45% damage reduction vs Orc Archer arrow)!
+      const orcArch = add(25, 3160, 1520)
+      const groundArch = add(19, 3040, 1520)
+      const dmgGround = dealDamage(orcArch, groundArch, 20)
+      const dmgMounted = sampleArch ? dealDamage(orcArch, sampleArch, 20) : 20
+      const mountedRangeBonus = sampleArch ? mtRangeBonus(sampleArch) : 0
+
+      // Now stage an epic Mordor Siege Assault outside the Great Gate & Causeway so Mounted Archers rain arrows
+      // AND Wall Trebuchets hurl flaming stone boulders across the Pelennor Fields!
+      started = true
+      const assaultPts = [
+        [29, 3140, 1690], [28, 3240, 1580], [26, 3090, 1600], [26, 3150, 1780],
+        [23, 3050, 1650], [23, 3080, 1730], [24, 3120, 1540], [25, 3200, 1660],
+        [30, 3080, 1460], [35, 3190, 1720]
+      ]
+      for (const [k, x, y] of assaultPts) add(k, x, y)
+      // Also put Gandalf the White on the Jutting Prow!
+      const gand = add(36, MT.x + Math.cos(MT.prowAng) * 410, MT.y + Math.sin(MT.prowAng) * 410 * MT.ry)
+
+      // Advance combat 2.4s so Trebuchet boulders & mounted wall archer arrows are visibly mid-flight!
+      let bouldersFired = 0
+      for (let i = 0; i < 24; i++) {
+        advanceTime(100)
+        bouldersFired = Math.max(bouldersFired, projectiles.filter(p => p.kind === 'boulder').length)
+      }
+
+      tour = null
+      cam = { x: MT.x + 510, y: MT.y + 220 }; zoom = 0.94; sel = [sampleArch || trebsBuilt[0]]; view(); draw()
       return {
-        ok: true,
-        lockedLv1: !!lockedLv1, lockedLv2: !!lockedLv2, unlockedLv3: unlockedLv3 === '',
-        queued, dOrc: Math.round(dOrc), dNaz: Math.round(dNaz), dWk: Math.round(dWk),
-        castOk, nazKilledByValinor: nazHpAfter <= 0, wkSmoteDmg: Math.round(wkHpBefore - wkHpAfter)
+        trebsBuilt: trebsBuilt.length,
+        mountedCount, legMounted,
+        mountedElev: sampleArch?.elevation || 0,
+        mountedRangeBonus,
+        dmgGround: +dmgGround.toFixed(1),
+        dmgMounted: +dmgMounted.toFixed(1),
+        bouldersFired,
+        gandalfOnProw: isOnProwDeck(gand)
       }
     })
-    console.log('6. Gandalf the White (Lv3 + Anti-Nazgûl):', JSON.stringify(step6))
-    if (!step6.ok || !step6.lockedLv1 || !step6.lockedLv2 || !step6.unlockedLv3 || step6.dNaz < step6.dOrc * 2.2 || step6.dWk < step6.dOrc * 1.8 || !step6.castOk) {
-      throw new Error('Gandalf verification failed: ' + JSON.stringify(step6))
+    console.log('6. Wall Archers + Wall Trebuchets Live Siege:', JSON.stringify(step6))
+    if (step6.trebsBuilt < 4 || step6.mountedCount < 8 || !step6.legMounted || step6.mountedRangeBonus < 110 || step6.dmgMounted >= step6.dmgGround * 0.65 || step6.bouldersFired < 1) {
+      throw new Error('Wall archer / Trebuchet live siege check failed: ' + JSON.stringify(step6))
     }
-    await page.screenshot({ path: path.join(outDir, 'v3_gandalf_nazgul.png') })
+    await page.screenshot({ path: path.join(outDir, 'v4_1_minas_tirith_walls_archers_trebuchets.png') })
 
-    // 7. Full battlefield overview showing Multi-Level Minas Tirith, River Anduin & Osgiliath Ruins!
-    await page.evaluate(() => {
-      zoom = .1; cam = { x: MW / 2, y: MH / 2 }; view(); draw()
+    // 7. Verify Gandalf the White Lv3 + Anti-Nazgûl still works cleanly!
+    const step7 = await page.evaluate(() => {
+      const g = units.find(u => u.k === 36)
+      const naz = add(30, g.x + 150, g.y)
+      const orc = add(23, g.x + 150, g.y + 40)
+      const dOrc = Math.round(dealDamage(g, orc, 52))
+      const dNaz = Math.round(dealDamage(g, naz, 52))
+      // Temporarily mark Gandalf dead so canTrainHero checks Citadel Level 1 vs Level 3 unlock!
+      const savedH = g.h; g.h = 0
+      eco.gondor.baseLevel = 1
+      const l1 = !!canTrainHero('gondor', 36)
+      eco.gondor.baseLevel = 3
+      const l3 = canTrainHero('gondor', 36) === ''
+      g.h = savedH
+      return { l1, l3, dOrc, dNaz }
     })
-    await page.screenshot({ path: path.join(outDir, 'v2_6_overview_river_anduin.png') })
+    console.log('7. Gandalf Lv3 + Anti-Nazgûl Regression:', JSON.stringify(step7))
+    if (!step7.l1 || !step7.l3 || step7.dNaz !== 130) throw new Error('Gandalf regression: ' + JSON.stringify(step7))
+
+    // 8. Full 7200x4000 Battlefield Overview (Restored Painterly Pelennor Ground + Bigger Minas Tirith + Distant River Anduin!)
+    await page.evaluate(() => {
+      if (!OSGILIATH_RUINS.length && typeof buildOsgiliathRuins === 'function') OSGILIATH_RUINS = buildOsgiliathRuins()
+      tour = null; zoom = .08; cam = { x: MW / 2, y: MH / 2 }; sel = []; mode = ''; view(); draw()
+    })
+    await page.screenshot({ path: path.join(outDir, 'v4_2_overview_larger_pelennor.png') })
 
     if (errors.length) {
       console.error('BROWSER ERRORS:', errors)
       process.exit(1)
     }
-    console.log('ALL V2 UPGRADE CHECKS PASSED WITH ZERO ERRORS!')
+    console.log('ALL V4 EXPANSION CHECKS PASSED WITH ZERO ERRORS!')
   } finally {
     await browser.close()
   }

@@ -182,6 +182,14 @@
       tone(880, .38, 'triangle', .12 * a, 1174.7, null, .04)
       noiseBurst(.26, 2800, 2.2, .12 * a)
     },
+    trebuchet(x, y) {
+      if (!gate('treb', 180)) return
+      const a = atten(x, y)
+      // Heavy timber counterweight drop + sling whip + distant rumble!
+      tone(98, .28, 'sawtooth', .22 * a, 46)
+      noiseBurst(.36, 980, 1.4, .28 * a)
+      tone(62, .45, 'triangle', .24 * a, 28, null, .16)
+    },
     heroPower(k, x, y) {
       const a = atten(x, y)
       if (k === 36) { // Gandalf: Radiant Blinding Light of Valinor choir & thunder!

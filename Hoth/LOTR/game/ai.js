@@ -75,7 +75,7 @@ function tickGondorAI() {
     }
   }
 
-  // 2. Construct Minas Tirith City Buildings in order to unlock all Good troop types!
+  // 2. Construct Minas Tirith City Buildings, Ring Walls & Wall Trebuchets!
   if (masons.length) {
     const wantK = !gUnits.some(u => u.k === 3) && eco.gondor.cash >= 130 && eco.gondor.metal >= 60 ? 3
       : !gUnits.some(u => u.k === 4) && eco.gondor.cash >= 130 && eco.gondor.metal >= 60 ? 4
@@ -84,11 +84,27 @@ function tickGondorAI() {
       : !gUnits.some(u => u.k === 7) && eco.gondor.cash >= 215 && eco.gondor.metal >= 115 ? 7
       : towers.length < 4 && eco.gondor.cash >= 135 && eco.gondor.metal >= 75 ? 2 : 0
     if (wantK) {
-      const spot = findClearBuildSpot(ct, wantK, 220, 660, GOOD_CITY_BUILDINGS.has(wantK))
+      const spot = findClearBuildSpot(ct, wantK, 220, 740, GOOD_CITY_BUILDINGS.has(wantK))
       if (spot && pay(wantK, 'gondor', true)) {
         const b = add(wantK, spot.x, spot.y); b.build = D[wantK][8]
         const w = masons.find(e => !e.workSite && !e.jobs?.length) || masons[0]
         if (w) assignBuild(w, b, false)
+      }
+    } else if (workshop && typeof MT_TREB_SLOTS !== 'undefined' && gUnits.filter(u => u.k === 38).length < 4 && eco.gondor.cash >= D[38][6] + 45 && eco.gondor.metal >= D[38][7] + 20) {
+      // Once Siege Workshop is built, Gondor AI places Wall Trebuchets onto open wall bastion pads!
+      const openTs = MT_TREB_SLOTS.find(ts => isWallSlotBuilt(ts.wallSlotId) && !trebUnitOnSlot(ts.id))
+      if (openTs && pay(38, 'gondor', true)) {
+        const tr = placeTrebuchetOnSlot(openTs, true)
+        const w = masons.find(e => !e.workSite && !e.jobs?.length) || masons[0]
+        if (w && tr) assignBuild(w, tr, false)
+      }
+    } else if (typeof MT_WALL_SLOTS !== 'undefined' && gUnits.filter(u => u.k === 37).length < 13 && eco.gondor.cash >= D[37][6] + 75 && eco.gondor.metal >= D[37][7] + 35) {
+      // Fortify unbuilt Level 1, 2 & 3 Minas Tirith walls!
+      const openWs = MT_WALL_SLOTS.find(sl => !wallUnitOnSlot(sl.id))
+      if (openWs && pay(37, 'gondor', true)) {
+        const wl = placeWallOnSlot(openWs, true)
+        const w = masons.find(e => !e.workSite && !e.jobs?.length) || masons[0]
+        if (w && wl) assignBuild(w, wl, false)
       }
     }
   }
@@ -116,15 +132,28 @@ function tickGondorAI() {
     }
   }
 
-  // 5. Defend Minas Tirith & counter-charge Sauron forces with Riders of Rohan & Heroes
+  // 4b. Mount Gondor Archers atop standing Level 1, 2 & 3 Minas Tirith walls!
+  if (typeof orderMountWall === 'function') {
+    const builtWalls = gUnits.filter(u => u.k === 37 && !u.build)
+    const freeArchers = gUnits.filter(u => u.k === 19 && !u.mountedWallId && !u.mountTarget)
+    for (const a of freeArchers) {
+      const wall = builtWalls.find(w => {
+        const sl = wallSlotById(w.wallSlotId)
+        return sl && (wallArchersOn(w).length + units.filter(v => v.mountTarget?.wallId === w.id).length) < sl.maxArchers
+      })
+      if (wall) orderMountWall([a], wall, true)
+    }
+  }
+
+  // 5. Defend Minas Tirith & counter-charge Sauron forces with Riders of Rohan & Heroes (keep wall archers perched!)
   const foes = units.filter(u => u.enemy && u.h > 0)
   if (foes.length) {
-    const closeThreat = nearest(ct, foes, 1450)
+    const closeThreat = nearest(ct, foes, 1750)
     for (const u of gUnits) {
-      if (!D[u.k][3] || u.k === 16 || u.target) continue
+      if (!D[u.k][3] || u.k === 16 || u.target || u.mountedWallId || u.mountTarget) continue
       if (closeThreat) { u.target = closeThreat; u.goal = null }
       else if (t > 85 && (u.k === 20 || isHero(u)) && gUnits.filter(v => D[v.k][3] && v.k !== 16).length >= 10) {
-        const tgt = nearest(u, foes, 3800)
+        const tgt = nearest(u, foes, 4800)
         if (tgt) { u.target = tgt; u.goal = null }
       }
     }

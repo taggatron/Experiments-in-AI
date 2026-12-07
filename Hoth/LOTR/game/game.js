@@ -1,10 +1,10 @@
-// Battle of Minas Tirith — Core RTS Engine (5600x3200 Pelennor Fields & Surrounding Lakes)
-const MW = 5600, MH = 3200, mx = 420 / MW, my = 240 / MH
+// Battle of Minas Tirith — Core RTS Engine (7200x4000 Pelennor Fields, Distant River Anduin & Multi-Level Walls)
+const MW = 7200, MH = 4000, mx = 420 / MW, my = 240 / MH
 const $ = id => document.getElementById(id)
 const field = $('field'), c = field.getContext('2d'), m = $('map').getContext('2d')
 const img = src => Object.assign(new Image(), { src: typeof embeddedArt === 'undefined' ? src : embeddedArt[src] })
 const land = img('world.jpg')
-const art = Array.from({ length: 37 }, (_, i) => img(i + '.png'))
+const art = Array.from({ length: 39 }, (_, i) => img(i + '.png'))
 const eagleArt = img('eagle.png'), wagonArt = img('wagon.png'), corsairArt = img('corsair.png'), ironIconArt = img('iron-ingot.png')
 
 // Unit & Building Database D[k]:
@@ -52,23 +52,27 @@ const D = [
   ['Aragorn',               50,  660, 64,  64, 66, 350, 150, 12],  // 33 Good Lv3
   ['Gothmog',               52,  560, 54,  62, 50, 240, 100, 10],  // 34 Mordor Lv2
   ['Witch-king of Angmar',  62,  760, 62,  78, 76, 360, 155, 12],  // 35 Mordor Lv3
-  ['Gandalf the White',     52,  620, 62, 345, 52, 340, 145, 12]   // 36 Good Lv3 (2.5x vs Nazgûl!)
+  ['Gandalf the White',     52,  620, 62, 345, 52, 340, 145, 12],  // 36 Good Lv3 (2.5x vs Nazgûl!)
+  // Minas Tirith Fortifications (37..38)
+  ['Minas Tirith Wall',    136, 1150,  0,   0,  0,  85,  55,  8],  // 37 Curved Tier Battlement Wall (Archers can mount!)
+  ['Wall Trebuchet',        92,  580,  0, 580, 92, 195, 115, 11]   // 38 Wall-Mounted Counterweight Trebuchet (Needs Siege Workshop!)
 ]
 
 const MORDOR_TYPES = new Set([9, 10, 11, 12, 13, 14, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35])
 const HERO_TYPES = new Set([31, 32, 33, 34, 35, 36])
 const GOOD_CITY_BUILDINGS = new Set([3, 4, 5, 6, 7])
-const RANGED_TYPES = new Set([1, 2, 14, 19, 21, 25, 27, 32, 36])
+const RANGED_TYPES = new Set([1, 2, 14, 19, 21, 25, 27, 32, 36, 38])
 const CAVALRY_TYPES = new Set([20])
 const BEAST_TYPES = new Set([26, 28])
-const SIEGE_TYPES = new Set([21, 27, 29])
+const SIEGE_TYPES = new Set([21, 27, 29, 38])
+const WALL_MOUNTABLE = new Set([19, 32])
 const isEngineer = u => !!u && (u.k === 16 || u.k === 22)
 const isHero = u => !!u && HERO_TYPES.has(u.k)
 const isFlying = u => !!u && u.k === 30
 const unitSide = u => !u ? 'neutral' : u.k === 8 ? 'neutral' : u.enemy ? 'mordor' : 'gondor'
 const isOwned = (u, side = activeSide) => !!u && unitSide(u) === side
 const isHostile = (a, b) => !!a && !!b && a.k !== 8 && b.k !== 8 && a.enemy !== b.enemy
-const buildingMode = () => ['1', '2', '3', '4', '5', '6', '7', '11', '12', '13', '14', '15'].includes(mode)
+const buildingMode = () => ['1', '2', '3', '4', '5', '6', '7', '11', '12', '13', '14', '15', '37', '38'].includes(mode)
 const bargeDropMode = () => mode === 'barge'
 const powerMode = () => mode === 'power'
 
@@ -82,8 +86,8 @@ function makeStats() {
 }
 function makeEco() {
   return {
-    mordor: { cash: 460, metal: 260, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, bargeCooldownAt: 0, cam: { x: 3860, y: 1960 }, zoom: 1, sel: [], stats: makeStats() },
-    gondor: { cash: 420, metal: 240, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, cam: { x: 2120, y: 1120 }, zoom: 1, sel: [], stats: makeStats() }
+    mordor: { cash: 460, metal: 260, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, bargeCooldownAt: 0, cam: { x: 5150, y: 2380 }, zoom: 1, sel: [], stats: makeStats() },
+    gondor: { cash: 460, metal: 280, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, cam: { x: 2340, y: 1320 }, zoom: 1, sel: [], stats: makeStats() }
   }
 }
 let eco = makeEco()
@@ -94,7 +98,7 @@ Object.defineProperties(window, {
 })
 
 let units = [], sel = [], shots = [], tracks = [], t = 0, wave = 0, next = 0, started = true, end = '', endScore = null
-let paused = false, mode = '', cam = { x: 3860, y: 1960 }, zoom = 1, W, H, T, B, s, drag, mouse = { x: 0, y: 0 }, rawMouse = { x: 0, y: 0 }, keys = {}
+let paused = false, mode = '', cam = { x: 5150, y: 2380 }, zoom = 1, W, H, T, B, s, drag, mouse = { x: 0, y: 0 }, rawMouse = { x: 0, y: 0 }, keys = {}
 let toast, mark, selectPulse = null, lastClick = { time: 0, id: 0, k: -1, x: 0, y: 0, side: '' }, uid = 0, base = null
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
@@ -115,6 +119,7 @@ function maxHp(u) {
     const lvl = eco[unitSide(u)].baseLevel || 1
     return D[u.k][2] + (lvl >= 2 ? 550 : 0) + (lvl >= 3 ? 800 : 0)
   }
+  if (u.k === 37) return u.wallLvl === 1 ? 1350 : 1100
   return D[u.k][2]
 }
 
@@ -128,14 +133,164 @@ function add(k, x, y) {
   return u
 }
 
-// Strategic Supply Stockpiles across Pelennor Fields & Osgiliath west bank (strictly on dry west land!)
+// Strategic Supply Stockpiles across the expanded 7200x4000 Pelennor Fields & Distant Osgiliath West Bank!
 const CACHE_POINTS = [
-  [1260, 1340], [1640, 1780], [2780, 940],
-  [3180, 1280], [3440, 1680], [2620, 1960],
-  [3450, 1940], [3260, 2360], [3780, 1180],
-  [2840, 2560], [1560, 2320], [920, 1940],
-  [3380, 740],  [2220, 2680]
+  [1240, 1680], [1780, 2240], [3260, 1080],
+  [3860, 1520], [4520, 2140], [3320, 2480],
+  [4780, 2480], [4580, 3040], [5160, 1540],
+  [3780, 3260], [2180, 2940], [980, 2560],
+  [4480, 880],  [2920, 3540], [4280, 1840], [5080, 1920]
 ]
+
+// ---- MINAS TIRITH BUILDABLE WALLS, ARCHER WALL-MOUNTING & WALL TREBUCHET BASTION HELPERS ----
+function placeWallOnSlot(sl, isBuild = false) {
+  if (!sl || wallUnitOnSlot(sl.id)) return null
+  const u = add(37, sl.x, sl.y)
+  u.wallSlotId = sl.id
+  u.wallLvl = sl.lvl
+  u.elevation = sl.elevBase
+  u.h = maxHp(u)
+  if (isBuild) u.build = D[37][8]
+  return u
+}
+
+function placeTrebuchetOnSlot(ts, isBuild = false) {
+  if (!ts || trebUnitOnSlot(ts.id) || !isWallSlotBuilt(ts.wallSlotId)) return null
+  const u = add(38, ts.x, ts.y)
+  u.trebSlotId = ts.id
+  u.trebWallSlotId = ts.wallSlotId
+  u.trebLvl = ts.lvl
+  u.elevation = ts.elev
+  u.facing = ts.a
+  if (isBuild) u.build = D[38][8]
+  return u
+}
+
+function mountArcherImmediate(u, wallUnit, slotIdx) {
+  if (!u || !wallUnit || wallUnit.h <= 0 || wallUnit.build) return false
+  const sl = wallSlotById(wallUnit.wallSlotId); if (!sl) return false
+  const slot = sl.archerSlots[clamp(slotIdx, 0, sl.archerSlots.length - 1)]
+  u.mountedWallId = wallUnit.id
+  u.wallSlotIdx = clamp(slotIdx, 0, sl.archerSlots.length - 1)
+  u.mountTarget = null
+  u.goal = null
+  u.x = slot.x; u.y = slot.y
+  u.elevation = sl.elevTop
+  u.facing = slot.a
+  return true
+}
+
+function dismountArcher(u, destPt = null) {
+  if (!u) return
+  const w = u.mountedWallId && units.find(v => v.id === u.mountedWallId)
+  const sl = w && wallSlotById(w.wallSlotId)
+  u.mountedWallId = null; u.wallSlotIdx = -1; u.mountTarget = null
+  const landP = sl ? accessible({ x: sl.approachX, y: sl.approachY }) : accessible(u)
+  u.x = landP.x; u.y = landP.y
+  u.elevation = groundHeight(u.x, u.y)
+  if (destPt) u.goal = destPt
+}
+
+function dismountWallArchers(wallUnit, fallDamage = 0) {
+  if (!wallUnit) return
+  const sl = wallSlotById(wallUnit.wallSlotId)
+  const mounted = wallArchersOn(wallUnit)
+  mounted.forEach((a, idx) => {
+    a.mountedWallId = null; a.wallSlotIdx = -1; a.mountTarget = null
+    const baseP = sl ? { x: sl.approachX + (idx - 1) * 18, y: sl.approachY + (idx % 2) * 14 } : a
+    const safe = accessible(baseP)
+    a.x = safe.x; a.y = safe.y; a.elevation = groundHeight(a.x, a.y)
+    if (fallDamage > 0 && a.h > fallDamage) a.h -= fallDamage
+  })
+  for (const u of units) if (u.mountTarget?.wallId === wallUnit.id) u.mountTarget = null
+}
+
+function orderMountWall(group, wallUnit, silent = false) {
+  if (!wallUnit || wallUnit.k !== 37 || wallUnit.h <= 0 || wallUnit.build) {
+    if (!silent && activeSide === 'gondor') say('Finish building this wall before mounting Archers')
+    return 0
+  }
+  const sl = wallSlotById(wallUnit.wallSlotId); if (!sl) return 0
+  const archers = group.filter(u => WALL_MOUNTABLE.has(u.k) && !u.enemy && u.h > 0)
+  if (!archers.length) return 0
+  let assigned = 0
+  for (const a of archers) {
+    if (a.mountedWallId === wallUnit.id) { assigned++; continue }
+    if (a.mountedWallId) dismountArcher(a)
+    const used = new Set([
+      ...wallArchersOn(wallUnit).map(v => v.wallSlotIdx),
+      ...units.filter(v => v.h > 0 && v.mountTarget?.wallId === wallUnit.id).map(v => v.mountTarget.slotIdx)
+    ])
+    let freeIdx = -1
+    for (let i = 0; i < sl.maxArchers; i++) if (!used.has(i)) { freeIdx = i; break }
+    if (freeIdx < 0) break
+    const ap = accessible({ x: sl.approachX, y: sl.approachY })
+    a.target = null; a.goal = ap
+    a.mountTarget = { wallId: wallUnit.id, slotIdx: freeIdx, approach: ap }
+    assigned++
+  }
+  if (!silent && activeSide === 'gondor') {
+    say(assigned ? assigned + ' Archer' + (assigned > 1 ? 's' : '') + ' mounting ' + sl.label + ' (+range & 45% cover)' : 'This wall battlement is full (' + sl.maxArchers + '/' + sl.maxArchers + ')')
+    if (assigned && typeof SFX !== 'undefined') SFX.ui('order', { side: 'gondor' })
+  }
+  return assigned
+}
+
+function mountNearestWall(group) {
+  const archers = group.filter(u => WALL_MOUNTABLE.has(u.k) && !u.enemy && u.h > 0)
+  if (!archers.length) return 0
+  if (archers.every(a => a.mountedWallId)) {
+    for (const a of archers) dismountArcher(a)
+    if (activeSide === 'gondor') say('Archers dismounted from Minas Tirith walls')
+    cache = ''
+    return 0
+  }
+  const walls = units.filter(w => w.k === 37 && !w.build && w.h > 0)
+  if (!walls.length) { if (activeSide === 'gondor') say('Build a Minas Tirith Wall first!'); return 0 }
+  let total = 0
+  for (const a of archers) {
+    if (a.mountedWallId) continue
+    const sorted = [...walls].sort((w1, w2) => dist(a, w1) - dist(a, w2))
+    for (const w of sorted) {
+      if (orderMountWall([a], w, true) > 0) { total++; break }
+    }
+  }
+  if (activeSide === 'gondor') {
+    say(total ? total + ' Archer' + (total > 1 ? 's' : '') + ' climbing onto Minas Tirith walls!' : 'All nearby wall battlements are full — build more City Walls!')
+    if (total && typeof SFX !== 'undefined') SFX.ui('order', { side: 'gondor' })
+  }
+  cache = ''
+  return total
+}
+
+function rallyArchersToWall(wallUnit) {
+  if (!wallUnit || wallUnit.k !== 37 || wallUnit.build) return
+  const sl = wallSlotById(wallUnit.wallSlotId); if (!sl) return
+  const free = sl.maxArchers - wallArchersOn(wallUnit).length
+  if (free <= 0) return say('This wall battlement is already full')
+  const cand = units.filter(u => WALL_MOUNTABLE.has(u.k) && !u.enemy && u.h > 0 && !u.mountedWallId && !u.mountTarget)
+    .sort((a, b) => dist(a, wallUnit) - dist(b, wallUnit)).slice(0, free)
+  if (!cand.length) return say('Train Gondor Archers at the Archery Range to man this wall')
+  orderMountWall(cand, wallUnit)
+  cache = ''
+}
+
+function tickWallMounting() {
+  for (const u of units) {
+    if (!u.mountTarget || u.h <= 0) continue
+    const w = units.find(v => v.id === u.mountTarget.wallId && v.h > 0 && !v.build)
+    const sl = w && wallSlotById(w.wallSlotId)
+    if (!w || !sl) { u.mountTarget = null; continue }
+    const ap = u.mountTarget.approach
+    const slot = sl.archerSlots[clamp(u.mountTarget.slotIdx, 0, sl.archerSlots.length - 1)]
+    if (dist(u, ap) <= 68 || (mtLevelAt(u) === sl.lvl && dist(u, slot) <= 125)) {
+      mountArcherImmediate(u, w, u.mountTarget.slotIdx)
+      cache = ''
+    } else if (!u.goal) {
+      u.goal = ap
+    }
+  }
+}
 
 function setupBattlefield(newMode = 'mordor') {
   matchMode = newMode
@@ -154,61 +309,64 @@ function setupBattlefield(newMode = 'mordor') {
   if (typeof resetTrade === 'function') resetTrade()
   if (typeof resetAI === 'function') resetAI()
 
-  // ---- MULTI-LEVEL MINAS TIRITH (1/3 down from top, slightly left of horizontal centre!) ----
-  // Level 4 Summit: Minas Tirith Citadel & soaring Tower of Ecthelion!
-  base = add(0, 2050, 1035)
-  // Outer Black-Stone Wall Great Gate breach facing southeast down the Osgiliath Causeway!
-  const gateP = mtPt(596, 0.56)
+  // ---- EXPANDED MULTI-LEVEL MINAS TIRITH (1/3 down from top, slightly left of centre!) ----
+  base = add(0, MT.x, MT.y - 24)
+  const gateP = mtPt(746, 0.56)
   add(1, gateP.x, gateP.y)
-  // Flanking Watchtowers on Level 1 & Level 2!
-  const tw1 = mtPt(524, 0.96), tw2 = mtPt(364, 0.14)
+  const tw1 = mtPt(650, 0.96), tw2 = mtPt(454, -0.44)
   add(2, tw1.x, tw1.y)
   add(2, tw2.x, tw2.y)
 
-  // Gondor Masons on Level 1 & Level 2 ready to construct city buildings across Levels 1, 2 & 3!
-  const m1 = mtPt(514, 1.32), m2 = mtPt(514, 1.78), m3 = mtPt(360, 1.44)
+  // Spawn starting curved Minas Tirith Ring Wall segments surrounding Levels 1, 2 & 3!
+  for (const sl of MT_WALL_SLOTS) {
+    if (newMode === 'mordor' ? sl.startSauron : sl.startGondor) placeWallOnSlot(sl, false)
+  }
+  if (typeof rebuildNavGrid === 'function') rebuildNavGrid()
+
+  // Gondor Masons on Level 1 & Level 2 ready to build City Facilities, Ring Walls & Wall Trebuchets!
+  const m1 = mtPt(642, 1.32), m2 = mtPt(642, 1.78), m3 = mtPt(452, 1.44)
   add(16, m1.x, m1.y); add(16, m2.x, m2.y); add(16, m3.x, m3.y)
 
-  // Initial Minas Tirith Royal Garrison on Level 1 Lower Ward + Level 2 Terrace
+  // Initial Minas Tirith Royal Garrison on Level 1 Lower Ward
   for (let i = 0; i < 5; i++) {
-    const p = mtPt(526, 0.36 + i * 0.10)
+    const p = mtPt(652, 0.36 + i * 0.10)
     add(17, p.x, p.y)
   }
   for (let i = 0; i < 3; i++) {
-    const p = mtPt(548, 0.44 + i * 0.11)
+    const p = mtPt(676, 0.44 + i * 0.11)
     add(18, p.x, p.y)
   }
 
-  // In 1P Sauron (default): Minas Tirith begins with Barracks on Level 1 & Archery Range on Level 2
-  // so Gondor defends from elevated tiers while Gondor AI builds Stables, Workshop & Eagles' Eyrie on Levels 1–3!
+  // In 1P Sauron (default): Minas Tirith begins with Barracks, Archery Range & Archers MOUNTED on Level 1 & 2 Walls!
   if (newMode === 'mordor') {
     const bSlot = MT_CITY_SLOTS.find(sl => sl.lvl === 1)
     const aSlot = MT_CITY_SLOTS.find(sl => sl.lvl === 2)
-    add(3, bSlot.x, bSlot.y) // Gondor Barracks on Level 1!
-    add(4, aSlot.x, aSlot.y) // Archery Range on Level 2!
-    for (let i = 0; i < 4; i++) {
-      const p = mtPt(355, 0.90 + i * 0.22)
-      add(19, p.x, p.y) // Elevated Gondor Archers on Level 2!
+    add(3, bSlot.x, bSlot.y)
+    add(4, aSlot.x, aSlot.y)
+    const wL1E = wallUnitOnSlot('w1_e'), wL1SE = wallUnitOnSlot('w1_se'), wL2E = wallUnitOnSlot('w2_e')
+    for (const [wu, idx] of [[wL1E, 0], [wL1E, 2], [wL1SE, 1], [wL2E, 1]]) {
+      const a = add(19, MT.x + 400, MT.y + 200)
+      if (wu) mountArcherImmediate(a, wu, idx)
     }
   } else {
-    // In 1P Gondor / 2P Battle: Gondor player builds Barracks, Archery Range, Stables, Workshop, Eyrie across Levels 1–3!
-    const a1 = mtPt(355, 1.05), a2 = mtPt(218, 1.15)
+    // In 1P Gondor / 2P Battle: start with 2 Gondor Archers on Level 1 & Level 2 ready to mount the walls immediately!
+    const a1 = mtPt(638, 0.22), a2 = mtPt(452, 0.25)
     add(19, a1.x, a1.y); add(19, a2.x, a2.y)
   }
 
-  // Supply Stockpiles across Pelennor Fields & Osgiliath
+  // Supply Stockpiles across the expanded 7200x4000 Pelennor Fields & Osgiliath
   for (const p of CACHE_POINTS) add(8, p[0], p[1])
 
   if (newMode === 'gondor') {
     started = false
-    cam = { x: 2120, y: 1120 }; zoom = 1; sel = [base]
+    cam = { x: 2340, y: 1320 }; zoom = 1; sel = [base]
   } else {
-    // 1P Sauron (DEFAULT!) or 2P Battle: Sauron crosses the River Anduin onto the Ruins of Osgiliath!
+    // 1P Sauron (DEFAULT!) or 2P Battle: Sauron crosses the distant River Anduin onto the Ruins of Osgiliath!
     started = true
-    const drop1 = { x: 3775, y: 1790 } // Osgiliath Central Quay (West Bank!)
-    const drop2 = { x: 3560, y: 2245 } // Osgiliath South Landing (West Bank!)
-    eco.mordor.cam = { x: 3820, y: 1960 }; eco.mordor.zoom = 1
-    eco.gondor.cam = { x: 2120, y: 1120 }; eco.gondor.zoom = 1; eco.gondor.sel = [base]
+    const drop1 = { x: 5115, y: 2250 } // Osgiliath Central Quay (West Bank!)
+    const drop2 = { x: 4865, y: 2780 } // Osgiliath South Landing (West Bank!)
+    eco.mordor.cam = { x: 5150, y: 2380 }; eco.mordor.zoom = 1
+    eco.gondor.cam = { x: 2340, y: 1320 }; eco.gondor.zoom = 1; eco.gondor.sel = [base]
     cam = { ...eco.mordor.cam }; zoom = 1; sel = []
     if (typeof spawnBargeLanding === 'function') {
       spawnBargeLanding(drop1.x, drop1.y, [22, 22, 23, 23, 23, 24, 25, 25], { watch: false, autoTransform: false, firstMordor: true })
@@ -429,6 +587,8 @@ function dealDamage(attacker, target, rawAmt) {
   if (ak === 29 && !D[tk][3]) amt *= 4.5
   // Ballistas (21, 27) deal 2.0x vs structures, Mûmakil, Trolls, Grond
   if ((ak === 21 || ak === 27) && (!D[tk][3] || BEAST_TYPES.has(tk) || tk === 29)) amt *= 2.0
+  // Wall Trebuchet (38) deals 1.8x siege boulder damage vs Siege/Beasts/Structures!
+  if (ak === 38 && (!D[tk][3] || BEAST_TYPES.has(tk) || SIEGE_TYPES.has(tk))) amt *= 1.8
   // Pikemen (18, 24) deal 2.2x vs Riders of Rohan & 1.8x vs Mûmakil / Trolls
   if ((ak === 18 || ak === 24) && CAVALRY_TYPES.has(tk)) amt *= 2.2
   if ((ak === 18 || ak === 24) && BEAST_TYPES.has(tk)) amt *= 1.8
@@ -451,8 +611,9 @@ function dealDamage(attacker, target, rawAmt) {
   if (tk === 0 && greatGates().length > 0) amt *= .25
   // Mordor War Camp protected by Dark Forge (-50% dmg while any Dark Forge stands!)
   if (tk === 10 && darkForges().length > 0) amt *= .50
-  // Pelennor earthwork cover (-35% incoming damage)
+  // Pelennor earthwork cover (-35% incoming damage) & Minas Tirith Wall parapet cover (-45% dmg!)
   if (inTrench(target)) amt *= trenchDefence(target)
+  if (target.mountedWallId) amt *= .55
   // Aragorn passive royal shield aura (-18% dmg to nearby Good troops)
   if (!target.enemy && target.k !== 33 && units.some(h => h.k === 33 && h.h > 0 && dist(h, target) <= 210)) amt *= .82
 
@@ -491,6 +652,7 @@ function tick(dt) {
   const allies = units.filter(u => !u.enemy && u.k !== 8 && u.h > 0)
   const foes = units.filter(u => u.enemy && u.h > 0)
   if (typeof tickTransports === 'function') tickTransports(dt, allies)
+  if (typeof tickWallMounting === 'function') tickWallMounting()
 
   for (const u of [...allies, ...foes]) {
     if (u.h <= 0) continue
@@ -521,22 +683,26 @@ function tick(dt) {
     if (isEngineer(u) && approachSite(u, dt)) continue
     if (u.target?.h <= 0) u.target = null
 
-    let target = u.target || (!u.goal && range && nearest(u, enemies, isAISide(side) ? 420 : Math.max(range + 45, 220)))
-    let dest = u.goal
+    // Ground melee units cannot directly melee archers perched atop an intact stone wall!
+    const validEnemies = (!isFlying(u) && range < 110) ? enemies.filter(e => !e.mountedWallId) : enemies
+    if (u.target && (!isFlying(u) && range < 110) && u.target.mountedWallId) u.target = null
+
+    let target = u.target || (!u.goal && range && nearest(u, validEnemies, isAISide(side) ? (u.k === 38 ? range + 80 : 420) : Math.max(range + 45, 220)))
+    let dest = u.mountedWallId ? null : u.goal
 
     // AI combat steering
-    if (isAISide(side) && !isEngineer(u) && D[u.k][3]) {
+    if (isAISide(side) && !isEngineer(u) && D[u.k][3] && !u.mountedWallId) {
       if (side === 'mordor') {
         const objective = nearest(u, greatGates()) || citadel()
         if (objective) {
-          const nearby = nearest(u, allies.filter(v => v !== base || objective === base), Math.max(range + 60, 240))
+          const nearby = nearest(u, validEnemies.filter(v => v !== base || objective === base), Math.max(range + 60, 240))
           const reachBonus = !D[objective.k][3] ? D[objective.k][1] * .36 : 0
           const inReach = dist(u, objective) <= range + reachBonus
           target = (u.k === 29 && dist(u, objective) < 620) ? objective : (inReach ? objective : nearby)
           dest = target ? null : u.goal || objective
         }
       } else {
-        const nearby = nearest(u, foes, u.k === 20 || isHero(u) ? 720 : Math.max(range + 150, 420))
+        const nearby = nearest(u, validEnemies, u.k === 20 || isHero(u) ? 720 : Math.max(range + 150, 420))
         if (nearby && !u.goal) target = nearby
         else if (u.target && u.target.h > 0) target = u.target
         dest = target ? null : u.goal
@@ -563,20 +729,20 @@ function tick(dt) {
         } else if (started && u.cd <= 0) {
           performUnitAttack(u, target, friends, enemies)
         }
-      } else if (range && speed) {
+      } else if (range && speed && !u.mountedWallId) {
         dest = target
         // Riders of Rohan build up lance charge while galloping at a target!
         if (u.k === 20 && d > 130) u.chargeReady = true
       }
     }
-    if (dest && speed) terrainMove(u, dest, speed, dt, !!target)
+    if (dest && speed && !u.mountedWallId) terrainMove(u, dest, speed, dt, !!target)
   }
 
-  // Smooth unit separation (flying Nazgûl pass freely over ground troops!)
+  // Smooth unit separation (flying Nazgûl & wall-mounted archers don't push ground troops!)
   for (let i = 0; i < units.length; i++) {
-    const a = units[i]; if (!D[a.k][3] || a.h <= 0) continue
+    const a = units[i]; if (!D[a.k][3] || a.h <= 0 || a.mountedWallId) continue
     for (let j = i + 1; j < units.length; j++) {
-      const b = units[j]; if (!D[b.k][3] || b.h <= 0) continue
+      const b = units[j]; if (!D[b.k][3] || b.h <= 0 || b.mountedWallId) continue
       if (isFlying(a) !== isFlying(b)) continue
       if (a.enemy !== b.enemy && !isFlying(a)) continue
       const r = Math.min(82, (D[a.k][1] + D[b.k][1]) * .34)
@@ -596,6 +762,7 @@ function tick(dt) {
   for (const u of units) if (u.salvage && u.salvage.tick !== t) u.salvage = null
   updateConstruction(dt)
 
+  let wallCollapsed = false
   for (const u of units) {
     if (u.h <= 0 && u.k !== 8 && !u._countedDead && !u._boarded) {
       u._countedDead = true
@@ -603,17 +770,26 @@ function tick(dt) {
       if (u.k === 28 && u.cargo?.length && typeof deployMumakilCargo === 'function') {
         deployMumakilCargo(u, true)
       }
+      // If a Minas Tirith Wall collapses into a breach: safely drop mounted archers & shatter any Trebuchet on its bastion!
+      if (u.k === 37) {
+        wallCollapsed = true
+        dismountWallArchers(u, 15)
+        for (const tr of units) {
+          if (tr.k === 38 && tr.trebWallSlotId === u.wallSlotId && tr.h > 0) tr.h = 0
+        }
+      }
       recordUnitDestroyed(u)
       if (typeof spawnDeathFall === 'function') {
         const src = u._lastHit
         spawnDeathFall(u, src?.x ?? u.x, src?.y ?? u.y)
       }
       if (!D[u.k][3] || u.k === 28 || u.k === 29 || u.k === 26 || u.k === 21 || u.k === 27) {
-        spawnExplosion(u.x, u.y, clamp(D[u.k][1] * .55, 36, 130), u.k === 29 || u.enemy)
+        spawnExplosion(u.x, u.y + terrainOffset(u), clamp(D[u.k][1] * .55, 36, 130), u.k === 29 || u.enemy)
       }
     }
   }
   units = units.filter(u => u.h > 0)
+  if (wallCollapsed && typeof rebuildNavGrid === 'function') rebuildNavGrid()
   sel = sel.filter(u => u.h > 0)
   tracks = tracks.filter(q => t - q.time < q.life)
   shots = shots.filter(q => (q.life -= dt) > 0)
@@ -645,23 +821,49 @@ function performUnitAttack(u, target, friends, enemies) {
   const k = u.k, dmg = D[k][5] * (typeof heroAuraDamage === 'function' ? heroAuraDamage(u, friends) : 1)
   u.swingTime = t
   if (k === 19 || k === 25 || k === 1 || k === 2 || k === 14) {
-    // Archers & Watchtowers: crisp arced arrows / flaming shots!
+    // Archers & Watchtowers: crisp arced arrows / flaming shots from exact elevated parapet height!
     u.cd = k === 2 || k === 14 ? .82 : k === 1 ? .95 : 1.02
     const flaming = k === 2 || k === 14 || k === 1 || u.rapidUntil > t
     dealDamage(u, target, dmg)
+    const fy = u.y + terrainOffset(u) - (D[k][3] ? 26 : D[k][1] * .62)
+    const ty = target.y + terrainOffset(target) - (isFlying(target) ? 74 : 14)
     spawnProjectile({
-      kind: 'arrow', from: { x: u.x, y: u.y - (D[k][3] ? 24 : D[k][1] * .62) },
-      to: { x: target.x, y: target.y - 12 },
+      kind: 'arrow', from: { x: u.x, y: fy },
+      to: { x: target.x, y: ty },
       color: u.enemy ? '#ff7a30' : '#ffe39a', flaming,
-      dur: clamp(dist(u, target) / 520, .22, .62)
+      dur: clamp(dist(u, target) / 540, .22, .66)
     })
     if (typeof SFX !== 'undefined') SFX.bow(u.x, u.y, flaming)
+  } else if (k === 38) {
+    // MINAS TIRITH WALL TREBUCHET: colossal high-arc flaming limestone boulder bombardment with massive AoE splash!
+    u.cd = 3.25
+    dealDamage(u, target, dmg)
+    const fy = u.y + terrainOffset(u) - 52
+    const ty = target.y + terrainOffset(target) - (isFlying(target) ? 70 : 10)
+    spawnProjectile({
+      kind: 'boulder', from: { x: u.x, y: fy }, to: { x: target.x, y: ty },
+      color: '#ff9632', flaming: true,
+      dur: clamp(dist(u, target) / 410, .58, 1.25)
+    })
+    spawnExplosion(target.x, ty, 58, true)
+    if (typeof heroFX !== 'undefined') heroFX.push({ type: 'ring', x: target.x, y: ty, r: 96, color: '#ffbe68', start: t, dur: .55 })
+    for (const e of enemies) {
+      if (e !== target && e.h > 0 && dist(e, target) <= 96) {
+        dealDamage(u, e, dmg * .52)
+        if (D[e.k][3] && e.k !== 28 && e.k !== 29 && !isFlying(e)) {
+          const ang = Math.atan2(e.y - target.y, e.x - target.x)
+          const q = { x: clamp(e.x + Math.cos(ang) * 28, 30, MW - 30), y: clamp(e.y + Math.sin(ang) * 28, 30, MH - 30) }
+          if (openGround[tile(q)]) { e.x = q.x; e.y = q.y }
+        }
+      }
+    }
+    if (typeof SFX !== 'undefined') SFX.trebuchet(u.x, u.y)
   } else if (k === 21 || k === 27) {
     // Gondor & Mordor Siege Ballistas: giant piercing siege bolt with splash impact!
     u.cd = 2.15
     dealDamage(u, target, dmg)
     spawnProjectile({
-      kind: 'bolt', from: { x: u.x, y: u.y - 28 }, to: { x: target.x, y: target.y - 12 },
+      kind: 'bolt', from: { x: u.x, y: u.y + terrainOffset(u) - 28 }, to: { x: target.x, y: target.y + terrainOffset(target) - 12 },
       color: u.enemy ? '#ff5c24' : '#d8e6f5', flaming: true,
       dur: clamp(dist(u, target) / 560, .28, .72)
     })
@@ -744,7 +946,7 @@ function ellipse(x, y, a, b, color, stroke) {
 
 const shadows = []
 function shadow(u) {
-  const k = u.k, a = art[k], w = D[k][1]; if (!a?.naturalWidth) return
+  const k = u.k, a = art[k], w = D[k][1]; if (!a?.naturalWidth || k === 37) return
   if (!shadows[k]) {
     const b = document.createElement('canvas'); b.width = a.width; b.height = a.height
     const g = b.getContext('2d'); g.drawImage(a, 0, 0)
@@ -769,9 +971,32 @@ function shadow(u) {
 
 function sprite(u) {
   const k = u.k, w = D[k][1], a = art[k], h = w * (a.naturalHeight || 1) / (a.naturalWidth || 1)
+  // Curved Multi-Level Minas Tirith Wall Segment (k=37): render full 3D curved battlements + HP bar!
+  if (k === 37 && u.wallSlotId && typeof drawCurvedWallArc === 'function') {
+    const sl = wallSlotById(u.wallSlotId)
+    if (sl) {
+      const prog = u.build ? 1 - u.build / D[37][8] : 1
+      const mhW = maxHp(u)
+      drawCurvedWallArc(c, sl, {
+        progress: prog, hpFrac: u.h / mhW, selected: sel.includes(u),
+        archers: typeof wallArchersOn === 'function' ? wallArchersOn(u).length : 0
+      })
+      if (sel.includes(u) || u.h < mhW || u.build) {
+        const l = 74, barY = u.y - sl.elevTop - 32
+        c.fillStyle = '#12171e'; c.fillRect(u.x - l / 2 - 1, barY - 1, l + 2, 6)
+        c.fillStyle = u.build ? '#9ce6ff' : '#59e2a4'
+        c.fillRect(u.x - l / 2, barY, l * clamp(u.build ? prog : u.h / mhW, 0, 1), 4)
+      }
+      return
+    }
+  }
   const flyLift = isFlying(u) ? 72 + Math.sin(t * 3.4 + u.id) * 10 : 0
   const y = u.y + h * .26 + terrainOffset(u) - flyLift
   if (!isFlying(u)) ellipse(u.x, u.y + h * .22 + terrainOffset(u), w * .4, w * .12, 'rgba(18,22,12,.22)')
+  if (u.mountedWallId) {
+    // Subtle sky-blue parapet cover ring beneath wall-mounted archers!
+    ellipse(u.x, u.y + h * .20 + terrainOffset(u), w * .48, w * .20, 'rgba(116,220,255,0.22)', '#8ce8ff')
+  }
   if (isHero(u) && typeof drawHeroUnderlay === 'function') drawHeroUnderlay(u, w, h)
   if (sel.includes(u)) {
     ellipse(u.x, u.y + h * .16 + terrainOffset(u), w * .56, w * .25, u.enemy ? '#ff6a2818' : '#70d8ff18', u.enemy ? '#ff7c3a' : '#7ae2ff')
@@ -789,6 +1014,16 @@ function sprite(u) {
       paintSprite(c, a, u.x - w / 2, y - h, w, h)
     } else if (D[k][3]) {
       drawMobile(c, u, u.x - w / 2, y - h, w, h, t)
+    } else if (k === 38) {
+      // Wall Trebuchet: dramatic counterweight sling kick recoil when launching boulders!
+      const swAge = t - (u.swingTime ?? -10)
+      const kick = (swAge >= 0 && swAge < .65) ? Math.sin((swAge / .65) * Math.PI) : 0
+      const flipT = Math.cos(u.facing || 0) < 0
+      c.translate(u.x, y)
+      if (flipT) c.scale(-1, 1)
+      c.rotate(kick * .18)
+      c.scale(1 + kick * .06, 1 - kick * .08)
+      paintSprite(c, a, -w / 2, -h, w, h)
     } else {
       paintSprite(c, a, u.x - w / 2, y - h, w, h)
       if (typeof structureFX === 'function') structureFX(c, u, u.x - w / 2, y - h, w, h, t)
@@ -832,7 +1067,7 @@ function draw() {
   if (typeof drawLakeSparkles === 'function') drawLakeSparkles()
   drawTracks()
   if (typeof drawCraters === 'function') drawCraters()
-  // Render High-Resolution Multi-Level Minas Tirith Terraces, Black Outer Wall & Carved Marble Stairways!
+  // Render High-Resolution Multi-Level Minas Tirith Terraces & Carved Marble Stairways!
   if (typeof drawMinasTirithBase === 'function') drawMinasTirithBase()
   drawWorkOrders()
 
@@ -840,7 +1075,7 @@ function draw() {
   if (buildingMode() && GOOD_CITY_BUILDINGS.has(+mode)) {
     const ct = MT || MINAS_TIRITH_CENTER
     c.save(); c.setLineDash([10 / s, 7 / s]); c.strokeStyle = '#ffe8a8aa'; c.lineWidth = 2.2 / s
-    for (const [r, el] of [[512, 30], [358, 74], [218, 118]]) {
+    for (const [r, el] of [[642, 36], [452, 88], [274, 140]]) {
       c.beginPath(); c.ellipse(ct.x, ct.y - el, r, r * .72, 0, -.85, Math.PI + .72); c.stroke()
     }
     c.restore()
@@ -850,10 +1085,10 @@ function draw() {
   if (greatGates().length > 0 && citadel()) {
     const ct = citadel(), p = .6 + .4 * Math.sin(t * 2.2)
     c.save(); c.globalAlpha = .16 * p; c.strokeStyle = '#e8f4ff'; c.lineWidth = 3.5 / s
-    c.beginPath(); c.ellipse(ct.x, ct.y - 144, 155, 92, 0, 0, Math.PI * 2); c.stroke(); c.restore()
+    c.beginPath(); c.ellipse(ct.x, ct.y - 176, 178, 108, 0, 0, Math.PI * 2); c.stroke(); c.restore()
   }
 
-  const visible = units.filter(u => Math.abs(u.x - cam.x) < W / (2 * s) + 420 && Math.abs(u.y - cam.y) < (H - T - B) / (2 * s) + 420)
+  const visible = units.filter(u => Math.abs(u.x - cam.x) < W / (2 * s) + 520 && Math.abs(u.y - cam.y) < (H - T - B) / (2 * s) + 520)
   for (const u of visible) if (typeof mtLevelAt !== 'function' || mtLevelAt(u) < 4) shadow(u)
   if (typeof drawDeathFalls === 'function') drawDeathFalls()
 
@@ -863,16 +1098,19 @@ function draw() {
     if (p) traders.push({ ...p, route })
   }
 
-  // Separate Level 0–3 ground objects + Osgiliath Ruin landmarks from Level 4 Summit + Jutting Prow objects!
+  // Layer Minas Tirith Ring Walls cleanly beneath mounted Archers & Wall Trebuchets perched on top of them!
+  const wallVisible = visible.filter(u => u.k === 37).sort((a, b) => (b.wallLvl || 1) - (a.wallLvl || 1) || a.y - b.y)
   const lowerItems = [
-    ...visible.filter(u => !isFlying(u) && (typeof mtLevelAt !== 'function' || mtLevelAt(u) < 4)),
+    ...visible.filter(u => u.k !== 37 && !isFlying(u) && (typeof mtLevelAt !== 'function' || mtLevelAt(u) < 4)),
     ...traders.filter(tr => !tr.air),
     ...(typeof OSGILIATH_RUINS !== 'undefined' ? OSGILIATH_RUINS.filter(r => Math.abs(r.x - cam.x) < W / (2 * s) + 380 && Math.abs(r.y - cam.y) < (H - T - B) / (2 * s) + 380).map(r => ({ ...r, isRuin: true })) : [])
-  ].sort((a, b) => a.y - b.y)
+  ].sort((a, b) => (a.y + (a.mountedWallId || a.k === 38 ? 22 : 0)) - (b.y + (b.mountedWallId || b.k === 38 ? 22 : 0)))
 
   const summitItems = visible.filter(u => !isFlying(u) && typeof mtLevelAt === 'function' && mtLevelAt(u) === 4).sort((a, b) => a.y - b.y)
   const flyingVisible = [...visible.filter(u => isFlying(u)), ...traders.filter(tr => tr.air)].sort((a, b) => a.y - b.y)
 
+  for (const wU of wallVisible) sprite(wU)
+  if (typeof drawWallAndTrebGuides === 'function') drawWallAndTrebGuides()
   for (const L of landings) drawLandingOne(L)
   for (const o of lowerItems) {
     if (o.isRuin) drawOsgiliathRuin(o)
@@ -906,17 +1144,41 @@ function draw() {
   }
   if (buildingMode()) {
     const k = +mode
-    const ok = validSite(mouse, k)
-    sprite({ ...mouse, k, h: D[k][2], build: D[k][8], enemy: MORDOR_TYPES.has(k) })
-    const elOff = terrainOffset({ x: mouse.x, y: mouse.y })
-    ellipse(mouse.x, mouse.y + elOff, D[k][1] * .46, D[k][1] * .21, 'transparent', ok ? '#3be090' : '#ea4035')
-    if (typeof mtLevelAt === 'function' && mtLevelAt(mouse) >= 1) {
-      const lv = mtLevelAt(mouse)
-      c.save(); c.translate(mouse.x, mouse.y + elOff - 55); c.scale(1 / s, 1 / s)
+    if (k === 37) {
+      // Curved wall ghost already rendered in drawWallAndTrebGuides(); draw clear tier placement label!
+      const sl = typeof nearestWallSlot === 'function' ? nearestWallSlot(mouse, 190, true) : null
+      const tx = sl ? sl.x : mouse.x, ty = sl ? sl.y - sl.elevTop - 22 : mouse.y - 45
+      c.save(); c.translate(tx, ty); c.scale(1 / s, 1 / s)
       c.font = 'bold 12px Arial'; c.textAlign = 'center'
-      const lbl = ok ? 'Minas Tirith Level ' + lv + (lv >= 2 ? ' (+' + (lv === 3 ? 95 : 55) + ' range)' : ' — Lower Ward') : 'Blocked (wall / stairs / prow)'
-      c.fillStyle = '#0f1822e0'; c.fillRect(-102, -12, 204, 22)
+      const lbl = sl ? sl.label + ' (Click to Build)' : 'Move onto any highlighted Level 1–3 Wall Arc'
+      c.fillStyle = '#0f1822e4'; c.fillRect(-132, -12, 264, 22)
+      c.fillStyle = sl ? '#8ef5be' : '#ffd28a'; c.fillText(lbl, 0, 3); c.restore()
+    } else if (k === 38) {
+      // Magnetic snap ghost for Wall Trebuchet atop any open Wall Trebuchet Bastion Pad!
+      const ts = typeof nearestTrebSlot === 'function' ? nearestTrebSlot(mouse, 175) : null
+      const ok = validSite(mouse, 38)
+      const pt = ts ? { x: ts.x, y: ts.y, elevation: ts.elev } : mouse
+      sprite({ ...pt, k: 38, h: D[38][2], build: D[38][8], enemy: false })
+      const elOff = terrainOffset(pt)
+      ellipse(pt.x, pt.y + elOff, 46, 28, 'transparent', ok ? '#3be090' : '#ea4035')
+      c.save(); c.translate(pt.x, pt.y + elOff - 62); c.scale(1 / s, 1 / s)
+      c.font = 'bold 12px Arial'; c.textAlign = 'center'
+      const lbl = !hasGoodBuilding(6) ? 'Build Siege Workshop first!' : !ts ? 'Place on a glowing Wall Trebuchet Pad' : !isWallSlotBuilt(ts.wallSlotId) ? 'Build Level ' + ts.lvl + ' Wall here first' : trebUnitOnSlot(ts.id) ? 'Bastion Occupied' : 'Place Wall Trebuchet (Level ' + ts.lvl + ')'
+      c.fillStyle = '#0f1822e4'; c.fillRect(-124, -12, 248, 22)
       c.fillStyle = ok ? '#8ef5be' : '#ff8c7a'; c.fillText(lbl, 0, 3); c.restore()
+    } else {
+      const ok = validSite(mouse, k)
+      sprite({ ...mouse, k, h: D[k][2], build: D[k][8], enemy: MORDOR_TYPES.has(k) })
+      const elOff = terrainOffset({ x: mouse.x, y: mouse.y })
+      ellipse(mouse.x, mouse.y + elOff, D[k][1] * .46, D[k][1] * .21, 'transparent', ok ? '#3be090' : '#ea4035')
+      if (typeof mtLevelAt === 'function' && mtLevelAt(mouse) >= 1) {
+        const lv = mtLevelAt(mouse)
+        c.save(); c.translate(mouse.x, mouse.y + elOff - 55); c.scale(1 / s, 1 / s)
+        c.font = 'bold 12px Arial'; c.textAlign = 'center'
+        const lbl = ok ? 'Minas Tirith Level ' + lv + (lv >= 2 ? ' (+' + (lv === 3 ? 105 : 60) + ' range)' : ' — Lower Ward') : 'Blocked (wall / stairs / prow)'
+        c.fillStyle = '#0f1822e0'; c.fillRect(-102, -12, 204, 22)
+        c.fillStyle = ok ? '#8ef5be' : '#ff8c7a'; c.fillText(lbl, 0, 3); c.restore()
+      }
     }
   }
   if (bargeDropMode()) {
@@ -949,13 +1211,14 @@ function minimap() {
     const g = miniLand.getContext('2d'); g.fillStyle = '#15303d'; g.fillRect(0, 0, 420, 240); g.globalAlpha = .82; g.drawImage(land, 0, 0, 420, 240); miniLand.ready = true
   }
   m.drawImage(miniLand, 0, 0)
-  // Crisp concentric Multi-Level Minas Tirith marker on minimap
+  // Crisp concentric Expanded Multi-Level Minas Tirith marker on minimap
   if (typeof MT !== 'undefined') {
     m.save()
     m.strokeStyle = '#efeae0'; m.lineWidth = 1.6; m.fillStyle = 'rgba(235,230,218,0.34)'
-    m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 595 * mx, 595 * .72 * my, 0, 0, Math.PI * 2); m.fill(); m.stroke()
+    m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 755 * mx, 755 * .72 * my, 0, 0, Math.PI * 2); m.fill(); m.stroke()
+    m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 545 * mx, 545 * .72 * my, 0, 0, Math.PI * 2); m.stroke()
     m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 360 * mx, 360 * .72 * my, 0, 0, Math.PI * 2); m.stroke()
-    m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 150 * mx, 150 * .72 * my, 0, 0, Math.PI * 2); m.stroke()
+    m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 190 * mx, 190 * .72 * my, 0, 0, Math.PI * 2); m.stroke()
     m.restore()
   }
   for (const u of units) {
@@ -1013,7 +1276,7 @@ const UNIT_DESC = [
   'Minas Tirith Barracks · unlocks Gondor Soldiers & Pikemen (+10 cap)',
   'Minas Tirith Archery Range · unlocks Gondor Archers & Legolas (+6 cap)',
   'Minas Tirith Stables of Rohan · unlocks Riders of Rohan (+8 cap)',
-  'Minas Tirith Siege Workshop · unlocks Gondor Ballistas',
+  'Minas Tirith Siege Workshop · unlocks Gondor Ballistas & Wall Trebuchets',
   'White Beacon · unlocks Great Eagles strafing runs & air couriers',
   'War Supply Stockpile · gather Forged Iron & Stone',
   'Moored Mordor War Barge · fortify with Orc Pioneers into War Camp buildings',
@@ -1026,7 +1289,7 @@ const UNIT_DESC = [
   'Builds Minas Tirith facilities, harvests Iron & repairs walls',
   'Armored Gondor sword-and-shield infantry',
   'Silver Gondor phalanx · +120% vs Cavalry, +80% vs Mûmakil & Trolls',
-  'Longbowman · arced arrows, +85 range in Pelennor ditches',
+  'Longbowman · arced arrows, mounts Minas Tirith Walls [G] (+range & 45% cover)',
   'Fast Rohirrim cavalry · devastating Lance Charge vs archers & siege',
   'Heavy city siege ballista · 2x damage vs beasts, Grond & buildings',
   'Fortifies War Barges, builds Mordor structures & gathers Iron',
@@ -1043,7 +1306,9 @@ const UNIT_DESC = [
   'King Elessar · Royal Aura · Army of the Dead [Q]',
   'Mordor Lieutenant · Siege Rally · Warhorn Barrage [Q]',
   'Lord of the Nazgûl · Dread Aura · Morgul Doom & Black Breath [Q]',
-  'Level 3 White Wizard · 2.5x vs Nazgûl & 2x vs Witch-king · Light of Valinor [Q]'
+  'Level 3 White Wizard · 2.5x vs Nazgûl & 2x vs Witch-king · Light of Valinor [Q]',
+  'Minas Tirith Ring Wall · seals breaches, holds mounted Archers & Wall Trebuchet pads',
+  'Wall-Mounted Counterweight Trebuchet · hurls massive AoE boulders across Pelennor Fields!'
 ]
 
 function hud() {
@@ -1124,6 +1389,12 @@ function hud() {
     else if (u.k === 8) det = '+' + yieldRate(u, activeSide) + ' iron/s per worker'
     else if (u.k === 7 || u.k === 11) det = airCooldown(unitSide(u)) ? 'Next air strike in ' + airCooldown(unitSide(u)) + 's' : UNIT_DESC[k]
     else if (u.k === 0 || u.k === 10) det = 'Level ' + eco[unitSide(u)].baseLevel + ' HQ · ' + UNIT_DESC[k]
+    else if (u.k === 37) {
+      const sl = wallSlotById(u.wallSlotId)
+      const nA = wallArchersOn(u).length
+      det = (sl ? sl.label : 'Minas Tirith Wall') + ' · ' + nA + '/' + (sl?.maxArchers || 4) + ' Archers Mounted' + (sl?.trebA !== null ? (trebUnitOnSlot('treb_' + sl.id) ? ' · Trebuchet Armed' : ' · Open Trebuchet Pad') : '')
+    } else if (u.k === 38) det = 'Level ' + (u.trebLvl || 1) + ' Wall Artillery · Range ' + (D[38][4] + mtRangeBonus(u)) + ' · ' + UNIT_DESC[38]
+    else if (u.mountedWallId) det = 'Mounted on Level ' + mtLevelAt(u) + ' Wall · +' + mtRangeBonus(u) + ' range · 45% parapet cover · [G] Dismount'
     else det = UNIT_DESC[k] + (inTrench(u) ? ' · In Cover' : '') + (u.stun > 0 ? ' · Stunned' : '')
   }
   put('details', det)
@@ -1137,7 +1408,7 @@ function hud() {
   const goodSig = [3, 4, 5, 6, 7].map(gk => hasGoodBuilding(gk) ? 1 : 0).join('')
   const heroSig = [31, 32, 33, 34, 35, 36].map(hk => units.some(v => v.k === hk && v.h > 0) ? 1 : 0).join('')
   const pCd = u && isHero(u) ? heroReady(u) : 0
-  const cargoSig = u?.k === 28 ? (u.cargo?.length || 0) : 0
+  const cargoSig = u?.k === 28 ? (u.cargo?.length || 0) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0)) : u?.mountedWallId ? 99 : 0
   const twSig = (u?.k === 2 || u?.k === 14) ? (u.rapidUntil > t ? 'A' : (u.rapidCd || 0) > t ? Math.ceil(u.rapidCd - t) : 'R') : ''
   const key = [sel.map(v => v.id).join(','), mode, !!u?.build, u?.transform?.targetK || 0, side, matchMode, eco[side].baseLevel, !!eco[side].upgrade, chainSig, goodSig, heroSig, pCd, airCooldown(side) > 0 ? 1 : 0, cargoSig, twSig].join('-')
   if (cache === key) return
@@ -1160,14 +1431,16 @@ function hud() {
       btn('<img alt="" src="' + wagonArt.src + '">Supply Caravans<span>Earn gold</span>', openTrade, 'Commission Gondor & Rohan supply caravans for recurring gold', 'card')
       addUpgradeAndHeroCards(btn, u, 'gondor')
     }
-    // ---- GONDOR MASON (k=16): MUST BUILD MINAS TIRITH CITY BUILDINGS! ----
+    // ---- GONDOR MASON (k=16): MUST BUILD MINAS TIRITH CITY BUILDINGS, RING WALLS & WALL TREBUCHETS! ----
     if (k === 16) {
-      for (const i of [3, 4, 5, 6, 7, 2, 1]) {
-        const badge = GOOD_CITY_BUILDINGS.has(i) ? '<span class="badge">City</span>' : i === 1 ? '<span class="badge">Shield</span>' : ''
-        const shortName = i === 3 ? 'Barracks' : i === 4 ? 'Archery' : i === 5 ? 'Rohan Stables' : i === 6 ? 'Siege Works' : i === 7 ? "Eagles' Eyrie" : i === 2 ? 'Watchtower' : 'Great Gate'
-        btn(badge + '<img alt="" src="' + art[i].src + '">' + shortName + '<span>◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7] + '</span>', () => {
-          mode = String(i); say(GOOD_CITY_BUILDINGS.has(i) ? 'Place inside the City of Minas Tirith ring' : 'Place near Minas Tirith or your Mason')
-        }, UNIT_DESC[i] + ' · ' + D[i][8] + 's', 'card' + (mode == i ? ' active' : ''))
+      for (const i of [3, 4, 5, 6, 7, 37, 38, 2, 1]) {
+        const locked = i === 38 && !hasGoodBuilding(6)
+        const badge = GOOD_CITY_BUILDINGS.has(i) ? '<span class="badge">City</span>' : i === 37 ? '<span class="badge">Wall</span>' : i === 38 ? '<span class="badge">Bastion</span>' : i === 1 ? '<span class="badge">Shield</span>' : ''
+        const shortName = i === 3 ? 'Barracks' : i === 4 ? 'Archery' : i === 5 ? 'Rohan Stables' : i === 6 ? 'Siege Works' : i === 7 ? "Eagles' Eyrie" : i === 37 ? 'City Wall' : i === 38 ? 'Trebuchet' : i === 2 ? 'Watchtower' : 'Great Gate'
+        btn(badge + '<img alt="" src="' + art[i].src + '">' + shortName + '<span>' + (locked ? 'Needs Siege Works' : '◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7]) + '</span>', () => {
+          mode = String(i)
+          say(i === 37 ? 'Click any highlighted Level 1–3 Minas Tirith Wall arc to fortify' : i === 38 ? 'Click any glowing Wall Trebuchet Bastion Pad' : GOOD_CITY_BUILDINGS.has(i) ? 'Place inside Levels 1–3 of Minas Tirith' : 'Place near Minas Tirith or your Mason')
+        }, UNIT_DESC[i] + ' · ' + D[i][8] + 's', 'card' + (mode == i ? ' active' : '') + (locked ? ' locked' : ''), locked)
       }
     }
     // ---- GONDOR CITY PRODUCTION BUILDINGS (3, 4, 5, 6, 7) ----
@@ -1182,6 +1455,33 @@ function hud() {
     }
     if (k === 6 && !u.build) {
       btn('<img alt="" src="' + art[21].src + '">Gondor Ballista<span>◉ ' + D[21][6] + ' &nbsp; ◈ ' + D[21][7] + '</span>', () => train(21, u, 'gondor'), UNIT_DESC[21], 'card')
+      btn('<span class="badge">Wall Pad</span><img alt="" src="' + art[38].src + '">Wall Trebuchet<span>◉ ' + D[38][6] + ' &nbsp; ◈ ' + D[38][7] + '</span>', () => {
+        mode = '38'; say('Click any glowing Wall Trebuchet Bastion Pad on Minas Tirith walls!')
+      }, UNIT_DESC[38], 'card' + (mode === '38' ? ' active' : ''))
+    }
+    // ---- MINAS TIRITH WALL SEGMENT (k=37): MOUNT ARCHERS & PLACE WALL TREBUCHET! ----
+    if (k === 37 && !u.build) {
+      const sl = wallSlotById(u.wallSlotId)
+      const nArch = wallArchersOn(u).length, maxA = sl?.maxArchers || 4
+      btn('<span class="badge">[R] Man</span><img alt="" src="' + art[19].src + '">Mount Archers<span>' + nArch + '/' + maxA + ' on wall</span>', () => rallyArchersToWall(u), 'Summon nearby Gondor Archers (or Legolas) to climb onto this wall parapet [R]', 'card' + (nArch >= maxA ? ' locked' : ''), nArch >= maxA)
+      btn('<span class="badge">[E] Drop</span><img alt="" src="' + art[19].src + '">Dismount All<span>' + (nArch ? 'Drop ' + nArch : 'Empty') + '</span>', () => { dismountWallArchers(u, 0); say('Archers dismounted from ' + (sl?.label || 'wall')); cache = '' }, 'Order mounted Archers down from this wall [E]', 'card' + (!nArch ? ' locked' : ''), !nArch)
+      if (sl && sl.trebA !== null) {
+        const ts = trebSlotById('treb_' + sl.id)
+        const hasT = ts && trebUnitOnSlot(ts.id)
+        const hasWs = hasGoodBuilding(6)
+        const locked = !hasWs || !!hasT
+        btn('<span class="badge">Bastion</span><img alt="" src="' + art[38].src + '">' + (hasT ? 'Trebuchet Armed' : 'Wall Trebuchet') + '<span>' + (hasT ? 'Built' : !hasWs ? 'Needs Siege Works' : '◉ ' + D[38][6] + ' &nbsp; ◈ ' + D[38][7]) + '</span>', () => {
+          if (ts && pay(38, 'gondor')) {
+            const tr = placeTrebuchetOnSlot(ts, true)
+            const mason = units.find(w => w.k === 16 && w.h > 0 && !w.workSite && !w.jobs?.length) || units.find(w => w.k === 16 && w.h > 0)
+            if (mason && tr) assignBuild(mason, tr, false)
+            if (tr) sel = [tr]
+            if (typeof SFX !== 'undefined') SFX.ui('place', { side: 'gondor' })
+            say('Constructing Wall Trebuchet on ' + sl.label + '!')
+            cache = ''
+          }
+        }, UNIT_DESC[38], 'card' + (locked ? ' locked' : ' active'), locked)
+      }
     }
     if (k === 7 && !u.build) {
       btn('<img alt="" src="' + eagleArt.src + '">Great Eagles<span>◉ 240 &nbsp; ◈ 95</span>', choosePass, 'Summon Great Eagles strafing strike across Pelennor Fields (32s cooldown)', 'card' + (mode === 'strafe' ? ' active' : ''))
@@ -1260,9 +1560,14 @@ function hud() {
       const info = HERO_INFO[k], cd = heroReady(u)
       btn('<span class="badge">[Q] Power</span><img alt="" src="' + art[k].src + '">' + info.powerName + '<span>' + (cd ? 'Ready ' + cd + 's' : 'READY · Click / Q') + '</span>', () => triggerHeroPowerMode(u), info.powerDesc, 'card power' + (mode === 'power' ? ' active' : ''), cd > 0)
     }
+    // ---- ARCHER / LEGOLAS WALL MOUNT BUTTON [G] ----
+    if (WALL_MOUNTABLE.has(k) && !u.enemy) {
+      const allMounted = sel.filter(v => WALL_MOUNTABLE.has(v.k)).every(v => !!v.mountedWallId)
+      btn('<span class="badge">[G] Wall</span><img alt="" src="' + art[37].src + '">' + (allMounted ? 'Dismount Wall' : 'Mount Wall') + '<span>' + (allMounted ? 'Leave parapet' : '+range · 45% cover') + '</span>', () => mountNearestWall(sel), allMounted ? 'Dismount selected Archers from the Minas Tirith walls [G]' : 'Climb onto the nearest Minas Tirith wall battlement (or right-click any wall!) [G]', 'card' + (allMounted ? ' active' : ''))
+    }
     if (D[k][3]) {
       btn(isEngineer(u) ? 'Assign' : 'Move', () => { mode = 'go'; say('Click destination or target') }, 'Issue move/attack order')
-      btn('Stop', () => { for (const v of sel) { v.goal = v.target = v.boardTarget = null; clearWork(v) } mode = '' }, 'Clear orders')
+      btn('Stop', () => { for (const v of sel) { v.goal = v.target = v.boardTarget = v.mountTarget = null; clearWork(v) } mode = '' }, 'Clear orders')
     }
     if (u.build || u.transform) {
       btn('Select Crew', () => {
@@ -1413,27 +1718,37 @@ $('pause').onclick = () => { paused = !paused; if (typeof SFX !== 'undefined') S
 if ($('mute')) $('mute').onclick = () => { if (typeof SFX !== 'undefined') SFX.toggleMute() }
 
 function hit(p) {
-  return [...units].reverse().sort((a, b) => Number(isFlying(b)) - Number(isFlying(a)) || Number(!!D[b.k][3]) - Number(!!D[a.k][3])).find(u => {
+  const pt = p._raw || p
+  const direct = [...units].reverse().sort((a, b) => Number(isFlying(b)) - Number(isFlying(a)) || Number(!!D[b.k][3]) - Number(!!D[a.k][3]) || Number(b.k === 38) - Number(a.k === 38)).find(u => {
+    if (u.k === 37) return false
     const w = D[u.k][1], a = art[u.k], h = a?.naturalWidth ? w * a.height / a.width : 48
     const lift = isFlying(u) ? 72 : 0
     const y = u.y + terrainOffset(u) - lift
-    // Compare against raw screen-world point pRaw (passed via p._raw or p)
-    const pt = p._raw || p
     return Math.abs(pt.x - u.x) < Math.max(18 / s, w * .48) && pt.y > y - h * .76 - 14 / s && pt.y < y + h * .3 + 12 / s
   })
+  if (direct) return direct
+  return typeof hitWallSegment === 'function' ? hitWallSegment(pt) : null
 }
 
 function validSite(p, k) {
   const side = MORDOR_TYPES.has(k) ? 'mordor' : 'gondor'
+  if (k === 37) {
+    return side === 'gondor' && isEngineer(sel[0]) && unitSide(sel[0]) === 'gondor' && typeof nearestWallSlot === 'function' && !!nearestWallSlot(p, 190, true)
+  }
+  if (k === 38) {
+    if (!hasGoodBuilding(6)) return false
+    const ts = typeof nearestTrebSlot === 'function' ? nearestTrebSlot(p, 175) : null
+    return !!(ts && isWallSlotBuilt(ts.wallSlotId) && !trebUnitOnSlot(ts.id))
+  }
   const hq = factionBase(side)
   // Good production buildings MUST be built cleanly on Level 1, Level 2, or Level 3 of Minas Tirith!
   if (typeof mtValidBuildSpot === 'function' && !mtValidBuildSpot(p, k)) return false
   if (side === 'mordor' && typeof mtLevelAt === 'function' && mtLevelAt(p) >= 1) return false
-  const inRange = (hq && dist(hq, p) <= 1450)
-    || sel.some(w => isEngineer(w) && unitSide(w) === side && dist(w, p) <= 800)
-    || units.some(b => unitSide(b) === side && !D[b.k][3] && b.h > 0 && dist(b, p) <= 680)
+  const inRange = (hq && dist(hq, p) <= 1650)
+    || sel.some(w => isEngineer(w) && unitSide(w) === side && dist(w, p) <= 850)
+    || units.some(b => unitSide(b) === side && !D[b.k][3] && b.h > 0 && dist(b, p) <= 720)
   return isEngineer(sel[0]) && unitSide(sel[0]) === side && inRange
-    && !units.some(v => !isFlying(v) && (!D[v.k][3] || unitSide(v) !== side) && dist(p, v) < (D[k][1] + D[v.k][1]) * .40)
+    && !units.some(v => !isFlying(v) && v.k !== 37 && (!D[v.k][3] || unitSide(v) !== side) && dist(p, v) < (D[k][1] + D[v.k][1]) * .40)
     && !trenchAt(p, 22) && openGround[tile(p)] && p.y >= 70 && p.y <= MH - 70 && p.x >= 70 && p.x <= MW - 70
 }
 
@@ -1446,8 +1761,43 @@ function order(p, v) {
     return
   }
   if (buildingMode()) {
-    if (!isEngineer(sel[0]) || !isOwned(sel[0], activeSide)) { mode = ''; return }
     const k = +mode
+    if (k === 37) {
+      if (!isEngineer(sel[0]) || !isOwned(sel[0], 'gondor')) { mode = ''; return }
+      const sl = typeof nearestWallSlot === 'function' ? nearestWallSlot(p, 190, true) : null
+      if (!sl) return say('Click any highlighted open wall arc on Level 1, 2, or 3 of Minas Tirith')
+      if (pay(37, 'gondor')) {
+        const w = placeWallOnSlot(sl, true)
+        for (const worker of sel.filter(wr => isEngineer(wr) && isOwned(wr, 'gondor'))) assignBuild(worker, w, true)
+        sel = [w]; mode = ''
+        if (typeof SFX !== 'undefined') SFX.ui('place', { side: 'gondor' })
+        say('Constructing ' + sl.label + '!')
+      }
+      return
+    }
+    if (k === 38) {
+      if (activeSide !== 'gondor') { mode = ''; return }
+      if (!hasGoodBuilding(6)) return say('Build a Siege Workshop in Minas Tirith first!')
+      const ts = typeof nearestTrebSlot === 'function' ? nearestTrebSlot(p, 175) : null
+      if (!ts) return say('Place Wall Trebuchets onto a glowing Wall Trebuchet Bastion Pad')
+      if (!isWallSlotBuilt(ts.wallSlotId)) return say('Build the Level ' + ts.lvl + ' Minas Tirith Wall here first!')
+      if (trebUnitOnSlot(ts.id)) return say('This Wall Trebuchet bastion already holds a Trebuchet')
+      if (pay(38, 'gondor')) {
+        const tr = placeTrebuchetOnSlot(ts, true)
+        const masons = sel.filter(wr => wr.k === 16 && isOwned(wr, 'gondor'))
+        if (masons.length) {
+          for (const worker of masons) assignBuild(worker, tr, true)
+        } else {
+          const idle = units.find(wr => wr.k === 16 && wr.h > 0 && !wr.workSite && !wr.jobs?.length) || units.find(wr => wr.k === 16 && wr.h > 0)
+          if (idle) assignBuild(idle, tr, false)
+        }
+        sel = [tr]; mode = ''
+        if (typeof SFX !== 'undefined') SFX.ui('place', { side: 'gondor' })
+        say('Constructing Wall Trebuchet on ' + ts.label + '!')
+      }
+      return
+    }
+    if (!isEngineer(sel[0]) || !isOwned(sel[0], activeSide)) { mode = ''; return }
     if (GOOD_CITY_BUILDINGS.has(k) && !inMinasTirithCity(p)) return say('This structure must be built inside the City of Minas Tirith!')
     if (!validSite(p, k)) return say('Choose clear ground near your builder or stronghold')
     if (pay(k, activeSide)) {
@@ -1465,8 +1815,21 @@ function order(p, v) {
     mode = ''
     return
   }
+  // Special: right-clicking a standing Minas Tirith Wall (37) with Gondor Archers / Legolas mounts them onto the battlements!
+  if (v && v.k === 37 && isOwned(v, 'gondor') && activeSide === 'gondor' && group.some(u => WALL_MOUNTABLE.has(u.k))) {
+    orderMountWall(group, v)
+    mode = ''
+    return
+  }
   group.forEach((u, i) => {
     u.boardTarget = null
+    // If archer is mounted on a wall and given a ground move order (not focusing fire on a hostile), dismount smoothly!
+    if (u.mountedWallId && !(v && isHostile(u, v))) {
+      dismountArcher(u, terrainOrder(u, p, i, group.length))
+      u.target = null
+      return
+    }
+    if (u.mountTarget) u.mountTarget = null
     if (isEngineer(u)) {
       if (v && isOwned(v, activeSide) && (v.build || v.transform)) { assignBuild(u, v, false); return }
       if (u.k === 22 && v && v.k === 9 && isOwned(v, 'mordor') && !v.transform) {
@@ -1476,7 +1839,7 @@ function order(p, v) {
       clearWork(u)
     }
     u.target = isEngineer(u) ? (v && (v.k === 8 || isOwned(v, activeSide)) && v !== u ? v : null) : (isHostile(u, v) ? v : null)
-    u.goal = u.target ? null : terrainOrder(u, p, i, group.length)
+    u.goal = u.target || u.mountedWallId ? null : terrainOrder(u, p, i, group.length)
   })
   if (group.length) {
     mark = { ...p, t }
@@ -1567,7 +1930,7 @@ function scale(f, e) { tour = null; const p = e && world(e); zoom = clamp(zoom *
 function home() {
   tracking = null; cancelDrag(); setBox(false); tour = null; zoom = 1; mode = ''
   const hq = factionBase(activeSide)
-  cam = hq ? { x: hq.x, y: hq.y + 40 } : activeSide === 'mordor' ? { x: 4040, y: 2180 } : { x: 2240, y: 1120 }
+  cam = hq ? { x: hq.x, y: hq.y + 40 } : activeSide === 'mordor' ? { x: 5150, y: 2380 } : { x: 2340, y: 1320 }
   sel = hq ? [hq] : []
   view()
 }
@@ -1597,10 +1960,16 @@ onkeydown = e => {
   }
   if (e.code === 'KeyE' && !e.repeat && !paused) {
     for (const mm of sel.filter(u => u.k === 28 && isOwned(u, activeSide))) deployMumakilCargo(mm)
+    for (const wl of sel.filter(u => u.k === 37 && isOwned(u, activeSide) && !u.build)) { dismountWallArchers(wl, 0); cache = '' }
   }
   if (e.code === 'KeyR' && !e.repeat && !paused) {
     const mm = sel.find(u => u.k === 28 && isOwned(u, activeSide))
+    const wl = sel.find(u => u.k === 37 && isOwned(u, activeSide) && !u.build)
     if (mm) rallyNearbyIntoMumakil(mm)
+    else if (wl) rallyArchersToWall(wl)
+  }
+  if (e.code === 'KeyG' && !e.repeat && !paused) {
+    if (sel.some(u => WALL_MOUNTABLE.has(u.k) && isOwned(u, 'gondor'))) mountNearestWall(sel)
   }
   if (e.code === 'Home') home()
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) { paused = !paused; if (typeof SFX !== 'undefined') SFX.ui('pause') } }
@@ -1630,9 +1999,12 @@ window.addEventListener('DOMContentLoaded', () => {
 function advance(ms) { while (ms > 0) { const dt = Math.min(1 / 30, ms / 1000); tick(dt); ms -= dt * 1000 } draw() }
 window.advanceTime = advance
 window.render_game_to_text = () => JSON.stringify({
-  coordinates: '5600x3200, upper left (0,0), Minas Tirith at (2180,960)',
+  coordinates: '7200x4000, upper left (0,0), Minas Tirith at (2220,1260)',
   matchMode, activeSide, t, wave, next, paused, end,
   greatGates: greatGates().length,
+  wallsBuilt: units.filter(u => u.k === 37 && !u.build && u.h > 0).length,
+  mountedArchers: units.filter(u => u.mountedWallId && u.h > 0).length,
+  wallTrebuchets: units.filter(u => u.k === 38 && !u.build && u.h > 0).length,
   goodBuildings: { barracks: hasGoodBuilding(3), archery: hasGoodBuilding(4), stables: hasGoodBuilding(5), workshop: hasGoodBuilding(6), eyrie: hasGoodBuilding(7) },
   baseLevels: { mordor: eco.mordor.baseLevel, gondor: eco.gondor.baseLevel },
   eco: { mordor: { gold: Math.floor(eco.mordor.cash), iron: Math.floor(eco.mordor.metal) }, gondor: { gold: Math.floor(eco.gondor.cash), iron: Math.floor(eco.gondor.metal) } },

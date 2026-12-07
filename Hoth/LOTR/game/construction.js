@@ -4,6 +4,15 @@ function siteActive(site) {
 }
 
 function workPoint(site, worker) {
+  // Curved Minas Tirith City Walls (37) & Wall Trebuchet Bastions (38) are constructed cleanly from the interior city terrace!
+  if (site.k === 37 && site.wallSlotId && typeof wallSlotById === 'function') {
+    const sl = wallSlotById(site.wallSlotId)
+    if (sl) return accessible({ x: sl.approachX, y: sl.approachY })
+  }
+  if (site.k === 38 && site.trebSlotId && typeof trebSlotById === 'function') {
+    const ts = trebSlotById(site.trebSlotId)
+    if (ts) return accessible({ x: ts.workX, y: ts.workY })
+  }
   const w = D[site.k][1], h = w * (art[site.k]?.naturalHeight || 1) / (art[site.k]?.naturalWidth || 1)
   const occupied = units.flatMap(v => v !== worker && v.h > 0 ? (v.jobs || []).filter(j => j.site === site).map(j => j.point) : [])
   let best = null, score = Infinity
@@ -77,16 +86,31 @@ function updateConstruction(dt) {
       if (!site.transform.left) completeTransform(site, crew)
     } else if (site.build > 0) {
       site.build = Math.max(0, site.build - step)
-      if (!site.build) {
-        const bSide = unitSide(site)
-        if (eco[bSide]?.stats) eco[bSide].stats.built++
-        for (const u of crew) { u.workSite = null; validJobs(u) }
-        if (typeof heroFX !== 'undefined') heroFX.push({ type: 'ring', x: site.x, y: site.y, r: D[site.k][1] * .58, color: bSide === 'mordor' ? '#ff8432' : '#ffe38a', start: t, dur: .75 })
-        if (bSide === activeSide) { say(D[site.k][0] + ' complete!'); if (typeof SFX !== 'undefined') SFX.ui('complete', { side: bSide }) }
-        cache = ''
-      }
+      if (!site.build) finishConstruction(site, crew)
     }
   }
+  // Wall Trebuchets (38) placed from a completed Siege Workshop slowly assemble via Siege Crew even if Masons are busy!
+  for (const site of units) {
+    if (site.k !== 38 || site.h <= 0 || !site.build || crews.has(site)) continue
+    if (typeof hasGoodBuilding === 'function' && hasGoodBuilding(6)) {
+      site.build = Math.max(0, site.build - dt * .48)
+      if (!site.build) finishConstruction(site, [])
+    }
+  }
+}
+
+function finishConstruction(site, crew) {
+  const bSide = unitSide(site)
+  if (eco[bSide]?.stats) eco[bSide].stats.built++
+  for (const u of crew) { u.workSite = null; validJobs(u) }
+  if (site.k === 37 && typeof rebuildNavGrid === 'function') rebuildNavGrid()
+  if (typeof heroFX !== 'undefined') heroFX.push({ type: 'ring', x: site.x, y: site.y + (typeof terrainOffset === 'function' ? terrainOffset(site) : 0), r: D[site.k][1] * .58, color: bSide === 'mordor' ? '#ff8432' : '#ffe38a', start: t, dur: .75 })
+  if (bSide === activeSide) {
+    const extra = site.k === 37 ? ' — Archers can now mount this wall!' : site.k === 38 ? ' — Ready to rain boulders across Pelennor Fields!' : ' complete!'
+    say(D[site.k][0] + (extra.startsWith(' —') ? ' complete' + extra : extra))
+    if (typeof SFX !== 'undefined') SFX.ui('complete', { side: bSide })
+  }
+  cache = ''
 }
 
 function siteStatus(site) {

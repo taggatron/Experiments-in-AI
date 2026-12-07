@@ -9,7 +9,7 @@ assets = {
     if p.suffix in ['.png', '.jpg', '.webp']
 }
 required = {'world.jpg', 'eagle.png', 'wagon.png', 'corsair.png', 'iron-ingot.png', 'barge_hull.png', 'osg_dome.png', 'osg_bridge.png', 'osg_tower.png', 'osg_arch.png'}
-required.update(f'{i}.png' for i in range(37))
+required.update(f'{i}.png' for i in range(39))
 missing = required - assets.keys()
 assert not missing, f'Missing sprites: {sorted(missing)}'
 

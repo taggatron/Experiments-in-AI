@@ -76,7 +76,8 @@ function drawProjectiles() {
   c.save()
   for (const p of projectiles) {
     const f = clamp((t - p.start) / p.dur, 0, 1)
-    const arcH = p.kind === 'bolt' ? 38 : clamp(Math.hypot(p.to.x - p.from.x, p.to.y - p.from.y) * .24, 24, 98)
+    const arcH = p.kind === 'boulder' ? clamp(Math.hypot(p.to.x - p.from.x, p.to.y - p.from.y) * .42, 110, 290)
+      : p.kind === 'bolt' ? 38 : clamp(Math.hypot(p.to.x - p.from.x, p.to.y - p.from.y) * .24, 24, 98)
     const x = mix(p.from.x, p.to.x, f)
     const y = mix(p.from.y, p.to.y, f) - Math.sin(f * Math.PI) * arcH
     const nf = Math.min(1, f + .04)
@@ -86,6 +87,23 @@ function drawProjectiles() {
     const len = p.kind === 'bolt' ? 28 : 14
 
     if (f < 1) {
+      if (p.kind === 'boulder') {
+        // Towering Minas Tirith Trebuchet flaming stone boulder with billowing smoke trail!
+        for (let i = 1; i <= 5; i++) {
+          const tf = Math.max(0, f - i * .045)
+          const tx = mix(p.from.x, p.to.x, tf)
+          const ty = mix(p.from.y, p.to.y, tf) - Math.sin(tf * Math.PI) * arcH
+          c.globalAlpha = (1 - i / 6) * .48
+          ellipse(tx, ty, 7 + i * 2.2, 5.5 + i * 1.6, i < 3 ? '#ff8a28' : '#3a3530')
+        }
+        c.save(); c.translate(x, y); c.rotate(f * 11); c.globalAlpha = 1
+        glow(0, 0, 22, '#ff781c')
+        c.fillStyle = '#ddd7c8'; c.strokeStyle = '#38342e'; c.lineWidth = 2.4
+        c.beginPath(); c.arc(0, 0, 9.5, 0, Math.PI * 2); c.fill(); c.stroke()
+        c.fillStyle = '#a8a190'; c.beginPath(); c.arc(2.5, 2.5, 5.2, 0, Math.PI * 2); c.fill()
+        c.restore()
+        continue
+      }
       // Trail
       const tf = Math.max(0, f - .16)
       const tx = mix(p.from.x, p.to.x, tf)
@@ -107,8 +125,11 @@ function drawProjectiles() {
     } else {
       // Brief impact flash/spark
       const impAge = (t - p.start - p.dur) / .12
-      c.globalAlpha = (1 - impAge) * .75
-      if (p.kind === 'bolt') glow(p.to.x, p.to.y, 20 * (1 - impAge * .5), '#ff7822')
+      c.globalAlpha = (1 - impAge) * .82
+      if (p.kind === 'boulder') {
+        glow(p.to.x, p.to.y, 42 * (1 - impAge * .4), '#ff8424')
+        ellipse(p.to.x, p.to.y, 26 + impAge * 34, 14 + impAge * 18, 'transparent', '#efe4c4')
+      } else if (p.kind === 'bolt') glow(p.to.x, p.to.y, 20 * (1 - impAge * .5), '#ff7822')
       else ellipse(p.to.x, p.to.y, 5 * (1 - impAge), 3 * (1 - impAge), p.flaming ? '#ff9432' : '#fff2c2')
     }
   }

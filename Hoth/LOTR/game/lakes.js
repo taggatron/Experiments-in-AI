@@ -6,13 +6,13 @@
 const bargeHullArt = img('barge_hull.png')
 const bargeArt = img('9.png')
 
-// Prime landing slips squarely on the WEST (Pelennor/Osgiliath) shore of the River Anduin!
+// Prime landing slips squarely on the WEST (Pelennor/Osgiliath) shore of the distant River Anduin (7200x4000)!
 const RIVER_SITES = [
-  { x: 3775, y: 1790, name: 'Osgiliath Central Quay' },
-  { x: 3560, y: 2245, name: 'Osgiliath South Landing' },
-  { x: 4075, y: 1245, name: 'North Osgiliath Ford' },
-  { x: 3255, y: 2740, name: 'Harlond River Slip' },
-  { x: 4335, y: 615,  name: 'Cair Andros Crossing' }
+  { x: 5115, y: 2250, name: 'Osgiliath Central Quay' },
+  { x: 4865, y: 2780, name: 'Osgiliath South Landing' },
+  { x: 5580, y: 1580, name: 'North Osgiliath Ford' },
+  { x: 4720, y: 3380, name: 'Harlond River Slip' },
+  { x: 5865, y: 840,  name: 'Cair Andros Crossing' }
 ]
 const BARGE_CHAIN = [10, 11, 12, 13]
 let landings = [], tour = null
@@ -271,9 +271,9 @@ function dispatch(n) {
 }
 
 function validBargeSite(p) {
-  if (p.x < 2400 || p.x > MW - 200 || p.y < 140 || p.y > MH - 140) return false
+  if (p.x < 3400 || p.x > MW - 220 || p.y < 140 || p.y > MH - 140) return false
   if (!openGround[tile(p)] || trenchAt(p, 35)) return false
-  if (!nearRiverWestBank(p, 250)) return false
+  if (!nearRiverWestBank(p, 260)) return false
   if (units.some(v => !D[v.k][3] && dist(p, v) < (240 + D[v.k][1]) * .44)) return false
   if (landings.some(L => dist(p, L) < 250)) return false
   return true

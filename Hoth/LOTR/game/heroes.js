@@ -164,11 +164,13 @@ function heroAttack(u, target, friends, enemies) {
     // Legolas: blazing rapid twin Galadhrim Elven arrows!
     u.cd = .68
     dealDamage(u, target, dmg)
-    spawnProjectile({ kind: 'arrow', from: { x: u.x, y: u.y - 28 }, to: { x: target.x, y: target.y - 14 }, color: '#8ef5ff', flaming: false, dur: .26 })
-    const second = nearest(target, enemies.filter(e => e !== target && dist(u, e) <= D[32][4]), 140)
+    const fy = u.y + terrainOffset(u) - 28, ty = target.y + terrainOffset(target) - (isFlying(target) ? 74 : 14)
+    spawnProjectile({ kind: 'arrow', from: { x: u.x, y: fy }, to: { x: target.x, y: ty }, color: '#8ef5ff', flaming: false, dur: .26 })
+    const second = nearest(target, enemies.filter(e => e !== target && dist(u, e) <= D[32][4] + mtRangeBonus(u)), 140)
     if (second) {
       dealDamage(u, second, dmg * .65)
-      spawnProjectile({ kind: 'arrow', from: { x: u.x, y: u.y - 26 }, to: { x: second.x, y: second.y - 14 }, color: '#b4f9ff', flaming: false, dur: .30 })
+      const ty2 = second.y + terrainOffset(second) - (isFlying(second) ? 74 : 14)
+      spawnProjectile({ kind: 'arrow', from: { x: u.x, y: fy + 2 }, to: { x: second.x, y: ty2 }, color: '#b4f9ff', flaming: false, dur: .30 })
     }
     if (typeof SFX !== 'undefined') SFX.bow(u.x, u.y, false)
   } else {
@@ -220,11 +222,13 @@ function castHeroPower(u, rawTarget) {
     if (unitSide(u) === activeSide) say('Gimli: Axe Leap & Earthshatter!')
   } else if (u.k === 32) {
     // LEGOLAS: Starlight Arrow Volley!
+    const syL = u.y + terrainOffset(u) - 32
+    const tyL = ty + terrainOffset({ x: tx, y: ty })
     for (let i = 0; i < 14; i++) {
       const a = i * 2.39, r = (i / 14) * info.radius * .9
       spawnProjectile({
-        kind: 'arrow', from: { x: u.x, y: u.y - 32 },
-        to: { x: tx + Math.cos(a) * r, y: ty + Math.sin(a) * r * .72 },
+        kind: 'arrow', from: { x: u.x, y: syL },
+        to: { x: tx + Math.cos(a) * r, y: tyL + Math.sin(a) * r * .72 },
         color: '#88f4ff', flaming: false, dur: .28 + (i % 4) * .07
       })
     }
