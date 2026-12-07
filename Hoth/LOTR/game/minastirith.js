@@ -5,13 +5,15 @@
 // - 12 Wall-Embedded Watchtower Bastion Sockets across Levels 1, 2 & 3!
 // - Archer Wall-Mounting Battlement Slots (3-4 archers per wall with +range & 45% cover!)
 // - 8 Dedicated Stone Wall Trebuchet Bastion Pads (unlocked by Siege Workshop!)
-const MT = { x: 2220, y: 1260, ry: 0.72, prowAng: 0.56 }
-const MT_BW = 2100, MT_BH = 1780, MT_OX = MT_BW / 2, MT_OY = MT_BH / 2 + 165
+const MT = { x: 2000, y: 1070, ry: 0.72, prowAng: 0.56 }
+const MT_CITY_A0 = -0.80, MT_CITY_A1 = 2.70
+const MT_BW = 2100, MT_BH = 1920, MT_OX = MT_BW / 2, MT_OY = MT_BH / 2 + 235
 
-// Photorealistic pre-rendered architectural layers & seamless tileable stone textures!
+// Photorealistic pre-rendered architectural layers, 2x-supersampled double-height wall atlas & textures!
 const mtArt = {
   base: img('mt_base.png'),
   prow: img('mt_prow.png'),
+  walls: img('mt_walls.png'),
   white: img('mt_stone_white.jpg'),
   black: img('mt_stone_black.jpg'),
   pave: img('mt_pave.jpg')
@@ -42,45 +44,43 @@ function angDiff(a, b) {
   return d
 }
 
-// Expanded Minas Tirith Tier Retaining Rings (+26% larger diameter, +58% city buildable area!)
+// Expanded Minas Tirith Tier Retaining Rings (TRUE DOUBLE-HEIGHT WALLS synced to mt_base/mt_prow/mt_walls!)
 const MT_WALLS = [
-  { rIn: 718, rOut: 774, h: 52, dark: true,  fromLvl: 0, toLvl: 1, elevTop: 36,  wallTop: 66  },
-  { rIn: 522, rOut: 562, h: 52, dark: false, fromLvl: 1, toLvl: 2, elevTop: 88,  wallTop: 118 },
-  { rIn: 340, rOut: 376, h: 52, dark: false, fromLvl: 2, toLvl: 3, elevTop: 140, wallTop: 170 },
-  { rIn: 172, rOut: 204, h: 56, dark: false, fromLvl: 3, toLvl: 4, elevTop: 196, wallTop: 196 }
+  { rIn: 718, rOut: 774, h: 72, dark: true,  fromLvl: 0, toLvl: 1, elevTop: 38,  wallTop: 110 },
+  { rIn: 522, rOut: 562, h: 68, dark: false, fromLvl: 1, toLvl: 2, elevTop: 118, wallTop: 186 },
+  { rIn: 340, rOut: 376, h: 64, dark: false, fromLvl: 2, toLvl: 3, elevTop: 194, wallTop: 258 },
+  { rIn: 172, rOut: 204, h: 82, dark: false, fromLvl: 3, toLvl: 4, elevTop: 276, wallTop: 276 }
 ]
 
 const MT_STAIRS = [
-  { id: 'gate',    wallIdx: 0, aCenter: 0.56,  halfSpan: 0.125, rStart: 788, rEnd: 706, fromElev: 0,   toElev: 36,  isGate: true,  label: 'Great Gate' },
-  { id: 's12_w',   wallIdx: 1, aCenter: 2.38,  halfSpan: 0.145, rStart: 576, rEnd: 508, fromElev: 36,  toElev: 88,  isGate: false, label: 'West Stairway' },
-  { id: 's12_e',   wallIdx: 1, aCenter: -0.08, halfSpan: 0.145, rStart: 576, rEnd: 508, fromElev: 36,  toElev: 88,  isGate: false, label: 'East Stairway' },
-  { id: 's23_sw',  wallIdx: 2, aCenter: 1.76,  halfSpan: 0.175, rStart: 390, rEnd: 326, fromElev: 88,  toElev: 140, isGate: false, label: 'South-West Stairway' },
-  { id: 's23_ne',  wallIdx: 2, aCenter: -0.52, halfSpan: 0.175, rStart: 390, rEnd: 326, fromElev: 88,  toElev: 140, isGate: false, label: 'North-East Stairway' },
-  { id: 's34_cit', wallIdx: 3, aCenter: 2.28,  halfSpan: 0.235, rStart: 218, rEnd: 158, fromElev: 140, toElev: 196, isGate: false, label: 'Citadel Stairway' }
+  { id: 'gate',    wallIdx: 0, aCenter: 0.56,  halfSpan: 0.125, rStart: 788, rEnd: 706, fromElev: 0,   toElev: 38,  isGate: true,  label: 'Great Gate' },
+  { id: 's12_w',   wallIdx: 1, aCenter: 2.26,  halfSpan: 0.145, rStart: 576, rEnd: 508, fromElev: 38,  toElev: 118, isGate: false, label: 'West Stairway' },
+  { id: 's12_e',   wallIdx: 1, aCenter: -0.08, halfSpan: 0.145, rStart: 576, rEnd: 508, fromElev: 38,  toElev: 118, isGate: false, label: 'East Stairway' },
+  { id: 's23_sw',  wallIdx: 2, aCenter: 1.76,  halfSpan: 0.175, rStart: 390, rEnd: 326, fromElev: 118, toElev: 194, isGate: false, label: 'South-West Stairway' },
+  { id: 's23_ne',  wallIdx: 2, aCenter: -0.46, halfSpan: 0.175, rStart: 390, rEnd: 326, fromElev: 118, toElev: 194, isGate: false, label: 'North-East Stairway' },
+  { id: 's34_cit', wallIdx: 3, aCenter: 2.18,  halfSpan: 0.235, rStart: 218, rEnd: 158, fromElev: 194, toElev: 276, isGate: false, label: 'Citadel Stairway' }
 ]
 
-// ---- 15 BUILDABLE CURVED WALL SEGMENTS SURROUNDING LEVELS 1, 2 & 3 OF MINAS TIRITH! ----
+// ---- 13 BUILDABLE CURVED WALL SEGMENTS NESTLED INTO MOUNT MINDOLLUIN'S OBTUSE WEDGE [-0.80, +2.70]! ----
 const MT_WALL_SLOTS = [
-  // LEVEL 1: Outer Pelennor Black Wall (6 surrounding segments framing Great Gate at a=0.56)
-  { id: 'w1_ne', lvl: 1, wallIdx: 0, a0: -0.82, a1: -0.14, dark: true,  maxArchers: 4, trebA: -0.44, startSauron: true,  startGondor: false, label: 'Level 1 North-East Black Wall' },
+  // LEVEL 1: Outer Pelennor Black Wall (5 segments terminating cleanly into Mount Mindolluin at -0.79 and +2.69!)
+  { id: 'w1_ne', lvl: 1, wallIdx: 0, a0: -0.79, a1: -0.14, dark: true,  maxArchers: 4, trebA: -0.44, startSauron: true,  startGondor: false, label: 'Level 1 North-East Black Wall' },
   { id: 'w1_e',  lvl: 1, wallIdx: 0, a0: -0.10, a1:  0.41, dark: true,  maxArchers: 4, trebA:  0.18, startSauron: true,  startGondor: true,  label: 'Level 1 Causeway Black Wall' },
   { id: 'w1_se', lvl: 1, wallIdx: 0, a0:  0.71, a1:  1.26, dark: true,  maxArchers: 4, trebA:  0.96, startSauron: true,  startGondor: true,  label: 'Level 1 South-East Black Wall' },
   { id: 'w1_s',  lvl: 1, wallIdx: 0, a0:  1.30, a1:  1.96, dark: true,  maxArchers: 4, trebA:  1.62, startSauron: true,  startGondor: false, label: 'Level 1 South Black Wall' },
-  { id: 'w1_sw', lvl: 1, wallIdx: 0, a0:  2.00, a1:  2.82, dark: true,  maxArchers: 4, trebA:  null, startSauron: true,  startGondor: false, label: 'Level 1 South-West Black Wall' },
-  { id: 'w1_w',  lvl: 1, wallIdx: 0, a0:  2.86, a1:  3.78, dark: true,  maxArchers: 4, trebA:  null, startSauron: true,  startGondor: false, label: 'Level 1 West Black Wall' },
+  { id: 'w1_sw', lvl: 1, wallIdx: 0, a0:  2.00, a1:  2.69, dark: true,  maxArchers: 4, trebA:  null, startSauron: true,  startGondor: false, label: 'Level 1 South-West Black Wall' },
 
-  // LEVEL 2: Middle Garrison White Wall (5 surrounding segments clear of East/West Stairways & Prow!)
-  { id: 'w2_ne', lvl: 2, wallIdx: 1, a0: -0.82, a1: -0.25, dark: false, maxArchers: 4, trebA:  null, startSauron: true,  startGondor: false, label: 'Level 2 North-East White Wall' },
+  // LEVEL 2: Middle Garrison White Wall (5 segments clear of East/West Stairways & Prow, terminating into Mount Mindolluin!)
+  { id: 'w2_ne', lvl: 2, wallIdx: 1, a0: -0.79, a1: -0.25, dark: false, maxArchers: 4, trebA:  null, startSauron: true,  startGondor: false, label: 'Level 2 North-East White Wall' },
   { id: 'w2_e',  lvl: 2, wallIdx: 1, a0:  0.09, a1:  0.42, dark: false, maxArchers: 3, trebA:  0.24, startSauron: true,  startGondor: true,  label: 'Level 2 East White Wall' },
   { id: 'w2_se', lvl: 2, wallIdx: 1, a0:  0.72, a1:  1.42, dark: false, maxArchers: 4, trebA:  1.06, startSauron: true,  startGondor: false, label: 'Level 2 South-East White Wall' },
-  { id: 'w2_s',  lvl: 2, wallIdx: 1, a0:  1.46, a1:  2.21, dark: false, maxArchers: 4, trebA:  null, startSauron: false, startGondor: false, label: 'Level 2 South-West White Wall' },
-  { id: 'w2_w',  lvl: 2, wallIdx: 1, a0:  2.55, a1:  3.76, dark: false, maxArchers: 4, trebA:  null, startSauron: false, startGondor: false, label: 'Level 2 West White Wall' },
+  { id: 'w2_s',  lvl: 2, wallIdx: 1, a0:  1.46, a1:  2.09, dark: false, maxArchers: 4, trebA:  null, startSauron: false, startGondor: false, label: 'Level 2 South-West White Wall' },
+  { id: 'w2_sw', lvl: 2, wallIdx: 1, a0:  2.43, a1:  2.69, dark: false, maxArchers: 3, trebA:  null, startSauron: false, startGondor: false, label: 'Level 2 Mountain Flank White Wall' },
 
-  // LEVEL 3: Upper Citadel White Wall (4 surrounding segments clear of NE/SW Stairways & Prow!)
-  { id: 'w3_e',  lvl: 3, wallIdx: 2, a0: -0.32, a1:  0.34, dark: false, maxArchers: 3, trebA: -0.14, startSauron: true,  startGondor: false, label: 'Level 3 East Citadel Wall' },
+  // LEVEL 3: Upper Citadel White Wall (3 segments clear of NE/SW Stairways & Prow, abutting Mount Mindolluin!)
+  { id: 'w3_e',  lvl: 3, wallIdx: 2, a0: -0.26, a1:  0.34, dark: false, maxArchers: 3, trebA: -0.06, startSauron: true,  startGondor: false, label: 'Level 3 East Citadel Wall' },
   { id: 'w3_se', lvl: 3, wallIdx: 2, a0:  0.78, a1:  1.56, dark: false, maxArchers: 3, trebA:  1.16, startSauron: false, startGondor: false, label: 'Level 3 South-East Citadel Wall' },
-  { id: 'w3_sw', lvl: 3, wallIdx: 2, a0:  1.96, a1:  2.82, dark: false, maxArchers: 3, trebA:  null, startSauron: false, startGondor: false, label: 'Level 3 South-West Citadel Wall' },
-  { id: 'w3_w',  lvl: 3, wallIdx: 2, a0:  2.88, a1:  3.74, dark: false, maxArchers: 3, trebA:  null, startSauron: false, startGondor: false, label: 'Level 3 West Citadel Wall' }
+  { id: 'w3_sw', lvl: 3, wallIdx: 2, a0:  1.96, a1:  2.69, dark: false, maxArchers: 3, trebA:  null, startSauron: false, startGondor: false, label: 'Level 3 South-West Citadel Wall' }
 ].map(sl => {
   const tier = MT_WALLS[sl.wallIdx]
   const rWall = (tier.rIn + tier.rOut) * 0.5
@@ -143,7 +143,7 @@ const MT_TOWER_SLOTS = [
   { id: 'wt2_s',      lvl: 2, wallIdx: 1, a:  1.44, wallIds: ['w2_se', 'w2_s'],  startSauron: false, startGondor: false, label: 'Level 2 South Wall Tower' },
   // LEVEL 3: Upper Citadel Wall Bastion Towers (2 high panoramic sockets!)
   { id: 'wt3_e',      lvl: 3, wallIdx: 2, a:  0.16, wallIds: ['w3_e'],           startSauron: false, startGondor: false, label: 'Level 3 Citadel East Wall Tower' },
-  { id: 'wt3_se',     lvl: 3, wallIdx: 2, a:  0.94, wallIds: ['w3_se'],          startSauron: false, startGondor: false, label: 'Level 3 Citadel South Wall Tower' }
+  { id: 'wt3_se',     lvl: 3, wallIdx: 2, a:  1.04, wallIds: ['w3_se'],          startSauron: false, startGondor: false, label: 'Level 3 Citadel South Wall Tower' }
 ].map(ts => {
   const tier = MT_WALLS[ts.wallIdx]
   const r = (tier.rIn + tier.rOut) * 0.5 + 2
@@ -220,7 +220,8 @@ function nearestTowerSlot(p, maxDist = 128, onlyFree = true) {
 }
 
 function mtIsMountainBack(a, r) {
-  return r > 195 && r < 790 && angDiff(a, -1.60) > -0.82 && angDiff(a, -1.60) < 0.74
+  // Broad 160-degree OBTUSE mountain cove matching Mount Mindolluin on world.jpg (open city: [-0.80, +2.70])!
+  return r > 192 && r < 795 && (a < MT_CITY_A0 || a > MT_CITY_A1)
 }
 
 function mtProwCoords(p) {
@@ -230,20 +231,20 @@ function mtProwCoords(p) {
   return { along: dx * ux + dy * uy, across: -dx * uy + dy * ux, ux, uy }
 }
 function mtProwHalfW(along) {
-  const f = clamp((along - 125) / 440, 0, 1)
-  return 54 * (1 - f * 0.78)
+  const f = clamp((along - 120) / 485, 0, 1)
+  return 56 * (1 - f * 0.80)
 }
 function isOnProwDeck(p) {
   const { along, across } = mtProwCoords(p)
-  return along >= 115 && along <= 525 && Math.abs(across) <= mtProwHalfW(along) - 8
+  return along >= 115 && along <= 558 && Math.abs(across) <= mtProwHalfW(along) - 8
 }
 function isInProwCliffWall(p) {
   const { r } = mtPolar(p)
-  if (r < 178 || r > 620) return false
+  if (r < 178 || r > 635) return false
   const { along, across } = mtProwCoords(p)
-  if (along < 158 || along > 580) return false
+  if (along < 158 || along > 616) return false
   const hw = mtProwHalfW(along)
-  if (along >= 522 && Math.abs(across) <= hw + 28) return true
+  if (along >= 554 && Math.abs(across) <= hw + 28) return true
   return Math.abs(across) >= hw - 10 && Math.abs(across) <= hw + 28
 }
 function mtStairAt(p) {
@@ -287,20 +288,20 @@ function mtElevationAt(p) {
     const sl = wallSlotById(p.wallSlotId)
     if (sl) return sl.elevBase
   }
-  if (isOnProwDeck(p)) return 196
+  if (isOnProwDeck(p)) return 276
   const st = mtStairAt(p), { r } = mtPolar(p)
   if (st) {
     const f = clamp((st.rStart - r) / (st.rStart - st.rEnd), 0, 1)
     return st.fromElev + (st.toElev - st.fromElev) * f
   }
-  if (r <= 172) return 196
-  if (r <= 204) return 140 + (204 - r) / 32 * 56
-  if (r <= 340) return 140
-  if (r <= 376) return 88 + (376 - r) / 36 * 52
-  if (r <= 522) return 88
-  if (r <= 562) return 36 + (562 - r) / 40 * 52
-  if (r <= 718) return 36
-  if (r <= 774) return (774 - r) / 56 * 36
+  if (r <= 172) return 276
+  if (r <= 204) return 194 + (204 - r) / 32 * 82
+  if (r <= 340) return 194
+  if (r <= 376) return 118 + (376 - r) / 36 * 76
+  if (r <= 522) return 118
+  if (r <= 562) return 38 + (562 - r) / 40 * 80
+  if (r <= 718) return 38
+  if (r <= 774) return (774 - r) / 56 * 38
   return 0
 }
 
@@ -370,24 +371,22 @@ function mtValidBuildSpot(p, k) {
   return true
 }
 
-// Curated unobstructed build plazas across Levels 1, 2 & 3 of Minas Tirith!
+// Curated unobstructed build plazas across Levels 1, 2 & 3 inside Minas Tirith's obtuse mountain cove!
 const MT_CITY_SLOTS = [
   { lvl: 1, r: 642, a: 1.48 },
-  { lvl: 1, r: 642, a: 1.98 },
-  { lvl: 1, r: 644, a: 2.84 },
+  { lvl: 1, r: 642, a: 1.94 },
+  { lvl: 1, r: 644, a: 2.48 },
   { lvl: 1, r: 644, a: -0.50 },
   { lvl: 1, r: 644, a: 0.14 },
   { lvl: 1, r: 644, a: 0.98 },
-  { lvl: 1, r: 644, a: 3.42 },
   { lvl: 2, r: 452, a: 1.24 },
-  { lvl: 2, r: 452, a: 1.82 },
-  { lvl: 2, r: 452, a: 2.86 },
-  { lvl: 2, r: 452, a: -0.56 },
+  { lvl: 2, r: 452, a: 1.78 },
+  { lvl: 2, r: 452, a: 2.53 },
+  { lvl: 2, r: 452, a: -0.52 },
   { lvl: 2, r: 452, a: 0.12 },
-  { lvl: 3, r: 274, a: 2.74 },
-  { lvl: 3, r: 274, a: 1.42 },
-  { lvl: 3, r: 274, a: -0.10 },
-  { lvl: 3, r: 274, a: 3.36 }
+  { lvl: 3, r: 274, a: 2.48 },
+  { lvl: 3, r: 274, a: 1.38 },
+  { lvl: 3, r: 274, a: -0.10 }
 ].map(s => ({ ...s, ...mtPt(s.r, s.a) }))
 
 // ---- OSGILIATH RUINS LANDMARKS ON EXACT WEST & EAST BANKS OF THE DISTANT RIVER ANDUIN ----
@@ -448,7 +447,7 @@ function drawStoneMerlon3D(ctx, x, y, w, h, depth, dark, ghost, ghostOk) {
   ctx.beginPath(); ctx.moveTo(x - hw, y - h); ctx.lineTo(x - hw, y - 1.4); ctx.lineTo(x - hw * 0.14, y); ctx.lineTo(x + hw, y - 1); ctx.lineTo(x + hw, y - h); ctx.stroke()
 }
 
-// ---- PHOTOREALISTIC CURVED 3D ASHLAR WALL BATTLEMENT & TREBUCHET BASTION RENDERER ----
+// ---- 2X-SUPERSAMPLED DOUBLE-HEIGHT PHOTOREALISTIC CURVED WALL & TREBUCHET BASTION RENDERER ----
 function drawCurvedWallArc(ctx, sl, opts = {}) {
   const { progress = 1, hpFrac = 1, selected = false, ghost = false, ghostOk = true, archers = 0 } = opts
   const steps = Math.max(16, Math.round((sl.a1 - sl.a0) * 36))
@@ -457,13 +456,75 @@ function drawCurvedWallArc(ctx, sl, opts = {}) {
   const eTop = eBot + fullH * clamp(progress, 0.14, 1)
   const rOut = sl.rOut + 4, rIn = sl.rIn + 4
   const pt = (r, a, el) => ({ x: MT.x + Math.cos(a) * r, y: MT.y + Math.sin(a) * r * MT.ry - el })
+
+  // Fast-path: AAA 2x-supersampled pre-rendered photorealistic double-height wall atlas (mt_walls.png)!
+  if (!ghost && mtArt.walls.naturalWidth && typeof MT_WALL_ATLAS !== 'undefined' && MT_WALL_ATLAS[sl.id]) {
+    const r = MT_WALL_ATLAS[sl.id]
+    const dx = MT.x + r.wx, dy = MT.y + r.wy
+    ctx.save()
+    if (progress < 0.995) {
+      // Translucent architectural blueprint + rising masonry construction reveal + timber scaffolding!
+      ctx.globalAlpha = 0.34
+      ctx.drawImage(mtArt.walls, r.sx, r.sy, r.sw, r.sh, dx, dy, r.ww, r.wh)
+      ctx.globalAlpha = 1
+      ctx.save()
+      const revTop = dy + r.wh * (1 - clamp(progress, 0.12, 1))
+      ctx.beginPath(); ctx.rect(dx - 2, revTop, r.ww + 4, r.wh + 4); ctx.clip()
+      ctx.drawImage(mtArt.walls, r.sx, r.sy, r.sw, r.sh, dx, dy, r.ww, r.wh)
+      ctx.restore()
+      ctx.strokeStyle = '#8f6234'; ctx.lineWidth = 2.8
+      for (let i = 1; i < steps; i += 3) {
+        const a = sl.a0 + (sl.a1 - sl.a0) * (i / steps)
+        const bP = pt(rOut + 4, a, eBot), tP = pt(rOut + 4, a, sl.elevTop + 12)
+        ctx.beginPath(); ctx.moveTo(bP.x, bP.y); ctx.lineTo(tP.x, tP.y); ctx.stroke()
+      }
+    } else {
+      ctx.drawImage(mtArt.walls, r.sx, r.sy, r.sw, r.sh, dx, dy, r.ww, r.wh)
+    }
+
+    // Crisp sky-blue selection highlight ribbon along the fighting parapet walkway when selected
+    if (selected) {
+      ctx.strokeStyle = '#7ae2ff'; ctx.lineWidth = 3.2
+      ctx.beginPath()
+      for (let i = 0; i <= steps; i++) {
+        const a = sl.a0 + (sl.a1 - sl.a0) * (i / steps), p = pt(rOut, a, eTop)
+        if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y)
+      }
+      for (let i = steps; i >= 0; i--) {
+        const a = sl.a0 + (sl.a1 - sl.a0) * (i / steps), p = pt(rIn, a, eTop)
+        ctx.lineTo(p.x, p.y)
+      }
+      ctx.closePath(); ctx.stroke()
+    }
+
+    // Battle-damage structural cracks & dark scorch marks below 65% HP
+    if (hpFrac < 0.65) {
+      const mp = pt(rOut, sl.aMid, eBot + fullH * 0.55)
+      ctx.strokeStyle = '#181410'; ctx.lineWidth = 2.8
+      ctx.beginPath()
+      ctx.moveTo(mp.x - 14, mp.y - 22); ctx.lineTo(mp.x - 4, mp.y - 4); ctx.lineTo(mp.x + 10, mp.y + 18)
+      ctx.moveTo(mp.x - 4, mp.y - 4); ctx.lineTo(mp.x - 16, mp.y + 12)
+      ctx.stroke()
+    }
+
+    // Archer garrison badge when archers are mounted or wall is selected
+    if (selected || archers > 0) {
+      const bp = pt(rOut, sl.aMid, eTop + 24)
+      ctx.fillStyle = 'rgba(14, 24, 36, 0.88)'
+      ctx.strokeStyle = selected ? '#7ae2ff' : '#d8c27a'; ctx.lineWidth = 1.4
+      ctx.beginPath(); ctx.roundRect(bp.x - 27, bp.y - 10, 54, 19, 4); ctx.fill(); ctx.stroke()
+      ctx.fillStyle = archers > 0 ? '#9cf5c8' : '#dbe8f5'
+      ctx.font = 'bold 10px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      ctx.fillText('🏹 ' + archers + '/' + sl.maxArchers, bp.x, bp.y - 0.5)
+    }
+    ctx.restore()
+    return
+  }
+
+  // Translucent curved placement preview ghost (mode === '37') or canvas fallback while loading
   const pats = getMtPatterns(ctx)
-
   ctx.save()
-  if (ghost) ctx.globalAlpha = 0.65
-
-  // 1. Exterior 3D vertical curved weathered ashlar masonry wall face (matching 1.png & 2.png!)
-  ctx.save()
+  if (ghost) ctx.globalAlpha = 0.62
   ctx.beginPath()
   for (let i = 0; i <= steps; i++) {
     const a = sl.a0 + (sl.a1 - sl.a0) * (i / steps), p = pt(rOut, a, eTop)
@@ -475,59 +536,10 @@ function drawCurvedWallArc(ctx, sl, opts = {}) {
   }
   ctx.closePath()
   ctx.fillStyle = ghost
-    ? (ghostOk ? 'rgba(92, 232, 168, 0.62)' : 'rgba(235, 76, 62, 0.60)')
+    ? (ghostOk ? 'rgba(92, 232, 168, 0.56)' : 'rgba(235, 76, 62, 0.56)')
     : (pats ? (sl.dark ? pats.black : pats.white) : (sl.dark ? '#484b50' : '#ccc9be'))
   ctx.fill()
 
-  if (!ghost) {
-    ctx.clip()
-    // Cylindrical 3D warm-right / cool-left lighting + dark mossy basal grime + arched machicolations!
-    for (let i = 0; i < steps; i++) {
-      const a0 = sl.a0 + (sl.a1 - sl.a0) * (i / steps)
-      const a1 = sl.a0 + (sl.a1 - sl.a0) * ((i + 1) / steps)
-      const aMid = (a0 + a1) * 0.5
-      const t0 = pt(rOut, a0, eTop), t1 = pt(rOut, a1, eTop)
-      const b0 = pt(rOut, a0, eBot), b1 = pt(rOut, a1, eBot)
-      // Directional limestone sun matching 1.png & 2.png (sunlit right/front, cool stone-grey left!)
-      const sun = 0.5 + 0.5 * Math.cos(aMid - 0.35)
-      const tintA = sun > 0.5 ? (sun - 0.5) * 0.24 : (0.5 - sun) * 0.42
-      ctx.fillStyle = sun > 0.5 ? `rgba(255,248,230,${tintA.toFixed(3)})` : `rgba(28,34,40,${tintA.toFixed(3)})`
-      ctx.beginPath(); ctx.moveTo(t0.x, t0.y); ctx.lineTo(t1.x, t1.y); ctx.lineTo(b1.x, b1.y); ctx.lineTo(b0.x, b0.y); ctx.closePath(); ctx.fill()
-
-      // Basal damp moss & ambient grime gradient along foot of wall (matching bottom of 1.png!)
-      const gBot = ctx.createLinearGradient(t0.x, t0.y, b0.x, b0.y)
-      gBot.addColorStop(0, 'rgba(22,22,18,0.28)')
-      gBot.addColorStop(0.24, 'rgba(22,22,18,0.0)')
-      gBot.addColorStop(0.64, 'rgba(34,36,28,0.0)')
-      gBot.addColorStop(1, sl.dark ? 'rgba(14,16,18,0.48)' : 'rgba(54,56,44,0.46)')
-      ctx.fillStyle = gBot
-      ctx.beginPath(); ctx.moveTo(t0.x, t0.y); ctx.lineTo(t1.x, t1.y); ctx.lineTo(b1.x, b1.y); ctx.lineTo(b0.x, b0.y); ctx.closePath(); ctx.fill()
-
-      // Arched dark machicolation corbel niches right underneath overhanging wall parapet (just like 1.png & 2.png!)
-      if (progress >= 0.85) {
-        const mxP = (t0.x + t1.x) * 0.5, myP = (t0.y + t1.y) * 0.5
-        ctx.fillStyle = sl.dark ? 'rgba(14,16,20,0.68)' : 'rgba(54,52,46,0.58)'
-        ctx.beginPath(); ctx.ellipse(mxP, myP + 6.5, 3.8, 5.2, 0, 0, Math.PI * 2); ctx.fill()
-      }
-
-      // Projecting carved vertical stone buttress pilasters & dark shadowed arrow slits!
-      if (i % 4 === 0) {
-        ctx.fillStyle = sl.dark ? 'rgba(130,136,144,0.22)' : 'rgba(244,240,228,0.26)'
-        ctx.beginPath(); ctx.moveTo(t0.x, t0.y + 5); ctx.lineTo(t0.x + 5, t0.y + 5); ctx.lineTo(b0.x + 5, b0.y); ctx.lineTo(b0.x, b0.y); ctx.closePath(); ctx.fill()
-        ctx.strokeStyle = sl.dark ? 'rgba(12,14,18,0.52)' : 'rgba(72,70,62,0.42)'; ctx.lineWidth = 1.6
-        ctx.beginPath(); ctx.moveTo(t0.x, t0.y + 5); ctx.lineTo(b0.x, b0.y); ctx.stroke()
-      }
-      if (i % 4 === 2 && progress >= 0.92) {
-        const sx = (t0.x + t1.x + b0.x + b1.x) * 0.25, sy = (t0.y + t1.y + b0.y + b1.y) * 0.25 + 2
-        ctx.fillStyle = '#181a1d'; ctx.fillRect(sx - 1.6, sy - 5.5, 3.2, 11)
-        ctx.strokeStyle = sl.dark ? '#6c7076' : '#c8c4b6'; ctx.lineWidth = 0.8; ctx.strokeRect(sx - 1.8, sy - 5.8, 3.6, 11.6)
-      }
-    }
-  }
-  ctx.restore()
-
-  // 2. Wide Weathered Flagstone Battlement Parapet Walkway (matching top parapet deck of 1.png!)
-  ctx.save()
   ctx.beginPath()
   for (let i = 0; i <= steps; i++) {
     const a = sl.a0 + (sl.a1 - sl.a0) * (i / steps), p = pt(rOut, a, eTop)
@@ -539,167 +551,20 @@ function drawCurvedWallArc(ctx, sl, opts = {}) {
   }
   ctx.closePath()
   ctx.fillStyle = ghost
-    ? (ghostOk ? 'rgba(134,248,192,0.55)' : 'rgba(245,98,84,0.55)')
-    : (pats ? pats.pave : (sl.dark ? '#9c9a92' : '#d8d4c6'))
+    ? (ghostOk ? 'rgba(146, 250, 200, 0.62)' : 'rgba(248, 108, 94, 0.62)')
+    : (pats ? pats.pave : '#d8d4c6')
   ctx.fill()
-  if (!ghost && sl.dark) {
-    // Slightly cool weathered slate-stone tint for Level 1 Black Wall walkway (still crisp & readable!)
-    ctx.fillStyle = 'rgba(42, 46, 52, 0.26)'; ctx.fill()
-  }
-  ctx.strokeStyle = selected ? '#7ae2ff' : sl.dark ? '#484a4e' : '#8a867a'
-  ctx.lineWidth = selected ? 3.2 : 1.5
+  ctx.strokeStyle = ghost ? (ghostOk ? '#9cf8cc' : '#ff8c7a') : '#7ae2ff'
+  ctx.lineWidth = 2.2
   ctx.stroke()
 
-  // Carved 3D weathered stone interior access staircase (where archers climb onto the wall parapet!)
-  if (!ghost && progress >= 0.88) {
-    const sA = sl.aMid
-    const stTop = pt(rIn, sA, eTop), stBot = pt(rIn - 22, sA, eBot)
-    ctx.strokeStyle = '#5c584e'; ctx.lineWidth = 15
-    ctx.beginPath(); ctx.moveTo(stTop.x, stTop.y); ctx.lineTo(stBot.x, stBot.y); ctx.stroke()
-    ctx.strokeStyle = pats ? pats.pave : '#dad5c8'; ctx.lineWidth = 11
-    ctx.beginPath(); ctx.moveTo(stTop.x, stTop.y); ctx.lineTo(stBot.x, stBot.y); ctx.stroke()
-    // Individual horizontal stair treads along the wall access steps
-    ctx.strokeStyle = 'rgba(72, 68, 60, 0.65)'; ctx.lineWidth = 1.2
-    for (let k = 1; k <= 5; k++) {
-      const f = k / 6
-      const sx = stTop.x + (stBot.x - stTop.x) * f, sy = stTop.y + (stBot.y - stTop.y) * f
-      ctx.beginPath(); ctx.moveTo(sx - 5, sy); ctx.lineTo(sx + 5, sy); ctx.stroke()
-    }
-  }
-  ctx.restore()
-
-  // 3. Chunky 3D Volumetric Crenellated Stone Merlons along outer parapet (matching 1.png & 2.png!)
-  if (progress >= 0.85) {
-    // Continuous carved stone coping ledge under merlons
-    ctx.strokeStyle = sl.dark ? '#545860' : '#b2aea0'; ctx.lineWidth = 4.2
-    ctx.beginPath()
-    for (let i = 0; i <= steps; i++) {
-      const a = sl.a0 + (sl.a1 - sl.a0) * (i / steps), p = pt(rOut - 1, a, eTop)
-      if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y)
-    }
-    ctx.stroke()
-    const stepMerlon = Math.max(2, Math.round(steps / Math.max(6, Math.round((sl.a1 - sl.a0) * 16))))
-    for (let i = 0; i <= steps; i += stepMerlon) {
-      const a = sl.a0 + (sl.a1 - sl.a0) * (i / steps)
-      // Leave clean seamless opening wherever a Wall Watchtower or Trebuchet Bastion sits!
-      if (sl.trebA !== null && Math.abs(angDiff(a, sl.trebA)) < 0.055) continue
-      const p = pt(rOut - 1, a, eTop)
-      drawStoneMerlon3D(ctx, p.x, p.y, 11.5, 11.5, 4.2, sl.dark, ghost, ghostOk)
-    }
-  } else if (!ghost) {
-    // Timber construction scaffolding while Masons are building the stone wall!
-    ctx.strokeStyle = '#8f6234'; ctx.lineWidth = 2.8
-    for (let i = 1; i < steps; i += 3) {
-      const a = sl.a0 + (sl.a1 - sl.a0) * (i / steps)
-      const bP = pt(rOut + 4, a, eBot), tP = pt(rOut + 4, a, sl.elevTop + 10)
-      ctx.beginPath(); ctx.moveTo(bP.x, bP.y); ctx.lineTo(tP.x, tP.y); ctx.stroke()
-    }
-  }
-
-  // 4. Photorealistic Carved Ashlar Stone Wall Trebuchet Bastion Pad (textured masonry drum + machicolations + timber turntable!)
-  if (sl.trebA !== null && progress >= 0.88 && !ghost) {
+  if (sl.trebA !== null) {
     const ts = MT_TREB_SLOTS.find(v => v.wallSlotId === sl.id)
     if (ts) {
-      const bx = ts.x, by = ts.y - eTop
-      const padH = eTop - eBot + 18
-      // Textured stone bastion cylindrical drum
-      ctx.save()
-      ctx.beginPath()
-      ctx.ellipse(bx, by + padH, 37, 22, 0, 0, Math.PI)
-      ctx.lineTo(bx - 36, by); ctx.lineTo(bx + 36, by); ctx.closePath()
-      ctx.fillStyle = pats ? (sl.dark ? pats.black : pats.white) : (sl.dark ? '#383c44' : '#cbc7ba')
-      ctx.fill()
-      ctx.clip()
-      // Cylindrical 3D shading + dark basal moss + arched machicolations matching 1.png!
-      const drumShade = ctx.createLinearGradient(bx - 37, by, bx + 37, by)
-      drumShade.addColorStop(0, 'rgba(20,24,30,0.48)')
-      drumShade.addColorStop(0.55, 'rgba(255,250,236,0.06)')
-      drumShade.addColorStop(0.88, 'rgba(255,248,228,0.22)')
-      drumShade.addColorStop(1, 'rgba(30,30,26,0.25)')
-      ctx.fillStyle = drumShade; ctx.fillRect(bx - 40, by, 80, padH + 26)
-      const drumBot = ctx.createLinearGradient(bx, by, bx, by + padH + 20)
-      drumBot.addColorStop(0, 'rgba(20,20,18,0.34)'); drumBot.addColorStop(0.28, 'rgba(20,20,18,0)')
-      drumBot.addColorStop(0.68, 'rgba(34,36,28,0)'); drumBot.addColorStop(1, 'rgba(22,24,18,0.52)')
-      ctx.fillStyle = drumBot; ctx.fillRect(bx - 40, by, 80, padH + 26)
-      // Arched machicolation corbels wrapping the bastion collar!
-      for (let ci = -3; ci <= 3; ci++) {
-        ctx.fillStyle = sl.dark ? 'rgba(14,16,20,0.72)' : 'rgba(54,52,46,0.62)'
-        ctx.beginPath(); ctx.ellipse(bx + ci * 10, by + 18, 3.6, 5.2, 0, 0, Math.PI * 2); ctx.fill()
-      }
-      ctx.restore()
-      ctx.strokeStyle = sl.dark ? '#282c32' : '#706d62'; ctx.lineWidth = 1.4
-      ctx.beginPath(); ctx.moveTo(bx - 36, by); ctx.lineTo(bx - 37, by + padH)
-      ctx.ellipse(bx, by + padH, 37, 22, 0, Math.PI, 0, true); ctx.lineTo(bx + 36, by); ctx.stroke()
-
-      // Carved stone cornice coping collar + weathered flagstone Trebuchet platform deck!
-      ctx.fillStyle = pats ? pats.pave : '#dbd7c8'
-      ctx.strokeStyle = sl.dark ? '#484c52' : '#7a766a'; ctx.lineWidth = 2.2
-      ctx.beginPath(); ctx.ellipse(bx, by, 38, 25, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
-      // Subtle recessed rim stone ring
-      ctx.strokeStyle = 'rgba(245, 240, 226, 0.72)'; ctx.lineWidth = 1.4
-      ctx.beginPath(); ctx.ellipse(bx, by - 1, 35, 22.5, 0, 0, Math.PI * 2); ctx.stroke()
-
-      // Heavy oak-and-iron siege turntable ring embedded flush in the stone bastion deck!
-      const occupied = !!trebUnitOnSlot(ts.id)
-      ctx.strokeStyle = occupied ? 'rgba(84, 66, 44, 0.45)' : 'rgba(104, 78, 46, 0.78)'
-      ctx.lineWidth = 3.2
-      ctx.beginPath(); ctx.ellipse(bx, by, 24, 15, 0, 0, Math.PI * 2); ctx.stroke()
-      ctx.strokeStyle = occupied ? 'rgba(140, 146, 152, 0.4)' : 'rgba(154, 162, 170, 0.72)'
-      ctx.lineWidth = 1.4
-      ctx.beginPath(); ctx.ellipse(bx, by, 21.5, 13.2, 0, 0, Math.PI * 2); ctx.stroke()
-      if (!occupied) {
-        // Crossed oak turntable runner beams awaiting a Wall Trebuchet!
-        ctx.strokeStyle = 'rgba(108, 82, 48, 0.65)'; ctx.lineWidth = 2.4
-        ctx.beginPath()
-        ctx.moveTo(bx - 16, by); ctx.lineTo(bx + 16, by)
-        ctx.moveTo(bx, by - 10); ctx.lineTo(bx, by + 10)
-        ctx.stroke()
-      }
+      ctx.beginPath(); ctx.ellipse(ts.x, ts.y - eTop, 38, 25, 0, 0, Math.PI * 2)
+      ctx.fill(); ctx.stroke()
     }
   }
-
-  // 5. Photorealistic Low Ashlar Corner Bastion Piers at wall ends (NO cartoon blue-hat pegs!
-  //    Full Gondor Watchtowers (2.png) embed directly onto these exact corner bastions!)
-  if (!ghost && progress >= 0.92) {
-    for (const aEndPt of [sl.a0, sl.a1]) {
-      // Skip corner pier if a full Wall-Embedded Watchtower (k=2) occupies this junction!
-      const hasTowerHere = MT_TOWER_SLOTS.some(ts => ts.wallIdx === sl.wallIdx && Math.abs(angDiff(aEndPt, ts.a)) < 0.08 && towerUnitOnSlot(ts.id))
-      if (hasTowerHere) continue
-      const p = pt(rOut - 2, aEndPt, eTop), pw = 20, ph = 20
-      ctx.save()
-      ctx.beginPath(); ctx.rect(p.x - pw / 2, p.y - ph, pw, ph + 7); ctx.clip()
-      ctx.fillStyle = pats ? (sl.dark ? pats.black : pats.white) : '#ccc8bc'
-      ctx.fillRect(p.x - pw / 2, p.y - ph, pw, ph + 7)
-      const pg = ctx.createLinearGradient(p.x - pw / 2, 0, p.x + pw / 2, 0)
-      pg.addColorStop(0, 'rgba(26,30,36,0.42)'); pg.addColorStop(0.65, 'rgba(255,250,236,0.14)'); pg.addColorStop(1, 'rgba(40,40,36,0.22)')
-      ctx.fillStyle = pg; ctx.fillRect(p.x - pw / 2, p.y - ph, pw, ph + 7)
-      ctx.restore()
-      ctx.strokeStyle = sl.dark ? '#2b2e34' : '#747166'; ctx.lineWidth = 1.1
-      ctx.strokeRect(p.x - pw / 2, p.y - ph, pw, ph + 7)
-      // Twin chunky 3D merlon crown atop the stone corner bastion pier!
-      drawStoneMerlon3D(ctx, p.x - 5.5, p.y - ph + 2, 9, 8, 3.5, sl.dark, false, true)
-      drawStoneMerlon3D(ctx, p.x + 5.5, p.y - ph + 2, 9, 8, 3.5, sl.dark, false, true)
-    }
-  }
-
-  // 6. Cracks & battle damage scorch marks when below 65% HP
-  if (!ghost && hpFrac < 0.65) {
-    const mp = pt(rOut, sl.aMid, eBot + fullH * 0.5)
-    ctx.strokeStyle = '#1a1612'; ctx.lineWidth = 2.4
-    ctx.beginPath(); ctx.moveTo(mp.x - 10, mp.y - 12); ctx.lineTo(mp.x - 2, mp.y); ctx.lineTo(mp.x + 8, mp.y + 11); ctx.stroke()
-  }
-
-  // 7. Archer garrison badge when archers are mounted or wall is selected
-  if (!ghost && (selected || archers > 0)) {
-    const bp = pt(rOut, sl.aMid, eTop + 20)
-    ctx.fillStyle = 'rgba(14, 24, 36, 0.85)'
-    ctx.strokeStyle = selected ? '#7ae2ff' : '#d8c27a'; ctx.lineWidth = 1.3
-    ctx.beginPath(); ctx.roundRect(bp.x - 26, bp.y - 10, 52, 18, 4); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = archers > 0 ? '#9cf5c8' : '#dbe8f5'
-    ctx.font = 'bold 10px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText('🏹 ' + archers + '/' + sl.maxArchers, bp.x, bp.y - 1)
-  }
-
   ctx.restore()
 }
 
@@ -807,14 +672,14 @@ function drawWallAndTrebGuides() {
 }
 
 function pickCityPoint(raw) {
-  if (!raw || Math.abs(raw.x - MT.x) > 960 || Math.abs(raw.y - MT.y) > 920) return raw
-  const p4 = { x: raw.x, y: raw.y + 196 }
+  if (!raw || Math.abs(raw.x - MT.x) > 960 || Math.abs(raw.y - MT.y) > 980) return raw
+  const p4 = { x: raw.x, y: raw.y + 276 }
   if (mtLevelAt(p4) === 4 && (isOnProwDeck(p4) || mtPolar(p4).r <= 182)) return p4
-  const p3 = { x: raw.x, y: raw.y + 140 }, pol3 = mtPolar(p3)
+  const p3 = { x: raw.x, y: raw.y + 194 }, pol3 = mtPolar(p3)
   if (pol3.r >= 198 && pol3.r <= 368 && !mtIsMountainBack(pol3.a, pol3.r) && !isInProwCliffWall(p3)) return p3
-  const p2 = { x: raw.x, y: raw.y + 88 }, pol2 = mtPolar(p2)
+  const p2 = { x: raw.x, y: raw.y + 118 }, pol2 = mtPolar(p2)
   if (pol2.r >= 370 && pol2.r <= 556 && !mtIsMountainBack(pol2.a, pol2.r) && !isInProwCliffWall(p2)) return p2
-  const p1 = { x: raw.x, y: raw.y + 36 }, pol1 = mtPolar(p1)
+  const p1 = { x: raw.x, y: raw.y + 38 }, pol1 = mtPolar(p1)
   if (pol1.r >= 558 && pol1.r <= 768 && !mtIsMountainBack(pol1.a, pol1.r)) return p1
   return raw
 }

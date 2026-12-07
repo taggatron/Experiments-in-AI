@@ -21,8 +21,16 @@ function rebuildNavGrid() {
   for (let i = 0; i < terrainType.length; i++) {
     let val = (bin.charCodeAt(i >> 2) >> ((i & 3) * 2)) & 3
     const p = centre(i)
-    if (val === 0 && typeof mtIsWallBlocked === 'function' && mtIsWallBlocked(p)) val = 3
-    // Keep all Minas Tirith stairways & level terraces cleanly open even near mountain foothills!
+    const pol = typeof mtPolar === 'function' ? mtPolar(p) : null
+    if (pol && pol.r <= 790) {
+      // Inside Minas Tirith's exact footprint, use authoritative multi-level obtuse mountain & wall geometry!
+      if (typeof mtIsWallBlocked === 'function' && mtIsWallBlocked(p)) {
+        val = (typeof mtIsMountainBack === 'function' && mtIsMountainBack(pol.a, pol.r)) ? 2 : 3
+      } else {
+        val = 0
+      }
+    }
+    // Keep all Minas Tirith stairways & Jutting Prow Deck cleanly open!
     if (typeof mtStairAt === 'function' && mtStairAt(p)) val = 0
     if (typeof isOnProwDeck === 'function' && isOnProwDeck(p)) val = 0
     terrainType[i] = val
@@ -292,7 +300,7 @@ function terrainOffset(u) {
   return (u?.depth || 0) * 8 - elev
 }
 
-const MINAS_TIRITH_CENTER = { x: 2220, y: 1260 }
+const MINAS_TIRITH_CENTER = { x: 2000, y: 1070 }
 const MINAS_TIRITH_RADIUS = 790
 function inMinasTirithCity(p) {
   return typeof mtLevelAt === 'function' ? mtLevelAt(p) >= 1 : dist(p, MINAS_TIRITH_CENTER) <= MINAS_TIRITH_RADIUS

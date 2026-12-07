@@ -14,7 +14,7 @@ GAME_DIR = Path('LOTR/game')
 W, H = 7200, 4000
 CELL = 25
 COLS, ROWS = W // CELL, H // CELL  # 288 x 160
-MT_X, MT_Y = 2220.0, 1260.0
+MT_X, MT_Y = 2000.0, 1070.0
 
 rng = np.random.default_rng(2027)
 
@@ -192,15 +192,23 @@ def main():
     canvas = base_grass * (1.0 - keep_heartland[:, :, None]) + sampled * keep_heartland[:, :, None]
 
     # ---- 3. MOUNT MINDOLLUIN CLIFF MASK & HIGHLAND LIMESTONE APRON ----
-    mtn_y_cut = 860.0 + 185.0 * np.exp(-((X - 1540.0) / 560.0) ** 2) - 210.0 * smoothstep(2620.0, 3450.0, X)
-    mtn_x_mask = smoothstep(560.0, 1120.0, X + n_detail * 140.0) * (1.0 - smoothstep(2920.0, 3680.0, X + n_detail * 140.0))
-    mtn_y_mask = 1.0 - smoothstep(mtn_y_cut - 175.0, mtn_y_cut + 190.0, Y + n_detail * 120.0)
-    city_d = np.hypot((X - MT_X) / 1.12, (Y - MT_Y) / 0.84)
-    mtn_block_mask = np.clip(mtn_x_mask * mtn_y_mask * smoothstep(640.0, 845.0, city_d + n_detail * 45.0), 0.0, 1.0)
+    # Match the real sweeping NE + central + SW Mount Mindolluin mountain ridges on pelennor_base_v3!
+    mtn_y_cut = 940.0 + 480.0 * np.exp(-((X - 1220.0) / 520.0) ** 2) - 210.0 * smoothstep(2540.0, 3360.0, X)
+    mtn_x_mask = smoothstep(520.0, 1040.0, X + n_detail * 120.0) * (1.0 - smoothstep(2760.0, 3480.0, X + n_detail * 120.0))
+    mtn_y_mask = 1.0 - smoothstep(mtn_y_cut - 165.0, mtn_y_cut + 175.0, Y + n_detail * 110.0)
+    city_dx = X - MT_X
+    city_dy = (Y - MT_Y) / 0.72
+    city_r = np.hypot(city_dx, city_dy)
+    city_a = np.arctan2(city_dy, city_dx)
+    # Keep the entire obtuse Minas Tirith city amphitheatre (-0.82 .. +2.58, r <= 795) 100% walkable!
+    in_city_fan = (city_r <= 805.0) & (city_a >= -0.82) & (city_a <= 2.58)
+    in_summit = city_r <= 210.0
+    mtn_block_mask = np.clip(mtn_x_mask * mtn_y_mask * (~(in_city_fan | in_summit)).astype(np.float32), 0.0, 1.0)
 
-    apron_mask = (1.0 - smoothstep(700.0, 980.0, city_d + n_detail * 65.0)) * (1.0 - mtn_block_mask * 0.78)
+    city_d = np.hypot((X - MT_X) / 1.12, (Y - MT_Y) / 0.84)
+    apron_mask = (1.0 - smoothstep(680.0, 940.0, city_d + n_detail * 65.0)) * (1.0 - mtn_block_mask * 0.85)
     limestone = np.array([186.0, 174.0, 142.0], dtype=np.float32) * (0.90 + 0.14 * n_detail[:, :, None] + 0.06 * n_blades[:, :, None])
-    canvas = canvas * (1.0 - apron_mask[:, :, None] * 0.34) + limestone * (apron_mask[:, :, None] * 0.34)
+    canvas = canvas * (1.0 - apron_mask[:, :, None] * 0.28) + limestone * (apron_mask[:, :, None] * 0.28)
 
     # ---- 4. EXTEND PELENNOR MUDDY BATTLE ROADS SMOOTHLY TO DISTANT OSGILIATH QUAYS ----
     rcx = river_center_x(Y)

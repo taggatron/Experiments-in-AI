@@ -12,7 +12,7 @@ const eagleArt = img('eagle.png'), wagonArt = img('wagon.png'), corsairArt = img
 const D = [
   // Good Buildings (0..7) — sized crisply to fit Levels 1, 2, 3 & 4 Summit of Multi-Level Minas Tirith!
   ['Minas Tirith Citadel', 238, 2600, 0, 0, 0, 0, 0, 0],           // 0 (Level 4 Summit + Tower of Ecthelion!)
-  ['The Great Gate',       196, 1450, 0, 210, 18, 160, 100, 12],   // 1 (Outer Black Wall Breach)
+  ['The Great Gate',       218, 1450, 0, 210, 18, 160, 100, 12],   // 1 (Outer Black Wall Breach)
   ['Gondor Watchtower',     76,  520, 0, 320, 26, 95, 60, 7],      // 2
   ['Gondor Barracks',      138,  950, 0, 0, 0, 120, 60, 10],       // 3
   ['Archery Range',        134,  850, 0, 0, 0, 115, 55, 9],        // 4
@@ -374,14 +374,14 @@ function setupBattlefield(newMode = 'mordor') {
 
   if (newMode === 'gondor') {
     started = false
-    cam = { x: 2340, y: 1320 }; zoom = 1; sel = [base]
+    cam = { x: MT.x + 120, y: MT.y + 60 }; zoom = 1; sel = [base]
   } else {
     // 1P Sauron (DEFAULT!) or 2P Battle: Sauron crosses the distant River Anduin onto the Ruins of Osgiliath!
     started = true
     const drop1 = { x: 5115, y: 2250 } // Osgiliath Central Quay (West Bank!)
     const drop2 = { x: 4865, y: 2780 } // Osgiliath South Landing (West Bank!)
     eco.mordor.cam = { x: 5150, y: 2380 }; eco.mordor.zoom = 1
-    eco.gondor.cam = { x: 2340, y: 1320 }; eco.gondor.zoom = 1; eco.gondor.sel = [base]
+    eco.gondor.cam = { x: MT.x + 120, y: MT.y + 60 }; eco.gondor.zoom = 1; eco.gondor.sel = [base]
     cam = { ...eco.mordor.cam }; zoom = 1; sel = []
     if (typeof spawnBargeLanding === 'function') {
       spawnBargeLanding(drop1.x, drop1.y, [22, 22, 23, 23, 23, 24, 25, 25], { watch: false, autoTransform: false, firstMordor: true })
@@ -985,7 +985,7 @@ function shadow(u) {
 }
 
 function sprite(u) {
-  const k = u.k, w = (k === 2 && u.wallTowerSlotId) ? 88 : D[k][1], a = art[k], h = w * (a.naturalHeight || 1) / (a.naturalWidth || 1)
+  const k = u.k, w = (k === 2 && u.wallTowerSlotId) ? 96 : D[k][1], a = art[k], h = w * (a.naturalHeight || 1) / (a.naturalWidth || 1)
   // Curved Multi-Level Minas Tirith Wall Segment (k=37): render full 3D curved battlements + HP bar!
   if (k === 37 && u.wallSlotId && typeof drawCurvedWallArc === 'function') {
     const sl = wallSlotById(u.wallSlotId)
@@ -1091,8 +1091,8 @@ function draw() {
   if (buildingMode() && GOOD_CITY_BUILDINGS.has(+mode)) {
     const ct = MT || MINAS_TIRITH_CENTER
     c.save(); c.setLineDash([10 / s, 7 / s]); c.strokeStyle = '#ffe8a8aa'; c.lineWidth = 2.2 / s
-    for (const [r, el] of [[642, 36], [452, 88], [274, 140]]) {
-      c.beginPath(); c.ellipse(ct.x, ct.y - el, r, r * .72, 0, -.85, Math.PI + .72); c.stroke()
+    for (const [r, el] of [[642, 38], [452, 118], [274, 194]]) {
+      c.beginPath(); c.ellipse(ct.x, ct.y - el, r, r * .72, 0, -0.80, 2.70); c.stroke()
     }
     c.restore()
   }
@@ -1101,10 +1101,10 @@ function draw() {
   if (greatGates().length > 0 && citadel()) {
     const ct = citadel(), p = .6 + .4 * Math.sin(t * 2.2)
     c.save(); c.globalAlpha = .16 * p; c.strokeStyle = '#e8f4ff'; c.lineWidth = 3.5 / s
-    c.beginPath(); c.ellipse(ct.x, ct.y - 176, 178, 108, 0, 0, Math.PI * 2); c.stroke(); c.restore()
+    c.beginPath(); c.ellipse(ct.x, ct.y - 252, 178, 108, 0, 0, Math.PI * 2); c.stroke(); c.restore()
   }
 
-  const visible = units.filter(u => Math.abs(u.x - cam.x) < W / (2 * s) + 520 && Math.abs(u.y - cam.y) < (H - T - B) / (2 * s) + 520)
+  const visible = units.filter(u => Math.abs(u.x - cam.x) < W / (2 * s) + 540 && Math.abs(u.y - cam.y) < (H - T - B) / (2 * s) + 540)
   for (const u of visible) if (typeof mtLevelAt !== 'function' || mtLevelAt(u) < 4) shadow(u)
   if (typeof drawDeathFalls === 'function') drawDeathFalls()
 
@@ -1114,28 +1114,50 @@ function draw() {
     if (p) traders.push({ ...p, route })
   }
 
-  // Layer Minas Tirith Ring Walls cleanly beneath mounted Archers & Wall Trebuchets perched on top of them!
-  const wallVisible = visible.filter(u => u.k === 37).sort((a, b) => (b.wallLvl || 1) - (a.wallLvl || 1) || a.y - b.y)
+  // Exact unified 3D painter's sort across double-height walls, stepped Prow, Watchtowers, Trebuchets & troops!
+  const wallYMap = new Map()
+  for (const u of visible) if (u.k === 37 && u.wallSlotId) wallYMap.set(u.wallSlotId, u.y)
+  function drawSortY(o) {
+    if (o.isProw) return o.y
+    if (o.k === 37) return o.y
+    if (o.mountedWallId) {
+      const wu = units.find(v => v.id === o.mountedWallId)
+      return Math.max(o.y, wu ? wu.y : o.y) + 32
+    }
+    if (o.k === 38 && o.trebSlotId && typeof trebSlotById === 'function') {
+      const ts = trebSlotById(o.trebSlotId)
+      const wy = ts ? (wallYMap.get(ts.wallSlotId) ?? o.y) : o.y
+      return Math.max(o.y, wy) + 36
+    }
+    if (o.k === 2 && o.wallTowerSlotId && typeof towerSlotById === 'function') {
+      const ts = towerSlotById(o.wallTowerSlotId)
+      let wy = o.y
+      if (ts && ts.wallIds) for (const wid of ts.wallIds) wy = Math.max(wy, wallYMap.get(wid) ?? -1e9)
+      return Math.max(o.y, wy) + 44
+    }
+    if (o.k === 1) return o.y + 42
+    return o.y
+  }
+
   const lowerItems = [
-    ...visible.filter(u => u.k !== 37 && !isFlying(u) && (typeof mtLevelAt !== 'function' || mtLevelAt(u) < 4)),
+    ...visible.filter(u => !isFlying(u) && (typeof mtLevelAt !== 'function' || mtLevelAt(u) < 4)),
     ...traders.filter(tr => !tr.air),
-    ...(typeof OSGILIATH_RUINS !== 'undefined' ? OSGILIATH_RUINS.filter(r => Math.abs(r.x - cam.x) < W / (2 * s) + 380 && Math.abs(r.y - cam.y) < (H - T - B) / (2 * s) + 380).map(r => ({ ...r, isRuin: true })) : [])
-  ].sort((a, b) => (a.y + (a.mountedWallId || a.k === 38 || a.wallTowerSlotId ? 24 : 0)) - (b.y + (b.mountedWallId || b.k === 38 || b.wallTowerSlotId ? 24 : 0)))
+    ...(typeof OSGILIATH_RUINS !== 'undefined' ? OSGILIATH_RUINS.filter(r => Math.abs(r.x - cam.x) < W / (2 * s) + 380 && Math.abs(r.y - cam.y) < (H - T - B) / (2 * s) + 380).map(r => ({ ...r, isRuin: true })) : []),
+    ...(typeof drawMinasTirithProw === 'function' ? [{ isProw: true, y: (typeof MT !== 'undefined' ? MT.y : 1070) + 240 }] : [])
+  ].sort((a, b) => drawSortY(a) - drawSortY(b))
 
   const summitItems = visible.filter(u => !isFlying(u) && typeof mtLevelAt === 'function' && mtLevelAt(u) === 4).sort((a, b) => a.y - b.y)
   const flyingVisible = [...visible.filter(u => isFlying(u)), ...traders.filter(tr => tr.air)].sort((a, b) => a.y - b.y)
 
-  for (const wU of wallVisible) sprite(wU)
-  if (typeof drawWallAndTrebGuides === 'function') drawWallAndTrebGuides()
   for (const L of landings) drawLandingOne(L)
   for (const o of lowerItems) {
-    if (o.isRuin) drawOsgiliathRuin(o)
+    if (o.isProw) drawMinasTirithProw()
+    else if (o.isRuin) drawOsgiliathRuin(o)
     else if (o.route) drawTrader(o.route, o)
     else sprite(o)
   }
+  if (typeof drawWallAndTrebGuides === 'function') drawWallAndTrebGuides()
 
-  // Draw the dramatic towering Jutting Prow Cliff Pier projecting boldly OVER Levels 1–3!
-  if (typeof drawMinasTirithProw === 'function') drawMinasTirithProw()
   // Draw Level 4 Citadel Summit (Tower of Ecthelion + heroes/troops on Summit & Jutting Prow Deck!)
   for (const u of summitItems) shadow(u)
   for (const u of summitItems) sprite(u)
@@ -1244,9 +1266,9 @@ function minimap() {
   if (typeof MT !== 'undefined') {
     m.save()
     m.strokeStyle = '#efeae0'; m.lineWidth = 1.6; m.fillStyle = 'rgba(235,230,218,0.34)'
-    m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 755 * mx, 755 * .72 * my, 0, 0, Math.PI * 2); m.fill(); m.stroke()
-    m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 545 * mx, 545 * .72 * my, 0, 0, Math.PI * 2); m.stroke()
-    m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 360 * mx, 360 * .72 * my, 0, 0, Math.PI * 2); m.stroke()
+    m.beginPath(); m.moveTo(MT.x * mx, MT.y * my); m.ellipse(MT.x * mx, MT.y * my, 755 * mx, 755 * .72 * my, 0, -0.80, 2.70); m.closePath(); m.fill(); m.stroke()
+    m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 545 * mx, 545 * .72 * my, 0, -0.80, 2.70); m.stroke()
+    m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 360 * mx, 360 * .72 * my, 0, -0.80, 2.70); m.stroke()
     m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 190 * mx, 190 * .72 * my, 0, 0, Math.PI * 2); m.stroke()
     m.restore()
   }
@@ -2062,7 +2084,7 @@ window.addEventListener('DOMContentLoaded', () => {
 function advance(ms) { while (ms > 0) { const dt = Math.min(1 / 30, ms / 1000); tick(dt); ms -= dt * 1000 } draw() }
 window.advanceTime = advance
 window.render_game_to_text = () => JSON.stringify({
-  coordinates: '7200x4000, upper left (0,0), Minas Tirith at (2220,1260)',
+  coordinates: '7200x4000, upper left (0,0), Minas Tirith at (2000,1070)',
   matchMode, activeSide, t, wave, next, paused, end,
   greatGates: greatGates().length,
   wallsBuilt: units.filter(u => u.k === 37 && !u.build && u.h > 0).length,

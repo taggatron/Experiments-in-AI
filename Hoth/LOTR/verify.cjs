@@ -71,7 +71,7 @@ const outDir = path.resolve(__dirname, 'art-raw')
       const s3a = MT_CITY_SLOTS.find(sl => sl.lvl === 3 && sl.a > 2.4)
       const vL1 = validSite(s1a, 3), vL2 = validSite(s2a, 4), vL3 = validSite(s3a, 7)
 
-      const climber = add(33, 3020, 1680) // Level 0 Pelennor outside Great Gate!
+      const climber = add(33, MT.x + 800, MT.y + 420) // Level 0 Pelennor outside Great Gate!
       const visited = new Set([mtLevelAt(climber)])
       climber.goal = { x: MT.x, y: MT.y + 30 } // Level 4 Summit
       for (let i = 0; i < 52; i++) {
@@ -207,8 +207,8 @@ const outDir = path.resolve(__dirname, 'art-raw')
       const legMounted = !!leg.mountedWallId
 
       // Verify Wall Parapet Cover (45% damage reduction vs Orc Archer arrow)!
-      const orcArch = add(25, 3160, 1520)
-      const groundArch = add(19, 3040, 1520)
+      const orcArch = add(25, MT.x + 940, MT.y + 260)
+      const groundArch = add(19, MT.x + 820, MT.y + 260)
       const dmgGround = dealDamage(orcArch, groundArch, 20)
       const dmgMounted = sampleArch ? dealDamage(orcArch, sampleArch, 20) : 20
       const mountedRangeBonus = sampleArch ? mtRangeBonus(sampleArch) : 0
@@ -217,9 +217,9 @@ const outDir = path.resolve(__dirname, 'art-raw')
       // AND Wall Trebuchets hurl flaming stone boulders across the Pelennor Fields!
       started = true
       const assaultPts = [
-        [29, 3140, 1690], [28, 3240, 1580], [26, 3090, 1600], [26, 3150, 1780],
-        [23, 3050, 1650], [23, 3080, 1730], [24, 3120, 1540], [25, 3200, 1660],
-        [30, 3080, 1460], [35, 3190, 1720]
+        [29, MT.x + 920, MT.y + 430], [28, MT.x + 1020, MT.y + 320], [26, MT.x + 870, MT.y + 340], [26, MT.x + 930, MT.y + 520],
+        [23, MT.x + 830, MT.y + 390], [23, MT.x + 860, MT.y + 470], [24, MT.x + 900, MT.y + 280], [25, MT.x + 980, MT.y + 400],
+        [30, MT.x + 860, MT.y + 200], [35, MT.x + 970, MT.y + 460]
       ]
       for (const [k, x, y] of assaultPts) add(k, x, y)
       // Also put Gandalf the White on the Jutting Prow!
@@ -313,13 +313,28 @@ const outDir = path.resolve(__dirname, 'art-raw')
       const builtWallTowers = units.filter(u => u.k === 2 && u.wallTowerSlotId && !u.build)
       const gateWall = wallUnitOnSlot('w1_se')
       tour = null; mode = ''; sel = gateWall ? [gateWall] : []
-      // Exact high-res close-up framing of Gatehouse, Wall Watchtowers, Walls, Pavements, Staircases & Jutting Prow!
-      cam = { x: MT.x + 410, y: MT.y + 150 }; zoom = 1.24; view(); draw()
-      return { builtWallTowers: builtWallTowers.length, lvls: [...new Set(builtWallTowers.map(w => w.wallTowerLvl))].sort() }
+      // Exact high-res close-up framing of Gatehouse, Wall Watchtowers, Double-Height Walls & Stepped Jutting Prow!
+      cam = { x: MT.x + 360, y: MT.y + 115 }; zoom = 1.16; view(); draw()
+      return {
+        builtWallTowers: builtWallTowers.length,
+        lvls: [...new Set(builtWallTowers.map(w => w.wallTowerLvl))].sort(),
+        wallAtlasLoaded: !!(mtArt.walls && mtArt.walls.naturalWidth > 1000 && typeof MT_WALL_ATLAS !== 'undefined' && Object.keys(MT_WALL_ATLAS).length === 13),
+        wallHeights: [MT_WALLS[0].wallTop - MT_WALLS[0].elevTop, MT_WALLS[1].wallTop - MT_WALLS[1].elevTop, MT_WALLS[2].wallTop - MT_WALLS[2].elevTop],
+        obtuseMountainCheck: mtIsMountainBack(-2.2, 500) && mtIsMountainBack(3.0, 500) && mtIsMountainBack(-1.1, 500) && !mtIsMountainBack(0.56, 500) && !mtIsMountainBack(2.4, 500)
+      }
     })
-    console.log('9. Wall Watchtowers Built Across Levels 1-3:', JSON.stringify(step9))
-    if (step9.builtWallTowers < 5 || step9.lvls.length < 3) throw new Error('Expected >=5 wall towers across L1-L3: ' + JSON.stringify(step9))
+    console.log('9. Wall Watchtowers + Double-Height Wall Atlas + Obtuse Mountain Wedge:', JSON.stringify(step9))
+    if (step9.builtWallTowers < 5 || step9.lvls.length < 3 || !step9.wallAtlasLoaded || step9.wallHeights[0] < 60 || !step9.obtuseMountainCheck) {
+      throw new Error('Expected >=5 wall towers + loaded double-height wall atlas + obtuse mountain check: ' + JSON.stringify(step9))
+    }
     await page.screenshot({ path: path.join(outDir, 'v5_photoreal_minas_tirith_closeup.png') })
+
+    // 9b. Capture full Minas Tirith nestled inside the original Mount Mindolluin mountain range!
+    await page.evaluate(() => {
+      tour = null; mode = ''; sel = []
+      cam = { x: MT.x + 40, y: MT.y + 40 }; zoom = 0.72; view(); draw()
+    })
+    await page.screenshot({ path: path.join(outDir, 'v6_obtuse_mountain_fit.png') })
 
     // 10. Full 7200x4000 Battlefield Overview
     await page.evaluate(() => {
