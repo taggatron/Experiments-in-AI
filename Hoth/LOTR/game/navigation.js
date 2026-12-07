@@ -36,7 +36,41 @@ function riverCenterXAt(y) {
   const yn = clamp(y / MH, 0, 1)
   return 4760 - 1380 * yn + 155 * Math.sin(yn * Math.PI * 2.15 + 0.35) - 65 * Math.sin(yn * Math.PI * 4.2)
 }
+function riverHalfWidthAt(y) {
+  const yn = clamp(y / MH, 0, 1)
+  const narrow = Math.exp(-(((yn - 0.56) / 0.14) ** 2))
+  return 295 - 48 * narrow + 28 * Math.sin(yn * Math.PI * 3.1)
+}
+function riverWestShoreX(y) { return riverCenterXAt(y) - riverHalfWidthAt(y) }
 function isWestOfRiver(p) { return p.x < riverCenterXAt(p.y) }
+
+// Snap cleanly to the nearest dry land cell STRICTLY ON THE WEST (Pelennor/Osgiliath) BANK of the River Anduin!
+function accessibleWestBank(p) {
+  if (openGround[tile(p)] && isWestOfRiver(p)) return { x: clamp(p.x, 30, MW - 30), y: clamp(p.y, 30, MH - 30) }
+  // Start just inland from the west shoreline and find nearest walkable west-bank tile
+  const target = { x: Math.min(p.x, riverWestShoreX(p.y) - 36), y: clamp(p.y, 60, MH - 60) }
+  let best = Infinity, out = { x: 3740, y: 1795 }
+  const cx = clamp(Math.floor(target.x / cell), 0, cols - 1)
+  const cy = clamp(Math.floor(target.y / cell), 0, rows - 1)
+  for (let rad = 0; rad <= 30; rad++) {
+    for (let dy = -rad; dy <= rad; dy++) {
+      const ny = cy + dy; if (ny < 0 || ny >= rows) continue
+      for (let dx = -rad; dx <= rad; dx++) {
+        if (rad > 0 && Math.abs(dx) !== rad && Math.abs(dy) !== rad) continue
+        const nx = cx + dx; if (nx < 0 || nx >= cols) continue
+        const idx = ny * cols + nx
+        if (openGround[idx]) {
+          const q = centre(idx)
+          if (!isWestOfRiver(q)) continue
+          const d = (target.x - q.x) ** 2 + (target.y - q.y) ** 2
+          if (d < best) { best = d; out = q }
+        }
+      }
+    }
+    if (best < Infinity) return out
+  }
+  return out
+}
 
 // Check if point is a valid Osgiliath / River Anduin west-bank landing shore for Mordor War Barges!
 function nearRiverWestBank(p, maxDist = 230) {
@@ -169,7 +203,7 @@ function trenchAt(p, r = 34, only = -1) {
   return best
 }
 
-const onFoot = u => [16, 17, 18, 19, 22, 23, 24, 25, 31, 32, 33, 34, 35].includes(u.k)
+const onFoot = u => [16, 17, 18, 19, 22, 23, 24, 25, 31, 32, 33, 34, 35, 36].includes(u.k)
 const trenchAnchor = u => ({ x: u.x, y: u.y + 8 })
 function trenchGoal(id, at) { const p = alongTrench(id, at); return { x: p.x, y: p.y - 8, line: id, at: p.at } }
 

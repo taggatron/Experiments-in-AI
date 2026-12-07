@@ -4,21 +4,21 @@ const $ = id => document.getElementById(id)
 const field = $('field'), c = field.getContext('2d'), m = $('map').getContext('2d')
 const img = src => Object.assign(new Image(), { src: typeof embeddedArt === 'undefined' ? src : embeddedArt[src] })
 const land = img('world.jpg')
-const art = Array.from({ length: 36 }, (_, i) => img(i + '.png'))
+const art = Array.from({ length: 37 }, (_, i) => img(i + '.png'))
 const eagleArt = img('eagle.png'), wagonArt = img('wagon.png'), corsairArt = img('corsair.png'), ironIconArt = img('iron-ingot.png')
 
 // Unit & Building Database D[k]:
 // [0:name, 1:drawWidth, 2:maxHP, 3:moveSpeed, 4:range, 5:damage, 6:goldCost, 7:ironCost, 8:buildSecs]
 const D = [
-  // Good Buildings (0..7)
-  ['Minas Tirith Citadel', 320, 2600, 0, 0, 0, 0, 0, 0],           // 0
-  ['The Great Gate',       220, 1450, 0, 210, 18, 160, 100, 12],   // 1
-  ['Gondor Watchtower',     84,  520, 0, 320, 26, 95, 60, 7],      // 2
-  ['Gondor Barracks',      195,  950, 0, 0, 0, 120, 60, 10],       // 3
-  ['Archery Range',        185,  850, 0, 0, 0, 115, 55, 9],        // 4
-  ['Stables of Rohan',     205,  950, 0, 0, 0, 150, 80, 11],       // 5
-  ['Siege Workshop',       195,  980, 0, 0, 0, 170, 95, 12],       // 6
-  ["Eagles' Eyrie",        178,  920, 0, 0, 0, 190, 110, 13],      // 7
+  // Good Buildings (0..7) — sized crisply to fit Levels 1, 2, 3 & 4 Summit of Multi-Level Minas Tirith!
+  ['Minas Tirith Citadel', 238, 2600, 0, 0, 0, 0, 0, 0],           // 0 (Level 4 Summit + Tower of Ecthelion!)
+  ['The Great Gate',       196, 1450, 0, 210, 18, 160, 100, 12],   // 1 (Outer Black Wall Breach)
+  ['Gondor Watchtower',     76,  520, 0, 320, 26, 95, 60, 7],      // 2
+  ['Gondor Barracks',      138,  950, 0, 0, 0, 120, 60, 10],       // 3
+  ['Archery Range',        134,  850, 0, 0, 0, 115, 55, 9],        // 4
+  ['Stables of Rohan',     144,  950, 0, 0, 0, 150, 80, 11],       // 5
+  ['Siege Workshop',       138,  980, 0, 0, 0, 170, 95, 12],       // 6
+  ["Eagles' Eyrie",        128,  920, 0, 0, 0, 190, 110, 13],      // 7
   // Neutral Resource (8)
   ['Supply Stockpile',      76,    1, 0, 0, 0, 0, 0, 0],           // 8
   // Mordor Buildings (9..15)
@@ -51,13 +51,14 @@ const D = [
   ['Legolas',               46,  470, 68, 365, 44, 250, 105, 10],  // 32 Good Lv2 (+Archery)
   ['Aragorn',               50,  660, 64,  64, 66, 350, 150, 12],  // 33 Good Lv3
   ['Gothmog',               52,  560, 54,  62, 50, 240, 100, 10],  // 34 Mordor Lv2
-  ['Witch-king of Angmar',  62,  760, 62,  78, 76, 360, 155, 12]   // 35 Mordor Lv3
+  ['Witch-king of Angmar',  62,  760, 62,  78, 76, 360, 155, 12],  // 35 Mordor Lv3
+  ['Gandalf the White',     52,  620, 62, 345, 52, 340, 145, 12]   // 36 Good Lv3 (2.5x vs Nazgûl!)
 ]
 
 const MORDOR_TYPES = new Set([9, 10, 11, 12, 13, 14, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35])
-const HERO_TYPES = new Set([31, 32, 33, 34, 35])
+const HERO_TYPES = new Set([31, 32, 33, 34, 35, 36])
 const GOOD_CITY_BUILDINGS = new Set([3, 4, 5, 6, 7])
-const RANGED_TYPES = new Set([1, 2, 14, 19, 21, 25, 27, 32])
+const RANGED_TYPES = new Set([1, 2, 14, 19, 21, 25, 27, 32, 36])
 const CAVALRY_TYPES = new Set([20])
 const BEAST_TYPES = new Set([26, 28])
 const SIEGE_TYPES = new Set([21, 27, 29])
@@ -81,8 +82,8 @@ function makeStats() {
 }
 function makeEco() {
   return {
-    mordor: { cash: 460, metal: 260, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, bargeCooldownAt: 0, cam: { x: 4040, y: 2180 }, zoom: 1, sel: [], stats: makeStats() },
-    gondor: { cash: 420, metal: 240, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, cam: { x: 2240, y: 1120 }, zoom: 1, sel: [], stats: makeStats() }
+    mordor: { cash: 460, metal: 260, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, bargeCooldownAt: 0, cam: { x: 3860, y: 1960 }, zoom: 1, sel: [], stats: makeStats() },
+    gondor: { cash: 420, metal: 240, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, cam: { x: 2120, y: 1120 }, zoom: 1, sel: [], stats: makeStats() }
   }
 }
 let eco = makeEco()
@@ -93,7 +94,7 @@ Object.defineProperties(window, {
 })
 
 let units = [], sel = [], shots = [], tracks = [], t = 0, wave = 0, next = 0, started = true, end = '', endScore = null
-let paused = false, mode = '', cam = { x: 4040, y: 2180 }, zoom = 1, W, H, T, B, s, drag, mouse = { x: 0, y: 0 }, keys = {}
+let paused = false, mode = '', cam = { x: 3860, y: 1960 }, zoom = 1, W, H, T, B, s, drag, mouse = { x: 0, y: 0 }, rawMouse = { x: 0, y: 0 }, keys = {}
 let toast, mark, selectPulse = null, lastClick = { time: 0, id: 0, k: -1, x: 0, y: 0, side: '' }, uid = 0, base = null
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
@@ -127,13 +128,13 @@ function add(k, x, y) {
   return u
 }
 
-// Strategic Supply Stockpiles across Pelennor Fields & lake approaches
+// Strategic Supply Stockpiles across Pelennor Fields & Osgiliath west bank (strictly on dry west land!)
 const CACHE_POINTS = [
-  [1840, 1160], [2680, 920], [1640, 1520],
-  [3140, 1220], [3440, 1780], [2620, 1980],
-  [3720, 2120], [4260, 1520], [4120, 960],
-  [2840, 2420], [1560, 2260], [1260, 1760],
-  [3380, 820],  [3860, 1360]
+  [1260, 1340], [1640, 1780], [2780, 940],
+  [3180, 1280], [3440, 1680], [2620, 1960],
+  [3450, 1940], [3260, 2360], [3780, 1180],
+  [2840, 2560], [1560, 2320], [920, 1940],
+  [3380, 740],  [2220, 2680]
 ]
 
 function setupBattlefield(newMode = 'mordor') {
@@ -153,44 +154,62 @@ function setupBattlefield(newMode = 'mordor') {
   if (typeof resetTrade === 'function') resetTrade()
   if (typeof resetAI === 'function') resetAI()
 
-  // ---- MINAS TIRITH (1/3 down from top, slightly left of horizontal centre!) ----
-  base = add(0, 2180, 960) // Minas Tirith Citadel at (38.9% X, 30.0% Y)
-  add(1, 2470, 1290)       // The Great Gate of Minas Tirith guarding the road convergence
-  add(2, 2190, 1345)       // West Gate Watchtower
-  add(2, 2715, 1175)       // East Gate Watchtower
+  // ---- MULTI-LEVEL MINAS TIRITH (1/3 down from top, slightly left of horizontal centre!) ----
+  // Level 4 Summit: Minas Tirith Citadel & soaring Tower of Ecthelion!
+  base = add(0, 2050, 1035)
+  // Outer Black-Stone Wall Great Gate breach facing southeast down the Osgiliath Causeway!
+  const gateP = mtPt(596, 0.56)
+  add(1, gateP.x, gateP.y)
+  // Flanking Watchtowers on Level 1 & Level 2!
+  const tw1 = mtPt(524, 0.96), tw2 = mtPt(364, 0.14)
+  add(2, tw1.x, tw1.y)
+  add(2, tw2.x, tw2.y)
 
-  // Gondor Masons ready to build city facilities in Minas Tirith
-  for (let i = 0; i < 3; i++) add(16, 2020 + i * 44, 1135 + (i % 2) * 26)
-  // Initial Minas Tirith Royal Garrison
-  for (let i = 0; i < 5; i++) add(17, 2320 + i * 36, 1380 - i * 14)
-  for (let i = 0; i < 3; i++) add(18, 2540 + i * 38, 1370 - i * 16)
+  // Gondor Masons on Level 1 & Level 2 ready to construct city buildings across Levels 1, 2 & 3!
+  const m1 = mtPt(514, 1.32), m2 = mtPt(514, 1.78), m3 = mtPt(360, 1.44)
+  add(16, m1.x, m1.y); add(16, m2.x, m2.y); add(16, m3.x, m3.y)
 
-  // In 1P Sauron mode, give Minas Tirith a starter Barracks so Gondor immediately fields defenders
-  // while Gondor AI constructs Archery Range, Stables of Rohan, Siege Workshop & Eagles' Eyrie!
-  if (newMode === 'mordor') {
-    add(3, 1920, 1085) // Gondor Barracks inside Minas Tirith
-    add(4, 2480, 985)  // Archery Range inside Minas Tirith
-    for (let i = 0; i < 4; i++) add(19, 2290 + i * 42, 1265 - i * 10)
-  } else {
-    // In 1P Gondor / 2P Battle: Gondor player must construct Barracks, Archery Range, Stables, Workshop, Eyrie!
-    add(19, 2380, 1240); add(19, 2550, 1220)
+  // Initial Minas Tirith Royal Garrison on Level 1 Lower Ward + Level 2 Terrace
+  for (let i = 0; i < 5; i++) {
+    const p = mtPt(526, 0.36 + i * 0.10)
+    add(17, p.x, p.y)
+  }
+  for (let i = 0; i < 3; i++) {
+    const p = mtPt(548, 0.44 + i * 0.11)
+    add(18, p.x, p.y)
   }
 
-  // Supply Stockpiles across Pelennor Fields
+  // In 1P Sauron (default): Minas Tirith begins with Barracks on Level 1 & Archery Range on Level 2
+  // so Gondor defends from elevated tiers while Gondor AI builds Stables, Workshop & Eagles' Eyrie on Levels 1–3!
+  if (newMode === 'mordor') {
+    const bSlot = MT_CITY_SLOTS.find(sl => sl.lvl === 1)
+    const aSlot = MT_CITY_SLOTS.find(sl => sl.lvl === 2)
+    add(3, bSlot.x, bSlot.y) // Gondor Barracks on Level 1!
+    add(4, aSlot.x, aSlot.y) // Archery Range on Level 2!
+    for (let i = 0; i < 4; i++) {
+      const p = mtPt(355, 0.90 + i * 0.22)
+      add(19, p.x, p.y) // Elevated Gondor Archers on Level 2!
+    }
+  } else {
+    // In 1P Gondor / 2P Battle: Gondor player builds Barracks, Archery Range, Stables, Workshop, Eyrie across Levels 1–3!
+    const a1 = mtPt(355, 1.05), a2 = mtPt(218, 1.15)
+    add(19, a1.x, a1.y); add(19, a2.x, a2.y)
+  }
+
+  // Supply Stockpiles across Pelennor Fields & Osgiliath
   for (const p of CACHE_POINTS) add(8, p[0], p[1])
 
   if (newMode === 'gondor') {
     started = false
-    cam = { x: 2240, y: 1120 }; zoom = 1; sel = [base]
+    cam = { x: 2120, y: 1120 }; zoom = 1; sel = [base]
   } else {
-    // 1P Sauron (DEFAULT!) or 2P Battle: Sauron arrives immediately across the surrounding lakes!
+    // 1P Sauron (DEFAULT!) or 2P Battle: Sauron crosses the River Anduin onto the Ruins of Osgiliath!
     started = true
-    const drop1 = { x: 4000, y: 2340 }
-    const drop2 = { x: 4410, y: 1900 }
-    eco.mordor.cam = { x: 4120, y: 2140 }; eco.mordor.zoom = 1
-    eco.gondor.cam = { x: 2240, y: 1120 }; eco.gondor.zoom = 1; eco.gondor.sel = [base]
-    cam = newMode === 'mordor' ? { ...eco.mordor.cam } : { ...eco.mordor.cam }
-    zoom = 1; sel = []
+    const drop1 = { x: 3775, y: 1790 } // Osgiliath Central Quay (West Bank!)
+    const drop2 = { x: 3560, y: 2245 } // Osgiliath South Landing (West Bank!)
+    eco.mordor.cam = { x: 3820, y: 1960 }; eco.mordor.zoom = 1
+    eco.gondor.cam = { x: 2120, y: 1120 }; eco.gondor.zoom = 1; eco.gondor.sel = [base]
+    cam = { ...eco.mordor.cam }; zoom = 1; sel = []
     if (typeof spawnBargeLanding === 'function') {
       spawnBargeLanding(drop1.x, drop1.y, [22, 22, 23, 23, 23, 24, 25, 25], { watch: false, autoTransform: false, firstMordor: true })
       spawnBargeLanding(drop2.x, drop2.y, [22, 23, 23, 24, 25, 26], { watch: false, autoTransform: false, firstMordor: false })
@@ -205,9 +224,9 @@ function startMatch(newMode) {
   if (typeof board !== 'undefined' && board?.open) board.close()
   setupBattlefield(newMode)
   say(newMode === 'mordor'
-    ? '1P Armies of Sauron · War Barges crossing the lakes — fortify your War Camp!'
+    ? '1P Armies of Sauron · War Barges crossing the River Anduin into Osgiliath — fortify your War Camp!'
     : newMode === 'gondor'
-      ? '1P Gondor & Rohan · Build Barracks, Archery Range & Stables in Minas Tirith!'
+      ? '1P Gondor & Rohan · Build Barracks, Archery Range & Stables across the levels of Minas Tirith!'
       : '2P Human Battle · Sauron vs Gondor · Press Tab to switch commander')
   if (typeof draw === 'function' && W) draw()
 }
@@ -308,7 +327,7 @@ function troopPrereqReason(side, k) {
 }
 
 function producesUnit(bk, uk) {
-  if (bk === 0) return [16, 31, 32, 33].includes(uk)
+  if (bk === 0) return [16, 31, 32, 33, 36].includes(uk)
   if (bk === 3) return [17, 18].includes(uk)
   if (bk === 4) return [19].includes(uk)
   if (bk === 5) return [20].includes(uk)
@@ -345,13 +364,24 @@ function train(k, source = null, side = activeSide, silent = false) {
 
 function spawnFrom(producer, k) {
   const side = unitSide(producer)
-  const offX = side === 'gondor' ? 92 : -104, offY = 74
-  const pos = isFlying({ k }) ? { x: producer.x + offX, y: producer.y + offY } : accessible({ x: producer.x + offX, y: producer.y + offY })
+  let pos
+  if (producer.k === 0) {
+    // Spawn on the Level 4 Summit Court of the Fountain (right beside the Citadel Stairway & Prow!)
+    pos = accessible({ x: producer.x + 56, y: producer.y + 42 })
+  } else if (side === 'gondor' && typeof mtLevelAt === 'function' && mtLevelAt(producer) >= 1) {
+    // Spawn cleanly onto the same Minas Tirith level terrace beside the building!
+    const pol = mtPolar(producer)
+    pos = accessible(mtPt(pol.r, pol.a + .14))
+  } else {
+    const offX = side === 'gondor' ? 88 : -102, offY = 70
+    pos = isFlying({ k }) ? { x: producer.x + offX, y: producer.y + offY } : accessible({ x: producer.x + offX, y: producer.y + offY })
+  }
   const u = add(k, pos.x, pos.y)
   if (eco[side]?.stats) eco[side].stats.trained++
-  const rx = pos.x + (side === 'gondor' ? 56 + (u.id % 5) * 26 : -64 - (u.id % 5) * 26)
-  const ry = pos.y + 34 + (u.id % 3) * 26
-  u.goal = isFlying(u) ? { x: rx, y: ry } : accessible({ x: rx, y: ry })
+  if (side === 'mordor') {
+    const rx = pos.x - 58 - (u.id % 5) * 24, ry = pos.y + 28 + (u.id % 3) * 24
+    u.goal = isFlying(u) ? { x: rx, y: ry } : accessible({ x: rx, y: ry })
+  }
   if (isHero(u) && side === activeSide) say(D[k][0] + ' has entered the Battle of Minas Tirith!')
   if (k === 29 && side === activeSide) say('GROND! The Hammer of the Underworld rolls forth!')
   if (k === 28 && side === activeSide) say('Mûmakil deployed! Right-click Mordor infantry onto it to board its howdah!')
@@ -405,6 +435,9 @@ function dealDamage(attacker, target, rawAmt) {
   // Riders of Rohan (20) deal 1.6x vs Archers & Siege Ballistas + Lance Charge burst!
   if (ak === 20 && (tk === 25 || tk === 27 || tk === 19 || tk === 21)) amt *= 1.6
   if (ak === 20 && attacker.chargeReady) { amt *= 1.65; attacker.chargeReady = false }
+  // Gandalf the White (36) deals massive smiting bonus damage vs Nazgûl Fellbeasts (2.5x) & Witch-king (2.0x)!
+  if (ak === 36 && tk === 30) amt *= 2.5
+  if (ak === 36 && tk === 35) amt *= 2.0
   // Legolas (32) deals 1.65x vs Mûmakil, Trolls & Nazgûl!
   if (ak === 32 && (BEAST_TYPES.has(tk) || tk === 30)) amt *= 1.65
   // Gimli (31) deals 1.5x vs Trolls & Mûmakil, takes 40% less damage
@@ -464,10 +497,12 @@ function tick(dt) {
     let [, , , speed, range, damage] = D[u.k]
     const side = unitSide(u), friends = side === 'gondor' ? allies : foes, enemies = side === 'gondor' ? foes : allies
     if ((u.k === 19 || u.k === 25) && inTrench(u)) range += 85
+    if (typeof mtRangeBonus === 'function') range += mtRangeBonus(u)
     // Hero & Nazgûl aura modifiers
     let rateBoost = typeof heroAuraRate === 'function' ? heroAuraRate(u, friends) : 1
-    // Nazgûl Black Breath dread aura slows nearby Good troops' attack rate by 18%
-    if (!u.enemy && foes.some(f => (f.k === 30 || f.k === 35) && dist(u, f) <= 185)) rateBoost *= .82
+    // Nazgûl Black Breath dread aura slows nearby Good troops' attack rate by 18% (negated by Gandalf the White!)
+    const shieldedByGandalf = !u.enemy && friends.some(f => f.k === 36 && f.h > 0 && dist(u, f) <= 270)
+    if (!u.enemy && !shieldedByGandalf && foes.some(f => (f.k === 30 || f.k === 35) && dist(u, f) <= 185)) rateBoost *= .82
     if (u.rapidUntil > t) rateBoost *= 2.4
     if (u.frenzyUntil > t) { rateBoost *= 1.35; speed *= 1.28 }
     u.cd -= dt * rateBoost
@@ -699,7 +734,8 @@ function view() {
   const a = W / 2 / s, b = vh / 2 / s
   cam.x = clamp(cam.x, a, MW - a); cam.y = clamp(cam.y, b, MH - b)
 }
-const world = e => ({ x: cam.x + (e.clientX - W / 2) / s, y: cam.y + (e.clientY - (H + T - B) / 2) / s })
+const rawWorld = e => ({ x: cam.x + (e.clientX - W / 2) / s, y: cam.y + (e.clientY - (H + T - B) / 2) / s })
+const world = e => { const r = rawWorld(e); return typeof pickCityPoint === 'function' ? pickCityPoint(r) : r }
 function ellipse(x, y, a, b, color, stroke) {
   c.beginPath(); c.ellipse(x, y, Math.max(.1, a), Math.max(.1, b), 0, 0, Math.PI * 2)
   c.fillStyle = color; c.fill()
@@ -744,6 +780,9 @@ function sprite(u) {
     c.save()
     if (u.k === 9 && u.transform) {
       drawTransformingBarge(c, u, u.x - w / 2, y - h, w, h, t)
+    } else if (u.k === 9 && typeof drawBargeWithBridge === 'function') {
+      c.translate(u.x, u.y + h * .26)
+      drawBargeWithBridge(c, w, h, 1, t, u.id)
     } else if (u.build) {
       c.globalAlpha = .38; paintSprite(c, a, u.x - w / 2, y - h, w, h); c.globalAlpha = 1
       c.beginPath(); c.rect(u.x - w / 2, y - h * (1 - u.build / D[k][8]), w, h); c.clip()
@@ -793,25 +832,29 @@ function draw() {
   if (typeof drawLakeSparkles === 'function') drawLakeSparkles()
   drawTracks()
   if (typeof drawCraters === 'function') drawCraters()
+  // Render High-Resolution Multi-Level Minas Tirith Terraces, Black Outer Wall & Carved Marble Stairways!
+  if (typeof drawMinasTirithBase === 'function') drawMinasTirithBase()
   drawWorkOrders()
 
-  // Show Minas Tirith city build boundary when placing a Good city building!
+  // Show Minas Tirith multi-level terrace highlights when placing a Good city building!
   if (buildingMode() && GOOD_CITY_BUILDINGS.has(+mode)) {
-    const ct = citadel() || MINAS_TIRITH_CENTER
-    c.save(); c.setLineDash([12 / s, 8 / s]); c.strokeStyle = '#ffe8a8aa'; c.lineWidth = 2.4 / s
-    c.beginPath(); c.arc(ct.x, ct.y, MINAS_TIRITH_RADIUS, 0, Math.PI * 2); c.stroke()
-    c.fillStyle = '#ffe8a80d'; c.fill(); c.restore()
+    const ct = MT || MINAS_TIRITH_CENTER
+    c.save(); c.setLineDash([10 / s, 7 / s]); c.strokeStyle = '#ffe8a8aa'; c.lineWidth = 2.2 / s
+    for (const [r, el] of [[512, 30], [358, 74], [218, 118]]) {
+      c.beginPath(); c.ellipse(ct.x, ct.y - el, r, r * .72, 0, -.85, Math.PI + .72); c.stroke()
+    }
+    c.restore()
   }
 
-  // Draw Minas Tirith protective Great Gate Bulwark aura when Gate stands
+  // Draw Minas Tirith protective Great Gate Bulwark aura around Summit Citadel when Gate stands
   if (greatGates().length > 0 && citadel()) {
     const ct = citadel(), p = .6 + .4 * Math.sin(t * 2.2)
-    c.save(); c.globalAlpha = .16 * p; c.strokeStyle = '#e8f4ff'; c.lineWidth = 4 / s
-    c.beginPath(); c.ellipse(ct.x, ct.y + 20, 195, 115, 0, 0, Math.PI * 2); c.stroke(); c.restore()
+    c.save(); c.globalAlpha = .16 * p; c.strokeStyle = '#e8f4ff'; c.lineWidth = 3.5 / s
+    c.beginPath(); c.ellipse(ct.x, ct.y - 144, 155, 92, 0, 0, Math.PI * 2); c.stroke(); c.restore()
   }
 
-  const visible = units.filter(u => Math.abs(u.x - cam.x) < W / (2 * s) + 380 && Math.abs(u.y - cam.y) < (H - T - B) / (2 * s) + 380)
-  for (const u of visible) shadow(u)
+  const visible = units.filter(u => Math.abs(u.x - cam.x) < W / (2 * s) + 420 && Math.abs(u.y - cam.y) < (H - T - B) / (2 * s) + 420)
+  for (const u of visible) if (typeof mtLevelAt !== 'function' || mtLevelAt(u) < 4) shadow(u)
   if (typeof drawDeathFalls === 'function') drawDeathFalls()
 
   const traders = []
@@ -819,13 +862,30 @@ function draw() {
     const p = tradePosition(route)
     if (p) traders.push({ ...p, route })
   }
-  const groundVisible = [...visible.filter(u => !isFlying(u)), ...traders.filter(tr => !tr.air)]
-    .sort((a, b) => a.y - b.y)
-  const flyingVisible = [...visible.filter(u => isFlying(u)), ...traders.filter(tr => tr.air)]
-    .sort((a, b) => a.y - b.y)
+
+  // Separate Level 0–3 ground objects + Osgiliath Ruin landmarks from Level 4 Summit + Jutting Prow objects!
+  const lowerItems = [
+    ...visible.filter(u => !isFlying(u) && (typeof mtLevelAt !== 'function' || mtLevelAt(u) < 4)),
+    ...traders.filter(tr => !tr.air),
+    ...(typeof OSGILIATH_RUINS !== 'undefined' ? OSGILIATH_RUINS.filter(r => Math.abs(r.x - cam.x) < W / (2 * s) + 380 && Math.abs(r.y - cam.y) < (H - T - B) / (2 * s) + 380).map(r => ({ ...r, isRuin: true })) : [])
+  ].sort((a, b) => a.y - b.y)
+
+  const summitItems = visible.filter(u => !isFlying(u) && typeof mtLevelAt === 'function' && mtLevelAt(u) === 4).sort((a, b) => a.y - b.y)
+  const flyingVisible = [...visible.filter(u => isFlying(u)), ...traders.filter(tr => tr.air)].sort((a, b) => a.y - b.y)
 
   for (const L of landings) drawLandingOne(L)
-  for (const o of groundVisible) { if (o.route) drawTrader(o.route, o); else sprite(o) }
+  for (const o of lowerItems) {
+    if (o.isRuin) drawOsgiliathRuin(o)
+    else if (o.route) drawTrader(o.route, o)
+    else sprite(o)
+  }
+
+  // Draw the dramatic towering Jutting Prow Cliff Pier projecting boldly OVER Levels 1–3!
+  if (typeof drawMinasTirithProw === 'function') drawMinasTirithProw()
+  // Draw Level 4 Citadel Summit (Tower of Ecthelion + heroes/troops on Summit & Jutting Prow Deck!)
+  for (const u of summitItems) shadow(u)
+  for (const u of summitItems) sprite(u)
+
   drawSalvage()
   if (typeof drawProjectiles === 'function') drawProjectiles()
   if (typeof drawExplosions === 'function') drawExplosions()
@@ -846,27 +906,36 @@ function draw() {
   }
   if (buildingMode()) {
     const k = +mode
+    const ok = validSite(mouse, k)
     sprite({ ...mouse, k, h: D[k][2], build: D[k][8], enemy: MORDOR_TYPES.has(k) })
-    ellipse(mouse.x, mouse.y, D[k][1] * .48, D[k][1] * .22, 'transparent', validSite(mouse, k) ? '#3be090' : '#ea4035')
+    const elOff = terrainOffset({ x: mouse.x, y: mouse.y })
+    ellipse(mouse.x, mouse.y + elOff, D[k][1] * .46, D[k][1] * .21, 'transparent', ok ? '#3be090' : '#ea4035')
+    if (typeof mtLevelAt === 'function' && mtLevelAt(mouse) >= 1) {
+      const lv = mtLevelAt(mouse)
+      c.save(); c.translate(mouse.x, mouse.y + elOff - 55); c.scale(1 / s, 1 / s)
+      c.font = 'bold 12px Arial'; c.textAlign = 'center'
+      const lbl = ok ? 'Minas Tirith Level ' + lv + (lv >= 2 ? ' (+' + (lv === 3 ? 95 : 55) + ' range)' : ' — Lower Ward') : 'Blocked (wall / stairs / prow)'
+      c.fillStyle = '#0f1822e0'; c.fillRect(-102, -12, 204, 22)
+      c.fillStyle = ok ? '#8ef5be' : '#ff8c7a'; c.fillText(lbl, 0, 3); c.restore()
+    }
   }
   if (bargeDropMode()) {
     const ok = validBargeSite(mouse)
-    c.save(); c.globalAlpha = .58
-    if (art[9].naturalWidth) {
-      const w = D[9][1], h = w * art[9].height / art[9].width
-      paintSprite(c, art[9], mouse.x - w / 2, mouse.y - h * .72, w, h)
-    }
+    c.save(); c.globalAlpha = .62
+    const w = D[9][1], h = w * 423 / 438
+    c.translate(mouse.x, mouse.y)
+    if (typeof drawBargeWithBridge === 'function') drawBargeWithBridge(c, w, h, 1, t, 0)
     c.restore()
-    ellipse(mouse.x, mouse.y, 130, 62, ok ? '#ff983820' : '#dc3b3222', ok ? '#ffbe55' : '#e03e34')
+    ellipse(mouse.x, mouse.y, 125, 58, ok ? '#ff983820' : '#dc3b3222', ok ? '#ffbe55' : '#e03e34')
   }
   if (powerMode() && typeof drawPowerPreview === 'function') drawPowerPreview()
   if (drag?.moved && drag.box) {
-    const w = mouse.x - drag.x, h = mouse.y - drag.y
+    const w = rawMouse.x - drag.x, h = rawMouse.y - drag.y
     c.save()
     c.fillStyle = activeSide === 'mordor' ? '#ff642824' : '#58d8ff24'; c.fillRect(drag.x, drag.y, w, h)
     c.strokeStyle = activeSide === 'mordor' ? '#4a1810' : '#0a3852'; c.lineWidth = 3 / s; c.strokeRect(drag.x, drag.y, w, h)
     c.strokeStyle = activeSide === 'mordor' ? '#ff9452' : '#80f0ff'; c.lineWidth = 1.5 / s; c.strokeRect(drag.x, drag.y, w, h)
-    for (const u of boxedUnits(drag, mouse)) ellipse(u.x, u.y + terrainOffset(u), 7 / s, 4 / s, activeSide === 'mordor' ? '#ff844888' : '#5ce4ff88', '#14181e')
+    for (const u of boxedUnits(drag, rawMouse)) ellipse(u.x, u.y + terrainOffset(u), 7 / s, 4 / s, activeSide === 'mordor' ? '#ff844888' : '#5ce4ff88', '#14181e')
     c.restore()
   }
   drawEmbers(d)
@@ -880,6 +949,15 @@ function minimap() {
     const g = miniLand.getContext('2d'); g.fillStyle = '#15303d'; g.fillRect(0, 0, 420, 240); g.globalAlpha = .82; g.drawImage(land, 0, 0, 420, 240); miniLand.ready = true
   }
   m.drawImage(miniLand, 0, 0)
+  // Crisp concentric Multi-Level Minas Tirith marker on minimap
+  if (typeof MT !== 'undefined') {
+    m.save()
+    m.strokeStyle = '#efeae0'; m.lineWidth = 1.6; m.fillStyle = 'rgba(235,230,218,0.34)'
+    m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 595 * mx, 595 * .72 * my, 0, 0, Math.PI * 2); m.fill(); m.stroke()
+    m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 360 * mx, 360 * .72 * my, 0, 0, Math.PI * 2); m.stroke()
+    m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 150 * mx, 150 * .72 * my, 0, 0, Math.PI * 2); m.stroke()
+    m.restore()
+  }
   for (const u of units) {
     m.fillStyle = isHero(u) ? '#ffe04d' : u.enemy ? '#ff552e' : u.k === 8 ? '#ffcf58' : '#7ae8ff'
     const r = isHero(u) ? 4.5 : !D[u.k][3] ? 4.8 : u.k === 28 || u.k === 29 ? 4.2 : 2.8
@@ -964,7 +1042,8 @@ const UNIT_DESC = [
   'Elven Hero · +65% vs Mûmakil/Nazgûl · Starlight Arrow Volley [Q]',
   'King Elessar · Royal Aura · Army of the Dead [Q]',
   'Mordor Lieutenant · Siege Rally · Warhorn Barrage [Q]',
-  'Lord of the Nazgûl · Dread Aura · Morgul Doom & Black Breath [Q]'
+  'Lord of the Nazgûl · Dread Aura · Morgul Doom & Black Breath [Q]',
+  'Level 3 White Wizard · 2.5x vs Nazgûl & 2x vs Witch-king · Light of Valinor [Q]'
 ]
 
 function hud() {
@@ -1011,7 +1090,7 @@ function hud() {
     $('shieldStatus').style.color = gc ? '#9ce6ff' : '#ff8c72'
   }
   const upg = eco[side].upgrade
-  put('baseTierStatus', (dark ? 'War Camp' : 'Citadel') + ' Level ' + eco[side].baseLevel + ' / 3' + (upg ? ' · Upgrading (' + Math.ceil(upg.left) + 's)' : eco[side].baseLevel === 1 ? ' · Upgrade to unlock Heroes' : eco[side].baseLevel === 2 ? ' · Lv 3 unlocks ' + (dark ? 'Witch-king' : 'Aragorn') : ' · All Heroes unlocked'))
+  put('baseTierStatus', (dark ? 'War Camp' : 'Citadel') + ' Level ' + eco[side].baseLevel + ' / 3' + (upg ? ' · Upgrading (' + Math.ceil(upg.left) + 's)' : eco[side].baseLevel === 1 ? ' · Upgrade to unlock Heroes' : eco[side].baseLevel === 2 ? ' · Lv 3 unlocks ' + (dark ? 'Witch-king' : 'Aragorn & Gandalf') : ' · All Heroes unlocked'))
 
   put('r0', Math.floor(eco[side].cash)); put('r1', Math.floor(eco[side].metal)); put('r2', pop(side) + '/' + cap(side))
   put('time', clock(t)); put('pause', paused ? '▶' : 'Ⅱ')
@@ -1056,7 +1135,7 @@ function hud() {
   const owned = u && isOwned(u, side)
   const chainSig = BARGE_CHAIN.map(ck => units.some(v => v.k === ck && !v.build && v.h > 0) ? 1 : 0).join('')
   const goodSig = [3, 4, 5, 6, 7].map(gk => hasGoodBuilding(gk) ? 1 : 0).join('')
-  const heroSig = [31, 32, 33, 34, 35].map(hk => units.some(v => v.k === hk && v.h > 0) ? 1 : 0).join('')
+  const heroSig = [31, 32, 33, 34, 35, 36].map(hk => units.some(v => v.k === hk && v.h > 0) ? 1 : 0).join('')
   const pCd = u && isHero(u) ? heroReady(u) : 0
   const cargoSig = u?.k === 28 ? (u.cargo?.length || 0) : 0
   const twSig = (u?.k === 2 || u?.k === 14) ? (u.rapidUntil > t ? 'A' : (u.rapidCd || 0) > t ? Math.ceil(u.rapidCd - t) : 'R') : ''
@@ -1125,7 +1204,7 @@ function hud() {
       btn('<span class="badge">Lake</span><img alt="" src="' + art[9].src + '">Call War Barge<span>' + (bCd ? bCd + 's cooldown' : '◉ 140 &nbsp; ◈ 65') + '</span>', () => {
         if (bCd) return say('Next War Barge ready in ' + bCd + 's')
         mode = mode === 'barge' ? '' : 'barge'
-        if (mode) say('Click any beach along the surrounding lakes to land a Mordor War Barge')
+        if (mode) say('Click any landing shore along the River Anduin / Ruins of Osgiliath')
       }, 'Send an Orc War Barge across the surrounding lakes with 1 Pioneer, 2 Warriors & 1 Archer', 'card' + (mode === 'barge' ? ' active' : ''), bCd > 0)
       btn('<img alt="" src="' + corsairArt.src + '">Black Sails<span>Earn gold</span>', openTrade, 'Commission Mordor & Corsair lake tribute routes', 'card')
       addUpgradeAndHeroCards(btn, u, 'mordor')
@@ -1208,10 +1287,10 @@ function addUpgradeAndHeroCards(btn, hq, side) {
   const lvl = eco[side].baseLevel, upg = eco[side].upgrade
   if (lvl < 3 && typeof BASE_UPGRADES !== 'undefined') {
     const nxt = lvl + 1, cfg = BASE_UPGRADES[nxt]
-    const unlockLabel = side === 'gondor' ? (nxt === 2 ? 'Gimli & Legolas' : 'Aragorn') : (nxt === 2 ? 'Gothmog' : 'Witch-king')
+    const unlockLabel = side === 'gondor' ? (nxt === 2 ? 'Gimli & Legolas' : 'Aragorn & Gandalf') : (nxt === 2 ? 'Gothmog' : 'Witch-king')
     btn('<span class="badge">Lv ' + nxt + '</span><img alt="" src="' + art[hq.k].src + '">' + (upg ? 'Upgrading...' : 'Upgrade Lv ' + nxt) + '<span>' + (upg ? Math.ceil(upg.left) + 's left' : '◉ ' + cfg.gold + ' &nbsp; ◈ ' + cfg.iron) + '</span>', () => startBaseUpgrade(side), 'Upgrade to Level ' + nxt + ': +' + cfg.hpBonus + ' HP, faster tribute & unlocks ' + unlockLabel, 'card upgrade', !!upg)
   }
-  const heroKs = side === 'gondor' ? [31, 32, 33] : [34, 35]
+  const heroKs = side === 'gondor' ? [31, 32, 33, 36] : [34, 35]
   for (const hk of heroKs) {
     const info = typeof HERO_INFO !== 'undefined' ? HERO_INFO[hk] : null
     if (!info) continue
@@ -1220,7 +1299,7 @@ function addUpgradeAndHeroCards(btn, hq, side) {
     const lockMsg = canTrainHero(side, hk)
     const unlocked = !lockMsg || !!alive
     const status = alive ? 'Active · Locate' : inQ ? 'Summoning...' : lockMsg ? (lvl < info.reqLevel ? 'Needs Lv ' + info.reqLevel : 'Needs ' + D[info.reqBuilding][0].replace('Gondor ', '')) : '◉ ' + D[hk][6] + ' &nbsp; ◈ ' + D[hk][7]
-    btn('<span class="badge">Hero Lv' + info.reqLevel + '</span><img alt="" src="' + art[hk].src + '">' + D[hk][0].replace(' of Angmar', '') + '<span>' + status + '</span>', () => {
+    btn('<span class="badge">Hero Lv' + info.reqLevel + '</span><img alt="" src="' + art[hk].src + '">' + D[hk][0].replace(' of Angmar', '').replace(' the White', '') + '<span>' + status + '</span>', () => {
       if (alive) { cam = { x: alive.x, y: alive.y }; sel = [alive]; view() }
       else train(hk, hq, side)
     }, D[hk][0] + ' · ' + info.powerName + ' (' + info.passive + ')', 'card hero' + (!unlocked ? ' locked' : ''), !unlocked || inQ)
@@ -1338,20 +1417,23 @@ function hit(p) {
     const w = D[u.k][1], a = art[u.k], h = a?.naturalWidth ? w * a.height / a.width : 48
     const lift = isFlying(u) ? 72 : 0
     const y = u.y + terrainOffset(u) - lift
-    return Math.abs(p.x - u.x) < Math.max(18 / s, w * .48) && p.y > y - h * .76 - 14 / s && p.y < y + h * .3 + 12 / s
+    // Compare against raw screen-world point pRaw (passed via p._raw or p)
+    const pt = p._raw || p
+    return Math.abs(pt.x - u.x) < Math.max(18 / s, w * .48) && pt.y > y - h * .76 - 14 / s && pt.y < y + h * .3 + 12 / s
   })
 }
 
 function validSite(p, k) {
   const side = MORDOR_TYPES.has(k) ? 'mordor' : 'gondor'
   const hq = factionBase(side)
-  // Good production buildings MUST be built inside the City of Minas Tirith!
-  if (GOOD_CITY_BUILDINGS.has(k) && !inMinasTirithCity(p)) return false
-  const inRange = (hq && dist(hq, p) <= 1350)
-    || sel.some(w => isEngineer(w) && unitSide(w) === side && dist(w, p) <= 720)
-    || units.some(b => unitSide(b) === side && !D[b.k][3] && b.h > 0 && dist(b, p) <= 620)
+  // Good production buildings MUST be built cleanly on Level 1, Level 2, or Level 3 of Minas Tirith!
+  if (typeof mtValidBuildSpot === 'function' && !mtValidBuildSpot(p, k)) return false
+  if (side === 'mordor' && typeof mtLevelAt === 'function' && mtLevelAt(p) >= 1) return false
+  const inRange = (hq && dist(hq, p) <= 1450)
+    || sel.some(w => isEngineer(w) && unitSide(w) === side && dist(w, p) <= 800)
+    || units.some(b => unitSide(b) === side && !D[b.k][3] && b.h > 0 && dist(b, p) <= 680)
   return isEngineer(sel[0]) && unitSide(sel[0]) === side && inRange
-    && !units.some(v => !isFlying(v) && dist(p, v) < (D[k][1] + D[v.k][1]) * .42)
+    && !units.some(v => !isFlying(v) && (!D[v.k][3] || unitSide(v) !== side) && dist(p, v) < (D[k][1] + D[v.k][1]) * .40)
     && !trenchAt(p, 22) && openGround[tile(p)] && p.y >= 70 && p.y <= MH - 70 && p.x >= 70 && p.x <= MW - 70
 }
 
@@ -1420,19 +1502,19 @@ function cancelDrag() { drag = null; cursor() }
 
 field.onpointerdown = e => {
   tracking = null; if (drag || !e.isPrimary) return
-  e.preventDefault(); tour = null; field.setPointerCapture(e.pointerId); mouse = world(e)
-  drag = { ...mouse, id: e.pointerId, button: e.button, box: e.button === 0 && (boxMode || e.shiftKey), lastX: e.clientX, lastY: e.clientY, threshold: e.pointerType === 'touch' ? 9 : 5, moved: false }
+  e.preventDefault(); tour = null; field.setPointerCapture(e.pointerId); rawMouse = rawWorld(e); mouse = world(e)
+  drag = { ...rawMouse, id: e.pointerId, button: e.button, box: e.button === 0 && (boxMode || e.shiftKey), lastX: e.clientX, lastY: e.clientY, threshold: e.pointerType === 'touch' ? 9 : 5, moved: false }
   cursor()
 }
 field.onpointermove = e => {
-  if (!drag) { mouse = world(e); return }
+  if (!drag) { rawMouse = rawWorld(e); mouse = world(e); return }
   if (e.pointerId !== drag.id) return
   const dx = e.clientX - drag.lastX, dy = e.clientY - drag.lastY
   if (!drag.moved && Math.hypot(dx, dy) < drag.threshold) return
   if (!drag.moved && drag.button === 0 && e.shiftKey) drag.box = true
   drag.moved = true; drag.lastX = e.clientX; drag.lastY = e.clientY
   if (!drag.box && drag.button !== 2) { cam.x -= dx / s; cam.y -= dy / s; view() }
-  mouse = world(e); cursor()
+  rawMouse = rawWorld(e); mouse = world(e); cursor()
 }
 field.onpointercancel = field.onlostpointercapture = e => { if (drag?.id === e.pointerId) cancelDrag() }
 
@@ -1448,10 +1530,10 @@ function resetClickTrack() { lastClick = { time: 0, id: 0, k: -1, x: 0, y: 0, si
 field.onpointerup = e => {
   if (drag?.id !== e.pointerId) return
   field.onpointermove(e)
-  const a = drag, p = world(e); cancelDrag()
+  const a = drag, rPt = rawWorld(e), p = typeof pickCityPoint === 'function' ? pickCityPoint(rPt) : rPt; p._raw = rPt; cancelDrag()
   if (a.button === 1) return
   if (a.moved && a.box) {
-    resetClickTrack(); sel = boxedUnits(a, p); mode = ''; setBox(false)
+    resetClickTrack(); sel = boxedUnits(a, rPt); mode = ''; setBox(false)
     if (sel.length && typeof SFX !== 'undefined') SFX.ui('select_group', { side: activeSide })
     hud(); return
   }

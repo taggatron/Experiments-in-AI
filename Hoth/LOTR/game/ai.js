@@ -40,7 +40,9 @@ function tickHeroAI(side) {
     for (const f of foes) {
       if (dist(h, f) > info.range) continue
       let score = 0
-      for (const e of foes) if (dist(e, f) <= info.radius) score += isHero(e) ? 3 : (e.k === 28 || e.k === 29) ? 3 : 1
+      for (const e of foes) if (dist(e, f) <= info.radius) {
+        score += (h.k === 36 && (e.k === 30 || e.k === 35)) ? 5 : isHero(e) ? 3 : (e.k === 28 || e.k === 29) ? 3 : 1
+      }
       if (score > bestScore) { bestScore = score; best = f }
     }
     if (best && bestScore >= 2) castHeroPower(h, best)
@@ -97,7 +99,8 @@ function tickGondorAI() {
     if (eco.gondor.cash >= cfg.gold + 70 && eco.gondor.metal >= cfg.iron + 40) startBaseUpgrade('gondor', true)
   }
   if (ct.queue.length < 1 && pop('gondor') + queuedCount('gondor') < cap('gondor')) {
-    if (eco.gondor.baseLevel >= 3 && !canTrainHero('gondor', 33) && eco.gondor.cash >= D[33][6] && eco.gondor.metal >= D[33][7]) train(33, ct, 'gondor', true)
+    if (eco.gondor.baseLevel >= 3 && !canTrainHero('gondor', 36) && eco.gondor.cash >= D[36][6] && eco.gondor.metal >= D[36][7]) train(36, ct, 'gondor', true)
+    else if (eco.gondor.baseLevel >= 3 && !canTrainHero('gondor', 33) && eco.gondor.cash >= D[33][6] && eco.gondor.metal >= D[33][7]) train(33, ct, 'gondor', true)
     else if (eco.gondor.baseLevel >= 2 && !canTrainHero('gondor', 32) && eco.gondor.cash >= D[32][6] && eco.gondor.metal >= D[32][7]) train(32, ct, 'gondor', true)
     else if (eco.gondor.baseLevel >= 2 && !canTrainHero('gondor', 31) && eco.gondor.cash >= D[31][6] && eco.gondor.metal >= D[31][7]) train(31, ct, 'gondor', true)
     else if (masons.length < 3 && eco.gondor.cash >= D[16][6]) train(16, ct, 'gondor', true)

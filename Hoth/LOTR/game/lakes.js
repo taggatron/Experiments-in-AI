@@ -6,13 +6,13 @@
 const bargeHullArt = img('barge_hull.png')
 const bargeArt = img('9.png')
 
-// Prime landing slips along the Ruins of Osgiliath & River Anduin west bank
+// Prime landing slips squarely on the WEST (Pelennor/Osgiliath) shore of the River Anduin!
 const RIVER_SITES = [
-  { x: 3860, y: 1795, name: 'Osgiliath Central Quay' },
-  { x: 3630, y: 2255, name: 'Osgiliath South Landing' },
-  { x: 4165, y: 1210, name: 'North Osgiliath Ford' },
-  { x: 3340, y: 2745, name: 'Harlond River Slip' },
-  { x: 4445, y: 585,  name: 'Cair Andros Crossing' }
+  { x: 3775, y: 1790, name: 'Osgiliath Central Quay' },
+  { x: 3560, y: 2245, name: 'Osgiliath South Landing' },
+  { x: 4075, y: 1245, name: 'North Osgiliath Ford' },
+  { x: 3255, y: 2740, name: 'Harlond River Slip' },
+  { x: 4335, y: 615,  name: 'Cair Andros Crossing' }
 ]
 const BARGE_CHAIN = [10, 11, 12, 13]
 let landings = [], tour = null
@@ -220,7 +220,8 @@ function drawTransformingBarge(c, u, x, y, w, h, t) {
 }
 
 function spawnBargeLanding(x, y, unitKs, opts = {}) {
-  const beach = accessible({ x, y })
+  // Always beach cleanly on the WEST (Pelennor/Osgiliath) riverbank so the barge's prow & bridge land ON DRY LAND!
+  const beach = typeof accessibleWestBank === 'function' ? accessibleWestBank({ x, y }) : accessible({ x, y })
   const approach = findRiverApproach(beach)
   const cargo = []
   // Crossing takes 3.7s, bridge lowers from 3.7s to 4.7s -> troops march straight down lowered bridge at 4.85s!

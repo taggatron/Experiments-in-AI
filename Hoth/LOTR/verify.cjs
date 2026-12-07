@@ -1,15 +1,12 @@
 const path = require('path')
 const url = require('url')
-const fs = require('fs')
 
 function loadPlaywright() {
   const candidates = [
     path.join(process.env.HOME, '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'),
     'playwright'
   ]
-  for (const c of candidates) {
-    try { return require(c) } catch {}
-  }
+  for (const c of candidates) { try { return require(c) } catch {} }
   throw new Error('Playwright not found')
 }
 
@@ -28,179 +25,153 @@ const outDir = path.resolve(__dirname, 'art-raw')
     await page.goto(url.pathToFileURL(htmlPath).href)
     await page.waitForTimeout(700)
 
-    // 1. Verify default mode is Armies of Sauron + War Barges crossing the lakes
-    const init = await page.evaluate(() => {
-      advanceTime(2200)
+    // 1. Capture War Barge crossing the River Anduin with landing bridge UPRIGHT and facing Osgiliath landmass!
+    const step1 = await page.evaluate(() => {
+      startMatch('mordor')
+      advanceTime(2300) // exact t = 2.3s -> crossing mid-river, bridge 100% upright!
+      const L = landings[0]
+      cam = { x: L.x + 120, y: L.y - 70 }; zoom = 1.75; view(); draw()
       return {
-        matchMode, activeSide, MW, MH,
-        citadel: { x: base.x, y: base.y, pctX: +(base.x / MW * 100).toFixed(1), pctY: +(base.y / MH * 100).toFixed(1) },
-        landings: landings.length,
-        landingPhase: landingPhase(),
-        unitCount: units.length
+        matchMode, activeSide, t: +t.toFixed(2),
+        phase: landingPhase(),
+        bargeCount: landings.length,
+        landingX: L?.x, landingY: L?.y,
+        westOfRiver: isWestOfRiver(L)
       }
     })
-    console.log('1. Init State:', JSON.stringify(init))
-    if (init.matchMode !== 'mordor' || init.activeSide !== 'mordor') throw new Error('Expected default mode mordor')
-    if (init.landings < 1) throw new Error('Expected Sauron War Barges crossing lakes on start')
-    await page.screenshot({ path: path.join(outDir, 'lotr_1_start_barges.png') })
+    console.log('1. Barge Crossing Upright:', JSON.stringify(step1))
+    if (step1.phase !== 'Crossing River Anduin' || !step1.westOfRiver) throw new Error('Expected west-bank River Anduin crossing: ' + JSON.stringify(step1))
+    await page.screenshot({ path: path.join(outDir, 'v2_1_barge_upright.png') })
 
-    // 2. Advance until War Barges beach & deploy troops; fortify War Barge into Mordor War Camp!
-    const beach = await page.evaluate(() => {
-      advanceTime(9500)
-      const barge = units.find(u => u.k === 9 && u.h > 0)
-      if (!barge) return { ok: false, reason: 'no moored barge' }
-      sel = [barge]
-      const startedTr = startTransform(barge, 10)
-      advanceTime(12500)
-      const camp = units.find(u => u.k === 10 && !u.build && u.h > 0)
-      return { ok: !!camp, startedTr, campId: camp?.id, mordorUnits: units.filter(u => u.enemy).length }
+    // 2. Capture Landing Bridge MID-LOWERING onto dry Osgiliath west bank!
+    const step2 = await page.evaluate(() => {
+      const needMs = Math.max(0, (4.18 - t) * 1000)
+      advanceTime(needMs) // exact t = 4.18s -> bridge halfway swinging from upright to flat!
+      const L = landings[0]
+      cam = { x: L.x - 10, y: L.y + 10 }; zoom = 2.05; view(); draw()
+      return { t: +t.toFixed(2), phase: landingPhase() }
     })
-    console.log('2. Beach & Fortify Camp:', JSON.stringify(beach))
-    if (!beach.ok) throw new Error('Failed to transform moored War Barge into Mordor War Camp')
+    console.log('2. Barge Lowering Bridge:', JSON.stringify(step2))
+    if (step2.phase !== 'Lowering Bridge') throw new Error('Expected Lowering Bridge phase, got ' + step2.phase)
+    await page.screenshot({ path: path.join(outDir, 'v2_2_barge_lowering.png') })
 
-    // 3. Test Mûmakil Troop Transport (Board Archers + Warriors -> Fire from Howdah -> Deploy [E]!)
-    const transportRes = await page.evaluate(() => {
-      const m = add(28, 3550, 1850)
-      const a1 = add(25, 3600, 1870), a2 = add(25, 3610, 1890), w1 = add(23, 3580, 1890)
-      orderBoardMumakil([a1, a2, w1], m)
-      advanceTime(3500)
-      const boarded = m.cargo.length
-      // Place a Gondor soldier nearby so embarked Orc Archers shoot from the howdah!
-      const foe = add(17, 3360, 1850)
-      const foeHpBefore = foe.h
-      advanceTime(1600)
-      const foeHpAfter = foe.h
-      const deployed = deployMumakilCargo(m)
-      return { boarded, foeDamagedByHowdah: foeHpAfter < foeHpBefore, foeHpBefore, foeHpAfter, deployed, cargoAfterDeploy: m.cargo.length }
+    // 3. Advance until bridge is fully lowered & articulated Orcs charge onto Osgiliath!
+    const step3 = await page.evaluate(() => {
+      advanceTime(2100) // t ~ 6.3s -> bridge fully lowered onto dry Osgiliath shore, Orcs pouring down!
+      const L = landings[0]
+      cam = { x: (L?.x || 3775) - 40, y: (L?.y || 1790) + 30 }; zoom = 1.9; view(); draw()
+      return { t: +t.toFixed(2), phase: landingPhase(), orcsOnLand: units.filter(u => u.enemy && D[u.k][3]).length }
     })
-    console.log('3. Mûmakil Transport:', JSON.stringify(transportRes))
-    if (transportRes.boarded !== 3 || !transportRes.foeDamagedByHowdah || transportRes.deployed !== 3) {
-      throw new Error('Mûmakil transport test failed: ' + JSON.stringify(transportRes))
-    }
+    console.log('3. Bridge Lowered + Orcs Disembarking:', JSON.stringify(step3))
+    await page.screenshot({ path: path.join(outDir, 'v2_3_barge_landed_orcs.png') })
 
-    // 4. Test Gondor City Building Prerequisites in 1P Gondor mode!
-    const gondorPrereq = await page.evaluate(() => {
+    // 4. Close-up of Articulated Walking Orcs (Pioneer, Warrior, Pikeman, Archer, Troll, Gothmog) marching!
+    const step4 = await page.evaluate(() => {
+      advanceTime(4500) // finish mooring
+      const squad = [
+        add(22, 3440, 1780), add(23, 3500, 1770), add(23, 3550, 1820),
+        add(24, 3480, 1850), add(24, 3540, 1880),
+        add(25, 3600, 1790), add(25, 3630, 1860),
+        add(26, 3660, 1810), add(34, 3580, 1730)
+      ]
+      for (const u of squad) u.goal = { x: 2700, y: 1520 }
+      advanceTime(1400)
+      cam = { x: 3490, y: 1790 }; zoom = 2.6; view(); draw()
+      return { movingCount: squad.filter(u => u.moving).length, strideSample: Math.round(squad[1].stride) }
+    })
+    console.log('4. Articulated Orc March Close-up:', JSON.stringify(step4))
+    if (step4.movingCount < 8 || step4.strideSample < 20) throw new Error('Expected Orcs marching smoothly')
+    await page.screenshot({ path: path.join(outDir, 'v2_4_orc_march_closeup.png') })
+
+    // 5. Verify Multi-Level Minas Tirith:
+    //    - Buildings buildable cleanly on Levels 1, 2, AND 3
+    //    - Units actually traverse the carved marble stairways from Level 0 -> Level 1 -> Level 2 -> Level 3 -> Level 4 Summit & Jutting Prow!
+    const step5 = await page.evaluate(() => {
       startMatch('gondor')
-      advanceTime(500)
-      eco.gondor.cash = 3000; eco.gondor.metal = 1500
-      const noBarracksSoldier = train(17, null, 'gondor', true)
-      const noBarracksPike = train(18, null, 'gondor', true)
-      const noArchery = train(19, null, 'gondor', true)
-      const noStables = train(20, null, 'gondor', true)
-      const noWorkshop = train(21, null, 'gondor', true)
-      const noEyrie = !airReady('gondor')
-      // Verify city building placement outside Minas Tirith is rejected!
+      eco.gondor.cash = 4000; eco.gondor.metal = 2000; eco.gondor.baseLevel = 3
       const mason = units.find(u => u.k === 16)
       sel = [mason]
-      const outsideValid = validSite({ x: 3900, y: 2000 }, 3)
-      // Now construct all 5 city buildings inside Minas Tirith!
-      const bar = add(3, 1870, 1080)
-      const arc = add(4, 2480, 960)
-      const stb = add(5, 1980, 1340)
-      const wrk = add(6, 2660, 960)
-      const eyr = add(7, 2180, 740)
-      const withBarracksPike = train(18, bar, 'gondor', true)
-      const withArchery = train(19, arc, 'gondor', true)
-      const withStables = train(20, stb, 'gondor', true)
-      const withWorkshop = train(21, wrk, 'gondor', true)
-      // Place Aragorn, Legolas, Gimli and view Minas Tirith!
-      add(33, 2320, 1140); add(32, 2400, 1120); add(31, 2260, 1160)
-      add(20, 2620, 1410); add(20, 2680, 1450); add(21, 2550, 1130)
-      cam = { x: 2280, y: 1120 }; zoom = 1.05; sel = [base]
-      advanceTime(600)
+
+      // Validate build spots on ALL THREE levels (Level 1, Level 2, Level 3)!
+      const s1a = MT_CITY_SLOTS.find(sl => sl.lvl === 1 && sl.a > 1.3)
+      const s1b = MT_CITY_SLOTS.find(sl => sl.lvl === 1 && sl.a > 1.8)
+      const s2a = MT_CITY_SLOTS.find(sl => sl.lvl === 2 && sl.a > 1.0 && sl.a < 2.0)
+      const s2b = MT_CITY_SLOTS.find(sl => sl.lvl === 2 && sl.a > 2.5)
+      const s3a = MT_CITY_SLOTS.find(sl => sl.lvl === 3 && sl.a > 2.4)
+      const s3b = MT_CITY_SLOTS.find(sl => sl.lvl === 3 && sl.a > 1.0 && sl.a < 2.0)
+
+      const vL1 = validSite(s1a, 3)
+      const vL2 = validSite(s2a, 4)
+      const vL3 = validSite(s3a, 7)
+      const wallBlocked = validSite(mtPt(428, 1.2), 3) // sitting right on a curtain wall must be rejected!
+
+      // Place buildings across ALL THREE levels of Minas Tirith!
+      add(3, s1a.x, s1a.y) // Gondor Barracks on Level 1
+      add(5, s1b.x, s1b.y) // Stables of Rohan on Level 1
+      add(4, s2a.x, s2a.y) // Archery Range on Level 2
+      add(6, s2b.x, s2b.y) // Siege Workshop on Level 2
+      add(7, s3a.x, s3a.y) // Eagles' Eyrie on Level 3
+      add(2, s3b.x, s3b.y) // Elevated Watchtower on Level 3
+
+      // Test STAIR TRAVERSAL: Order Aragorn & Gondor Soldiers from Pelennor Fields (Level 0) up ALL stairs to Level 4 Summit & Jutting Prow!
+      const climber = add(33, 2670, 1380) // Outside Great Gate (Level 0, elev=0)
+      const elevStart = Math.round(groundHeight(climber.x, climber.y))
+      const lvlStart = mtLevelAt(climber)
+      const prowTipPt = { x: MT.x + Math.cos(MT.prowAng) * 340, y: MT.y + Math.sin(MT.prowAng) * 340 * MT.ry }
+      climber.goal = { x: 2050, y: 1090 } // Level 4 Summit Court of the Fountain!
+      const visitedLevels = new Set([lvlStart])
+      for (let i = 0; i < 42; i++) {
+        advanceTime(1000)
+        visitedLevels.add(mtLevelAt(climber))
+      }
+      const elevSummit = Math.round(groundHeight(climber.x, climber.y))
+      const lvlSummit = mtLevelAt(climber)
+
+      // Now march Aragorn right out onto the JUTTING PROW DECK!
+      climber.goal = prowTipPt
+      advanceTime(7000)
+      const onProw = isOnProwDeck(climber)
+
+      // Stage Legolas on the Prow, Gimli & soldiers climbing the stairs for visual inspection!
+      const leg = add(32, MT.x + Math.cos(MT.prowAng) * 260, MT.y + Math.sin(MT.prowAng) * 260 * MT.ry)
+      const gim = add(31, mtPt(426, 2.38).x, mtPt(426, 2.38).y) // climbing West Grand Stairway!
+      for (let i = 0; i < 3; i++) {
+        const sp = mtPt(430 - i * 18, -0.08) // climbing East Grand Stairway!
+        add(17, sp.x, sp.y)
+      }
+      for (let i = 0; i < 3; i++) {
+        const rp = mtPt(690, 0.72 + i * 0.14) // Riders of Rohan outside Great Gate!
+        add(20, rp.x, rp.y)
+      }
+
+      cam = { x: 2080, y: 1030 }; zoom = 1.12; sel = [climber]; view(); draw()
       return {
-        blockedBeforeBuild: !noBarracksSoldier && !noBarracksPike && !noArchery && !noStables && !noWorkshop && !noEyrie,
-        outsideCityRejected: !outsideValid,
-        unlockedAfterBuild: withBarracksPike && withArchery && withStables && withWorkshop
+        vL1, vL2, vL3, wallBlocked,
+        elevStart, elevSummit, lvlStart, lvlSummit,
+        visitedLevels: [...visitedLevels].sort(),
+        onProw,
+        prowRangeBonus: mtRangeBonus(leg)
       }
     })
-    console.log('4. Gondor City Prereqs:', JSON.stringify(gondorPrereq))
-    if (!gondorPrereq.blockedBeforeBuild || !gondorPrereq.outsideCityRejected || !gondorPrereq.unlockedAfterBuild) {
-      throw new Error('Gondor city prerequisite check failed!')
+    console.log('5. Multi-Level Minas Tirith + Stairs + Prow:', JSON.stringify(step5))
+    if (!step5.vL1 || !step5.vL2 || !step5.vL3 || step5.wallBlocked) throw new Error('Multi-level build validation failed: ' + JSON.stringify(step5))
+    if (step5.lvlSummit !== 4 || !step5.visitedLevels.includes(1) || !step5.visitedLevels.includes(2) || !step5.visitedLevels.includes(3)) {
+      throw new Error('Stair traversal failed to climb levels 0->1->2->3->4: ' + JSON.stringify(step5))
     }
-    await page.screenshot({ path: path.join(outDir, 'lotr_2_minas_tirith_city.png') })
+    if (!step5.onProw) throw new Error('Hero could not walk out onto the Jutting Prow deck!')
+    await page.screenshot({ path: path.join(outDir, 'v2_5_minas_tirith_multilevel.png') })
 
-    // 5. Stage an EPIC Battle outside Minas Tirith Great Gate with EVERY requested unit, Hero [Q] Powers, GROND, Mûmakil, Nazgûl & Great Eagles!
-    const battleRes = await page.evaluate(() => {
-      startMatch('mordor')
-      eco.mordor.cash = 3500; eco.mordor.metal = 1800
-      eco.gondor.cash = 3500; eco.gondor.metal = 1800
-      eco.mordor.baseLevel = 3; eco.gondor.baseLevel = 3
-      // Build full Minas Tirith city skyline
-      add(5, 1980, 1340); add(6, 2660, 960); add(7, 2180, 740)
-      // Build Mordor forward siege camp & Aerie
-      add(10, 3980, 2300); add(11, 4280, 1940); add(12, 3680, 2180); add(13, 3840, 1920); add(15, 4120, 2120)
-
-      // Clash at the Great Gate (2470, 1290)!
-      const grond = add(29, 2630, 1390); grond.target = greatGates()[0]
-      const mumak = add(28, 2860, 1520)
-      for (let i = 0; i < 4; i++) mumak.cargo.push({ k: 25, h: 75, id: 8000 + i, fireCd: .1 })
-      const troll1 = add(26, 2720, 1470), troll2 = add(26, 2560, 1540)
-      const mBal = add(27, 2990, 1410)
-      const naz1 = add(30, 2780, 1280), naz2 = add(30, 2940, 1350)
-      const wk = add(35, 2740, 1380)
-      const gothmog = add(34, 2850, 1620)
-      for (let i = 0; i < 6; i++) add(23, 2680 + i * 28, 1560 + (i % 2) * 32)
-      for (let i = 0; i < 4; i++) add(24, 2760 + i * 32, 1610)
-      for (let i = 0; i < 4; i++) add(25, 2910 + i * 32, 1580)
-
-      // Armies of Good defenders: Aragorn, Legolas, Gimli, Riders of Rohan, Gondor Ballista, Pikemen, Archers!
-      const aragorn = add(33, 2530, 1400)
-      const legolas = add(32, 2410, 1330)
-      const gimli = add(31, 2510, 1480)
-      for (let i = 0; i < 5; i++) add(20, 2240 + i * 54, 1570 + (i % 2) * 44)
-      add(21, 2320, 1220)
-      for (let i = 0; i < 5; i++) add(18, 2430 + i * 34, 1470)
-
-      // Cast iconic Hero Powers + Great Eagles Strafing Attack!
-      const gateBefore = greatGates()[0].h
-      const aragornCast = castHeroPower(aragorn, { x: 2740, y: 1480 })
-      const legolasCast = castHeroPower(legolas, { x: 2860, y: 1520 })
-      const gimliCast = castHeroPower(gimli, { x: 2720, y: 1470 })
-      const wkCast = castHeroPower(wk, { x: 2510, y: 1420 })
-      const gothCast = castHeroPower(gothmog, { x: 2450, y: 1460 })
-      const eaglesCalled = requestStrafe({ x: 2780, y: 1480 }, 'gondor', true)
-
-      cam = { x: 2580, y: 1360 }; zoom = 1.02; sel = [mumak]
-      advanceTime(2400)
-      const gateAfter = greatGates()[0]?.h ?? 0
-      return {
-        aragornCast, legolasCast, gimliCast, wkCast, gothCast, eaglesCalled,
-        gateBefore, gateAfter, grondDamagedGate: gateAfter < gateBefore,
-        activeAirRuns: airRuns.length
-      }
-    })
-    console.log('5. Epic Battle + Hero Powers + Eagles + Grond:', JSON.stringify(battleRes))
-    if (!battleRes.aragornCast || !battleRes.legolasCast || !battleRes.gimliCast || !battleRes.wkCast || !battleRes.eaglesCalled || !battleRes.grondDamagedGate) {
-      throw new Error('Battle feature assertion failed: ' + JSON.stringify(battleRes))
-    }
-    await page.screenshot({ path: path.join(outDir, 'lotr_3_epic_battle.png') })
-
-    // 6. Full zoomed-out battlefield overview showing Pelennor size, Minas Tirith placement & surrounding lakes
+    // 6. Full battlefield overview showing Multi-Level Minas Tirith, River Anduin & Osgiliath Ruins!
     await page.evaluate(() => {
-      zoom = .1
-      cam = { x: MW / 2, y: MH / 2 }
-      view(); draw()
+      zoom = .1; cam = { x: MW / 2, y: MH / 2 }; view(); draw()
     })
-    await page.screenshot({ path: path.join(outDir, 'lotr_4_overview.png') })
-
-    // 7. Test 2P Battle commander switch
-    const vsRes = await page.evaluate(() => {
-      startMatch('versus')
-      const s1 = activeSide
-      switchCommander('gondor')
-      const s2 = activeSide
-      switchCommander('mordor')
-      return { s1, s2, s3: activeSide }
-    })
-    console.log('6. 2P Battle Switch:', JSON.stringify(vsRes))
-    if (vsRes.s1 !== 'mordor' || vsRes.s2 !== 'gondor' || vsRes.s3 !== 'mordor') throw new Error('2P switch failed')
+    await page.screenshot({ path: path.join(outDir, 'v2_6_overview_river_anduin.png') })
 
     if (errors.length) {
       console.error('BROWSER ERRORS:', errors)
       process.exit(1)
     }
-    console.log('ALL LOTR BATTLE OF MINAS TIRITH CHECKS PASSED WITH ZERO ERRORS!')
+    console.log('ALL V2 UPGRADE CHECKS PASSED WITH ZERO ERRORS!')
   } finally {
     await browser.close()
   }

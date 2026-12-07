@@ -174,9 +174,20 @@
         noiseBurst(.45, 760, 1.2, .24 * a)
       }
     },
+    gandalf(kind, x, y) {
+      if (!gate('gand' + kind, 140)) return
+      const a = atten(x, y)
+      // Shimmering white-light staff harmonic chord!
+      tone(587.3, .36, 'sine', .16 * a, 880)
+      tone(880, .38, 'triangle', .12 * a, 1174.7, null, .04)
+      noiseBurst(.26, 2800, 2.2, .12 * a)
+    },
     heroPower(k, x, y) {
       const a = atten(x, y)
-      if (k === 33) { // Aragorn: ghostly Army of the Dead chord
+      if (k === 36) { // Gandalf: Radiant Blinding Light of Valinor choir & thunder!
+        tone(440, 1.25, 'sine', .22 * a, 659.2); tone(659.2, 1.25, 'triangle', .18 * a, 880, null, .06)
+        tone(880, 1.2, 'sine', .16 * a, 1318.5, null, .12); noiseBurst(1.1, 2200, 1.8, .22 * a)
+      } else if (k === 33) { // Aragorn: ghostly Army of the Dead chord
         tone(220, 1.1, 'sine', .2 * a, 330); tone(330, 1.1, 'triangle', .18 * a, 494)
         noiseBurst(1.0, 1400, 2.5, .24 * a)
       } else if (k === 35) { // Witch-king: Morgul Doom terror thunder

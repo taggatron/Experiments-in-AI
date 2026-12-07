@@ -41,6 +41,13 @@ const HERO_INFO = {
     powerDesc: 'Shrieking Black Breath vortex + Flail shatter · 240 AoE dmg, 4s terror stun & cursed burning ground',
     cooldown: 17, range: 310, radius: 170, color: '#ff3842',
     passive: 'Lord of the Nazgûl (+22% Mordor dmg aura, arrow resistance & life-drain on kill)'
+  },
+  36: {
+    side: 'gondor', reqLevel: 3, reqBuilding: 0,
+    powerName: 'Light of Valinor',
+    powerDesc: 'Blinding sun-white staff beam · 235 AoE dmg (520 vs Nazgûl Fellbeasts, 420 vs Witch-king!) & 4.5s blind stun',
+    cooldown: 16, range: 400, radius: 175, color: '#fff4c2',
+    passive: 'Bane of the Nazgûl (2.5x vs Nazgûl, 2.0x vs Witch-king) · negates Black Breath dread & +15% ally rate'
   }
 }
 
@@ -73,7 +80,7 @@ function tickBaseUpgrades(dt) {
       const cfg = BASE_UPGRADES[st.baseLevel]
       hq.h = Math.min(maxHp(hq), hq.h + cfg.hpBonus)
       heroFX.push({ type: 'ring', x: hq.x, y: hq.y, r: 225, color: side === 'gondor' ? '#7ce8ff' : '#ff6828', start: t, dur: 1.3 })
-      const unlocked = side === 'gondor' ? (st.baseLevel === 2 ? 'Gimli & Legolas' : 'Aragorn') : (st.baseLevel === 2 ? 'Gothmog' : 'Witch-king of Angmar')
+      const unlocked = side === 'gondor' ? (st.baseLevel === 2 ? 'Gimli & Legolas' : 'Aragorn & Gandalf the White') : (st.baseLevel === 2 ? 'Gothmog' : 'Witch-king of Angmar')
       if (side === activeSide) say(D[hq.k][0] + ' Level ' + st.baseLevel + ' complete · ' + unlocked + ' unlocked!')
       if (typeof SFX !== 'undefined' && side === activeSide) SFX.ui('upgrade', { side })
       cache = ''
@@ -104,9 +111,11 @@ function triggerHeroPowerMode(u) {
 }
 
 function heroAuraRate(u, friends) {
-  if (!u.enemy && u.k !== 33 && friends.some(f => f.k === 33 && f.h > 0 && dist(u, f) <= 210)) return 1.22
-  if (u.enemy && u.k !== 34 && friends.some(f => f.k === 34 && f.h > 0 && dist(u, f) <= 210)) return 1.20
-  return 1
+  let mult = 1
+  if (!u.enemy && u.k !== 33 && friends.some(f => f.k === 33 && f.h > 0 && dist(u, f) <= 210)) mult *= 1.22
+  if (!u.enemy && u.k !== 36 && friends.some(f => f.k === 36 && f.h > 0 && dist(u, f) <= 250)) mult *= 1.15
+  if (u.enemy && u.k !== 34 && friends.some(f => f.k === 34 && f.h > 0 && dist(u, f) <= 210)) mult *= 1.20
+  return mult
 }
 function heroAuraDamage(u, friends) {
   if (u.enemy && u.k !== 35 && friends.some(f => f.k === 35 && f.h > 0 && dist(u, f) <= 220)) return 1.22
@@ -122,11 +131,11 @@ function tickHeroPassive(u, dt, friends) {
       }
     }
   }
-  // Aragorn gently heals nearby wounded Gondor troops when out of combat
-  if (u.k === 33 && u.cd <= 0) {
+  // Aragorn & Gandalf gently heal nearby wounded Gondor troops
+  if ((u.k === 33 || u.k === 36) && u.cd <= 0) {
     for (const f of friends) {
-      if (f !== u && D[f.k][3] && f.h < maxHp(f) && dist(u, f) <= 165) {
-        f.h = Math.min(maxHp(f), f.h + dt * 4.5)
+      if (f !== u && D[f.k][3] && f.h < maxHp(f) && dist(u, f) <= 185) {
+        f.h = Math.min(maxHp(f), f.h + dt * (u.k === 36 ? 5.5 : 4.5))
       }
     }
   }
@@ -139,7 +148,19 @@ function tickHeroPassive(u, dt, friends) {
 function heroAttack(u, target, friends, enemies) {
   u.flash = 1; u.swingTime = t
   const k = u.k, dmg = D[k][5]
-  if (k === 32) {
+  if (k === 36) {
+    // GANDALF THE WHITE: blinding radiant staff beam of white-gold light (2.5x vs Nazgûl Fellbeasts, 2.0x vs Witch-king!)
+    u.cd = .88
+    const isNaz = target.k === 30 || target.k === 35
+    dealDamage(u, target, dmg)
+    const sy = u.y + terrainOffset(u) - 34, ty = target.y + terrainOffset(target) - (isFlying(target) ? 76 : 18)
+    heroFX.push({ type: 'whiteBeam', ax: u.x + Math.cos(u.facing) * 14, ay: sy, bx: target.x, by: ty, r: isNaz ? 68 : 38, color: '#fff8d6', start: t, dur: .42 })
+    // Radiant light splash hits nearby Orcs & Nazgûl
+    for (const e of enemies) {
+      if (e !== target && e.h > 0 && dist(e, target) <= (isNaz ? 82 : 52)) dealDamage(u, e, dmg * .45)
+    }
+    if (typeof SFX !== 'undefined') SFX.gandalf('beam', u.x, u.y)
+  } else if (k === 32) {
     // Legolas: blazing rapid twin Galadhrim Elven arrows!
     u.cd = .68
     dealDamage(u, target, dmg)
@@ -251,6 +272,28 @@ function castHeroPower(u, rawTarget) {
       if (D[e.k][3]) e.stun = Math.max(e.stun || 0, 4.0)
     }
     if (unitSide(u) === activeSide) say('Witch-king of Angmar: Morgul Doom & Black Breath!')
+  } else if (u.k === 36) {
+    // GANDALF THE WHITE: Word of Power — Blinding Light of Valinor!
+    // Massive smiting beam that banishes & shreds Nazgûl Fellbeasts (520 dmg) & Witch-king (420 dmg)!
+    const sy = u.y + terrainOffset(u) - 36, tyOff = ty + terrainOffset({ x: tx, y: ty })
+    heroFX.push({ type: 'valinorBurst', ax: u.x, ay: sy, x: tx, y: tyOff, r: info.radius, color: '#fff8d4', start: t, dur: 1.55 })
+    for (const e of foes) {
+      const ed = dist(e, { x: tx, y: ty })
+      if (ed > info.radius) continue
+      // Apply flat devastating anti-Nazgûl smite directly (bypassing double-multiplying base dealDamage's 2.5x)
+      const isFell = e.k === 30, isWK = e.k === 35
+      const raw = isFell ? 208 : isWK ? 210 : 235 // dealDamage multiplies 208*2.5 = 520 vs Fellbeast & 210*2.0 = 420 vs Witch-king!
+      dealDamage(u, e, raw)
+      if (D[e.k][3]) {
+        e.stun = Math.max(e.stun || 0, isFell || isWK ? 4.5 : 3.2)
+        if (e.k !== 28 && e.k !== 29) {
+          const push = (isFell ? 135 : 85) * (1 - ed / (info.radius * 1.3)), ang = Math.atan2(e.y - ty, e.x - tx)
+          const q = { x: clamp(e.x + Math.cos(ang) * push, 30, MW - 30), y: clamp(e.y + Math.sin(ang) * push, 30, MH - 30) }
+          if (isFlying(e) || openGround[tile(q)]) { e.x = q.x; e.y = q.y }
+        }
+      }
+    }
+    if (unitSide(u) === activeSide) say('Gandalf the White: Light of Valinor — Go back to the Shadow!')
   }
   cache = ''
   return true
@@ -364,6 +407,44 @@ function drawHeroFX() {
     } else if (fx.type === 'dash') {
       c.globalAlpha = fade * .8; c.strokeStyle = fx.color; c.lineWidth = 14 * fade; c.lineCap = 'round'
       c.beginPath(); c.moveTo(fx.ax, fx.ay - 16); c.lineTo(fx.bx, fx.by - 16); c.stroke()
+    } else if (fx.type === 'whiteBeam') {
+      // Gandalf's radiant blinding staff beam of white light!
+      c.save()
+      c.globalAlpha = fade * .48; c.strokeStyle = '#ffe89a'; c.lineWidth = 14 * fade; c.lineCap = 'round'
+      c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.bx, fx.by); c.stroke()
+      c.globalAlpha = fade * .95; c.strokeStyle = '#ffffff'; c.lineWidth = 4.2 * fade
+      c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.bx, fx.by); c.stroke()
+      glow(fx.ax, fx.ay, 26 * fade, '#fff5c4')
+      glow(fx.bx, fx.by, fx.r * (.55 + .55 * f), '#fff3b8')
+      c.restore()
+    } else if (fx.type === 'valinorBurst') {
+      // Gandalf's iconic Return of the King soaring shaft of blinding white-gold light!
+      c.save()
+      const r = fx.r * (.2 + .85 * ease(f))
+      // Blinding shaft from Gandalf's staff into target
+      if (f < .62) {
+        const bf = 1 - f / .62
+        c.globalAlpha = bf * .55; c.strokeStyle = '#ffea98'; c.lineWidth = 28 * bf; c.lineCap = 'round'
+        c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.x, fx.y - 16); c.stroke()
+        c.globalAlpha = bf; c.strokeStyle = '#ffffff'; c.lineWidth = 10 * bf
+        c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.x, fx.y - 16); c.stroke()
+      }
+      // Ascending column of pure white light & expanding sun-rings!
+      c.globalAlpha = fade * .46; glow(fx.x, fx.y - 24, r * 1.25, '#fff6cc')
+      for (let ring = 0; ring < 3; ring++) {
+        const rf = clamp(f * 1.35 - ring * .14, 0, 1), rr = fx.r * (.15 + .9 * ease(rf))
+        c.globalAlpha = (1 - rf) * .9
+        c.strokeStyle = ring === 0 ? '#ffffff' : '#ffe892'; c.lineWidth = (5.5 - ring) * (1 - rf * .4)
+        c.beginPath(); c.ellipse(fx.x, fx.y, rr, rr * .56, 0, 0, Math.PI * 2); c.stroke()
+      }
+      // Sunbeam rays radiating upward like the dawn over Pelennor!
+      for (let i = 0; i < 10; i++) {
+        const ang = (i / 10) * Math.PI * 2 + f * .4
+        const rx = fx.x + Math.cos(ang) * r * .75, ry = fx.y + Math.sin(ang) * r * .42
+        c.globalAlpha = fade * .65; c.strokeStyle = '#fffbe0'; c.lineWidth = 2.4 * fade
+        c.beginPath(); c.moveTo(fx.x, fx.y - 12); c.lineTo(rx, ry - 45 * f); c.stroke()
+      }
+      c.restore()
     } else if (fx.type === 'slash') {
       c.save(); c.translate(fx.x, fx.y); c.rotate(fx.angle); c.globalAlpha = fade
       c.strokeStyle = fx.color; c.lineWidth = 5 * fade
