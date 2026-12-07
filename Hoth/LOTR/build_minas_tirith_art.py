@@ -74,11 +74,11 @@ MT_CITY_SLOTS = [
 ]
 
 WALL_SLOTS = [
-    {'id': 'w1_ne', 'lvl': 1, 'rIn': 718, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0': -0.79, 'a1': -0.14, 'dark': True,  'trebA': -0.44, 'banner': True,  'join0': False, 'join1': True},
-    {'id': 'w1_e',  'lvl': 1, 'rIn': 718, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0': -0.10, 'a1':  0.41, 'dark': True,  'trebA':  0.18, 'banner': True,  'join0': True,  'join1': True},
-    {'id': 'w1_se', 'lvl': 1, 'rIn': 718, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0':  0.71, 'a1':  1.26, 'dark': True,  'trebA':  0.96, 'banner': True,  'join0': True,  'join1': True},
-    {'id': 'w1_s',  'lvl': 1, 'rIn': 718, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0':  1.30, 'a1':  1.96, 'dark': True,  'trebA':  1.62, 'banner': False, 'join0': True,  'join1': True},
-    {'id': 'w1_sw', 'lvl': 1, 'rIn': 718, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0':  2.00, 'a1':  2.69, 'dark': True,  'trebA':  None,  'banner': False, 'join0': True,  'join1': False},
+    {'id': 'w1_ne', 'lvl': 1, 'rIn': 718, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0': -0.79, 'a1': -0.14, 'dark': False, 'trebA': -0.44, 'banner': True,  'join0': False, 'join1': True},
+    {'id': 'w1_e',  'lvl': 1, 'rIn': 718, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0': -0.10, 'a1':  0.41, 'dark': False, 'trebA':  0.18, 'banner': True,  'join0': True,  'join1': True},
+    {'id': 'w1_se', 'lvl': 1, 'rIn': 718, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0':  0.71, 'a1':  1.26, 'dark': False, 'trebA':  0.96, 'banner': True,  'join0': True,  'join1': True},
+    {'id': 'w1_s',  'lvl': 1, 'rIn': 718, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0':  1.30, 'a1':  1.96, 'dark': False, 'trebA':  1.62, 'banner': False, 'join0': True,  'join1': True},
+    {'id': 'w1_sw', 'lvl': 1, 'rIn': 718, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0':  2.00, 'a1':  2.69, 'dark': False, 'trebA':  None,  'banner': False, 'join0': True,  'join1': False},
 
     {'id': 'w2_ne', 'lvl': 2, 'rIn': 522, 'rOut': 562, 'eBot': 46.0,  'eDeck': E_L2, 'eTop': E_L2_WALL, 'a0': -0.79, 'a1': -0.25, 'dark': False, 'trebA':  None,  'banner': False, 'join0': False, 'join1': False},
     {'id': 'w2_e',  'lvl': 2, 'rIn': 522, 'rOut': 562, 'eBot': 46.0,  'eDeck': E_L2, 'eTop': E_L2_WALL, 'a0':  0.09, 'a1':  0.42, 'dark': False, 'trebA':  0.24, 'banner': True,  'join0': False, 'join1': False},
@@ -1880,7 +1880,7 @@ def build_mt_base(mat_white, mat_black, mat_pave, mat_marble, macro_noise):
                 cast_walkway_shadow=True
             )
 
-    draw_tier(774, 548, E_L1, 0.0,  is_black=True,  wall_idx=0)
+    draw_tier(774, 548, E_L1, 0.0,  is_black=False, wall_idx=0)
     draw_tier(562, 362, E_L2, E_L1, is_black=False, wall_idx=1)
     draw_tier(376, 188, E_L3, E_L2, is_black=False, wall_idx=2)
     draw_tier(204, 0,   E_L4, E_L3, is_black=False, wall_idx=3)

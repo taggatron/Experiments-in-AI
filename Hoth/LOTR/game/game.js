@@ -55,7 +55,7 @@ const D = [
   ['Gandalf the White',     52,  620, 62, 345, 52, 340, 145, 12],  // 36 Good Lv3 (2.5x vs Nazgûl!)
   // Minas Tirith Fortifications (37..38)
   ['Minas Tirith Wall',    136, 1150,  0,   0,  0,  85,  55,  8],  // 37 Curved Tier Battlement Wall (Archers can mount!)
-  ['Wall Trebuchet',        92,  580,  0, 580, 92, 195, 115, 11]   // 38 Wall-Mounted Counterweight Trebuchet (Needs Siege Workshop!)
+  ['Wall Trebuchet',        96,  580,  0, 580, 92, 195, 115, 11]   // 38 Wall-Mounted Counterweight Trebuchet (Needs Siege Workshop!)
 ]
 
 const MORDOR_TYPES = new Set([9, 10, 11, 12, 13, 14, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35])
@@ -320,6 +320,9 @@ function setupBattlefield(newMode = 'mordor') {
   if (typeof airRuns !== 'undefined') airRuns.length = 0
   if (typeof heroFX !== 'undefined') heroFX.length = 0
   if (typeof projectiles !== 'undefined') projectiles.length = 0
+  if (typeof smokePuffs !== 'undefined') smokePuffs.length = 0
+  if (typeof sparks !== 'undefined') sparks.length = 0
+  if (typeof debris !== 'undefined') debris.length = 0
   if (typeof explosions !== 'undefined') explosions.length = 0
   if (typeof craters !== 'undefined') craters.length = 0
   if (typeof deathFalls !== 'undefined') deathFalls.length = 0
@@ -948,28 +951,50 @@ function performUnitAttack(u, target, friends, enemies) {
     })
     if (typeof SFX !== 'undefined') SFX.bow(u.x, u.y, flaming)
   } else if (k === 38) {
-    // MINAS TIRITH WALL TREBUCHET: colossal high-arc flaming limestone boulder bombardment with massive AoE splash!
+    // MINAS TIRITH WALL TREBUCHET: colossal high-arc 3D tumbling limestone boulder with touchdown impact shatter & AoE!
     u.cd = 3.25
-    dealDamage(u, target, dmg)
     const fy = u.y + terrainOffset(u) - 52
-    const ty = target.y + terrainOffset(target) - (isFlying(target) ? 70 : 10)
+    const dur = clamp(dist(u, target) / 430, .54, 1.15)
+    // Subtle artillery lead on moving ground targets so boulders land squarely on marching formations!
+    const lead = (target.moving && D[target.k][3] && !isFlying(target)) ? Math.min(42, D[target.k][3] * dur * 0.42) : 0
+    const impWx = clamp(target.x + Math.cos(target.facing || 0) * lead, 40, MW - 40)
+    const impWy = clamp(target.y + Math.sin(target.facing || 0) * lead, 40, MH - 40)
+    const impVisY = impWy + terrainOffset(target) - (isFlying(target) ? 70 : 6)
+    // Subtle launch smoke & sparks whipping off the sling release!
+    if (typeof spawnSmokePuff === 'function') {
+      spawnSmokePuff(u.x, fy, (impWx - u.x) * 0.04, -22, 6, 16, 0.42, 'warm', 0.55)
+      spawnSmokePuff(u.x, fy + 4, (impWx - u.x) * 0.02, -16, 7, 20, 0.55, 'grey', 0.42)
+    }
     spawnProjectile({
-      kind: 'boulder', from: { x: u.x, y: fy }, to: { x: target.x, y: ty },
-      color: '#ff9632', flaming: true,
-      dur: clamp(dist(u, target) / 410, .58, 1.25)
-    })
-    spawnExplosion(target.x, ty, 58, true)
-    if (typeof heroFX !== 'undefined') heroFX.push({ type: 'ring', x: target.x, y: ty, r: 96, color: '#ffbe68', start: t, dur: .55 })
-    for (const e of enemies) {
-      if (e !== target && e.h > 0 && dist(e, target) <= 96) {
-        dealDamage(u, e, dmg * .52)
-        if (D[e.k][3] && e.k !== 28 && e.k !== 29 && !isFlying(e)) {
-          const ang = Math.atan2(e.y - target.y, e.x - target.x)
-          const q = { x: clamp(e.x + Math.cos(ang) * 28, 30, MW - 30), y: clamp(e.y + Math.sin(ang) * 28, 30, MH - 30) }
-          if (openGround[tile(q)]) { e.x = q.x; e.y = q.y }
+      kind: 'boulder',
+      from: { x: u.x, y: fy },
+      to: { x: impWx, y: impVisY },
+      fromGroundY: u.y + terrainOffset(u) + 8,
+      toGroundY: impWy + terrainOffset(target) + 6,
+      color: '#ff9632',
+      flaming: true,
+      dur,
+      onImpact() {
+        if (typeof spawnBoulderImpact === 'function') spawnBoulderImpact(impWx, impVisY, 64)
+        else spawnExplosion(impWx, impVisY, 64, true)
+        const impPt = { x: impWx, y: impWy }
+        const directHit = target && target.h > 0 && dist(target, impPt) <= 130
+        if (directHit) dealDamage(u, target, dmg)
+        for (let ei = 0; ei < units.length; ei++) {
+          const e = units[ei]
+          if (e.h <= 0 || !isHostile(u, e) || (directHit && e === target)) continue
+          if (dist(e, impPt) <= 104) {
+            dealDamage(u, e, dmg * (directHit ? .54 : .78))
+            if (D[e.k][3] && e.k !== 28 && e.k !== 29 && !isFlying(e)) {
+              const ang = Math.atan2(e.y - impWy, e.x - impWx)
+              const qx = clamp(e.x + Math.cos(ang) * 30, 30, MW - 30)
+              const qy = clamp(e.y + Math.sin(ang) * 30, 30, MH - 30)
+              if (openGround[tileXY(qx, qy)]) { e.x = qx; e.y = qy }
+            }
+          }
         }
       }
-    }
+    })
     if (typeof SFX !== 'undefined') SFX.trebuchet(u.x, u.y)
   } else if (k === 21 || k === 27) {
     // Gondor & Mordor Siege Ballistas: giant piercing siege bolt with splash impact!
@@ -1068,7 +1093,7 @@ function ellipse(x, y, a, b, color, stroke) {
 
 const shadows = []
 function shadow(u) {
-  const k = u.k, a = art[k], w = D[k][1]; if (!a?.naturalWidth || k === 37 || k === 1 || (k === 2 && u.wallTowerSlotId)) return
+  const k = u.k, a = art[k], w = D[k][1]; if (!a?.naturalWidth || k === 37 || k === 38 || k === 1 || (k === 2 && u.wallTowerSlotId)) return
   if (!shadows[k]) {
     const b = document.createElement('canvas'); b.width = a.width; b.height = a.height
     const g = b.getContext('2d'); g.drawImage(a, 0, 0)
@@ -1085,7 +1110,7 @@ function shadow(u) {
     c.translate(u.x, u.y + h * .25 + terrainOffset(u))
     c.transform(1, 0, -.48, -.33, 0, 0); c.globalAlpha = .28
   }
-  const flip = D[k][3] && (u.enemy ? Math.cos(u.facing) > 0 : Math.cos(u.facing) < 0)
+  const flip = (D[k][3] && (u.enemy ? Math.cos(u.facing) > 0 : Math.cos(u.facing) < 0)) || (k === 38 && Math.cos(u.facing || 0) < 0)
   if (flip) c.scale(-1, 1)
   paintSprite(c, shadows[k], -w / 2, -h, w, h)
   c.restore()
@@ -1114,7 +1139,7 @@ function sprite(u) {
   }
   // Aligned Great Gatehouse with Animated Swinging Twin Doors (k=1)!
   if (k === 1 && typeof drawGreatGate === 'function' && drawGreatGate(c, u)) return
-  // Seamlessly Wall-Integrated Gondor Watchtowers (Level 1 Black Basalt & Level 2/3 White Limestone)!
+  // Seamlessly Wall-Integrated Gondor Watchtowers (Levels 1–3 White Limestone)!
   if (k === 2 && u.wallTowerSlotId && typeof drawWallWatchtower === 'function' && drawWallWatchtower(c, u)) return
   const flyLift = isFlying(u) ? 72 + Math.sin(t * 3.4 + u.id) * 10 : 0
   const y = u.y + h * .26 + terrainOffset(u) - flyLift
@@ -1142,14 +1167,20 @@ function sprite(u) {
     } else if (D[k][3]) {
       drawMobile(c, u, u.x - w / 2, y - h, w, h, t)
     } else if (k === 38) {
-      // Wall Trebuchet: dramatic counterweight sling kick recoil when launching boulders!
+      // Wall Trebuchet: heavy counterweight recoil compression & damped timber settle on the stone bastion!
       const swAge = t - (u.swingTime ?? -10)
-      const kick = (swAge >= 0 && swAge < .65) ? Math.sin((swAge / .65) * Math.PI) : 0
+      let kick = 0, vib = 0
+      if (swAge >= 0 && swAge < .78) {
+        const env = Math.exp(-swAge * 4.8)
+        kick = Math.sin(Math.min(1, swAge / .22) * Math.PI) * env
+        vib = Math.sin(swAge * 36) * env * 0.025
+      }
       const flipT = Math.cos(u.facing || 0) < 0
       c.translate(u.x, y)
       if (flipT) c.scale(-1, 1)
-      c.rotate(kick * .18)
-      c.scale(1 + kick * .06, 1 - kick * .08)
+      c.translate(-kick * 3.5, kick * 2.2)
+      c.rotate(kick * .065 + vib)
+      c.scale(1 + kick * .038, 1 - kick * .048)
       paintSprite(c, a, -w / 2, -h, w, h)
     } else {
       paintSprite(c, a, u.x - w / 2, y - h, w, h)

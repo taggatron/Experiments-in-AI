@@ -1,6 +1,9 @@
-// Battle of Minas Tirith Visual Effects (Zero-Allocation Cached Glows & Frustum-Culled FX):
-// Arced arrows & flaming shafts, siege ballista bolts, footprints/hoofprints/elephant tracks,
-// volumetric fire explosions, scorched blast craters, death falls, and drifting Pelennor embers.
+// Battle of Minas Tirith Visual Effects (Zero-Allocation Cached Glows, Volumetric Smoke & 3D PBR Boulders):
+// Arced arrows & flaming shafts, siege ballista bolts, 3D tumbling Minas Tirith trebuchet rounds with
+// volumetric smoke plumes, directional fire trails, grounded ballistic shadows & shattering masonry debris,
+// footprints/hoofprints/elephant tracks, explosions, scorched craters, death falls, and Pelennor embers.
+const boulderArt = img('boulder_sheet.png')
+
 function yieldRate(u, side = activeSide) {
   const hq = (typeof factionBase === 'function' && factionBase(side)) || base
   return 3 + Math.floor((hq ? dist(hq, u) : 0) / 1300) * 2
@@ -39,13 +42,87 @@ function glow(x, y, r, color) {
   drawCachedGlow(c, x, y, r, color)
 }
 
+// Pre-baked organic multi-lobed volumetric smoke, dust & directional flame tongue sprites (ZERO flat ovals!)
+let _vfxSprites = null
+function getVfxSprites() {
+  if (_vfxSprites) return _vfxSprites
+  function makeCloudSet(cInner, cMid, cOuter) {
+    const out = []
+    for (let v = 0; v < 4; v++) {
+      const cv = document.createElement('canvas')
+      cv.width = 64; cv.height = 64
+      const g = cv.getContext('2d')
+      // Composite 7 organic overlapping off-center radial lobes for authentic turbulent cloud texture!
+      const lobes = [
+        [32, 32, 22], [23, 28, 16], [41, 29, 17],
+        [28, 39, 16], [38, 38, 15], [31, 22, 15], [26, 34, 14]
+      ]
+      for (let i = 0; i < lobes.length; i++) {
+        const ang = v * 1.57 + i * 0.9
+        const jx = Math.cos(ang) * 3.8, jy = Math.sin(ang) * 3.8
+        const lx = lobes[i][0] + jx, ly = lobes[i][1] + jy, lr = lobes[i][2] * (0.88 + 0.22 * ((i + v) % 3) / 2)
+        const rg = g.createRadialGradient(lx - lr * 0.18, ly - lr * 0.18, lr * 0.08, lx, ly, lr)
+        rg.addColorStop(0, cInner)
+        rg.addColorStop(0.52, cMid)
+        rg.addColorStop(1, cOuter)
+        g.fillStyle = rg
+        g.beginPath(); g.arc(lx, ly, lr, 0, Math.PI * 2); g.fill()
+      }
+      out.push(cv)
+    }
+    return out
+  }
+
+  // Tapered directional flame tongue sprite pointing along +X (anchor near left x=16, streaming right to x=64!)
+  const flame = document.createElement('canvas')
+  flame.width = 72; flame.height = 44
+  const fg = flame.getContext('2d')
+  const fLobes = [
+    [16, 22, 14, 11, 'rgba(255,250,214,0.95)', 'rgba(255,152,36,0.65)', 'rgba(220,52,8,0)'],
+    [28, 21, 18, 10, 'rgba(255,196,68,0.82)',  'rgba(245,98,18,0.45)',  'rgba(180,32,6,0)'],
+    [42, 22, 20, 8.5,'rgba(255,134,32,0.58)',  'rgba(205,54,12,0.28)',  'rgba(120,18,4,0)'],
+    [54, 22, 16, 6.5,'rgba(215,72,18,0.34)',   'rgba(140,34,10,0.14)',  'rgba(80,14,4,0)']
+  ]
+  for (const [fx, fy, rx, ry, c0, c1, c2] of fLobes) {
+    fg.save(); fg.translate(fx, fy); fg.scale(1, ry / rx)
+    const rg = fg.createRadialGradient(0, 0, 1, 0, 0, rx)
+    rg.addColorStop(0, c0); rg.addColorStop(0.5, c1); rg.addColorStop(1, c2)
+    fg.fillStyle = rg; fg.beginPath(); fg.arc(0, 0, rx, 0, Math.PI * 2); fg.fill()
+    fg.restore()
+  }
+
+  // Soft feathered elliptical ground shadow sprite
+  const shadowCv = document.createElement('canvas')
+  shadowCv.width = 64; shadowCv.height = 40
+  const sg = shadowCv.getContext('2d')
+  sg.save(); sg.translate(32, 20); sg.scale(1, 0.56)
+  const srg = sg.createRadialGradient(0, 0, 2, 0, 0, 30)
+  srg.addColorStop(0, 'rgba(12, 14, 10, 0.92)')
+  srg.addColorStop(0.55, 'rgba(14, 16, 11, 0.50)')
+  srg.addColorStop(1, 'rgba(14, 16, 11, 0)')
+  sg.fillStyle = srg; sg.beginPath(); sg.arc(0, 0, 30, 0, Math.PI * 2); sg.fill()
+  sg.restore()
+
+  _vfxSprites = {
+    smokeDark: makeCloudSet('rgba(34,30,27,0.52)', 'rgba(48,43,39,0.28)', 'rgba(56,52,48,0)'),
+    smokeGrey: makeCloudSet('rgba(136,130,120,0.44)', 'rgba(112,106,96,0.22)', 'rgba(98,92,84,0)'),
+    smokeWarm: makeCloudSet('rgba(255,148,48,0.54)', 'rgba(182,78,24,0.26)', 'rgba(64,34,20,0)'),
+    smokeDust: makeCloudSet('rgba(156,140,108,0.56)', 'rgba(116,102,76,0.30)', 'rgba(92,80,58,0)'),
+    flame,
+    shadow: shadowCv
+  }
+  return _vfxSprites
+}
+
 function smoke(x, y, seed) {
+  const sp = getVfxSprites().smokeDark
   c.save()
   for (let i = 0; i < 6; i++) {
     const q = (t * .38 + seed * .19 + i * .166) % 1
-    const r = 10 + q * 24
-    c.globalAlpha = Math.sin(q * Math.PI) * .36
-    ellipse(x + q * 22 + Math.sin(t * 2 + i) * 5, y - q * 54, r, r * .72, '#1f1c1a')
+    const r = 13 + q * 28
+    c.globalAlpha = Math.sin(q * Math.PI) * .52
+    const sx = x + q * 22 + Math.sin(t * 2 + i) * 5, sy = y - q * 54
+    c.drawImage(sp[(i + Math.floor(seed)) & 3], sx - r, sy - r, r * 2, r * 2)
   }
   c.restore()
 }
@@ -88,31 +165,311 @@ function drawTracks() {
   c.restore()
 }
 
-// ---- PARABOLIC ARROWS, FLAMING SHAFTS & BALLISTA SIEGE BOLTS ----
+// ---- PARABOLIC ARROWS, FLAMING SHAFTS, BALLISTA BOLTS & 3D PHOTOREALISTIC TREBUCHET BOULDERS ----
 let projectiles = []
+let smokePuffs = [], sparks = [], debris = []
+
 function spawnProjectile(p) {
-  projectiles.push({ ...p, start: t, dur: p.dur || .42 })
+  const arcH = p.kind === 'boulder'
+    ? clamp(Math.hypot(p.to.x - p.from.x, p.to.y - p.from.y) * .44, 125, 310)
+    : p.kind === 'bolt' ? 38 : clamp(Math.hypot(p.to.x - p.from.x, p.to.y - p.from.y) * .24, 24, 98)
+  projectiles.push({
+    ...p,
+    arcH,
+    start: t,
+    dur: p.dur || .42,
+    seed: Math.random() * 100,
+    _prevX: p.from.x,
+    _prevY: p.from.y,
+    _distAcc: 0,
+    _sparkAcc: 0,
+    _impacted: false
+  })
 }
-function tickProjectiles() {
+
+function spawnSmokePuff(x, y, vx, vy, r0, r1, life, style = 'dark', alpha = 0.72) {
+  if (smokePuffs.length > 520) smokePuffs.shift()
+  smokePuffs.push({
+    x, y, vx, vy, r0, r1,
+    rot: Math.random() * 6.283,
+    vrot: (Math.random() - .5) * 1.1,
+    variant: (Math.random() * 4) | 0,
+    style, alpha, start: t, life
+  })
+}
+
+function spawnSpark(x, y, vx, vy, life = 0.45, size = 2.0) {
+  if (sparks.length > 260) sparks.shift()
+  sparks.push({ x, y, vx, vy, life, start: t, size })
+}
+
+// Visceral ballistic trebuchet impact: shattering 3D limestone masonry shards, earthen dirt plume & shockwave!
+function spawnBoulderImpact(x, y, size = 62) {
+  spawnExplosion(x, y, size, true)
+  if (typeof heroFX !== 'undefined') {
+    heroFX.push({ type: 'ring', x, y, r: 96, color: '#e8d8b0', start: t, dur: .48 })
+  }
+  // 14 billowing earthen Pelennor dirt/turf & dark scorch smoke clouds rising from impact point!
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * 6.283 + (Math.random() - .5) * .35
+    const spd = 24 + Math.random() * 62
+    const style = i < 6 ? 'dust' : i < 10 ? 'dark' : 'warm'
+    spawnSmokePuff(
+      x + Math.cos(a) * (4 + Math.random() * 14),
+      y + Math.sin(a) * (3 + Math.random() * 8) - 4,
+      Math.cos(a) * spd - 6,
+      Math.sin(a) * spd * .45 - (22 + Math.random() * 38),
+      10 + Math.random() * 7,
+      30 + Math.random() * 24,
+      0.85 + Math.random() * 0.95,
+      style,
+      style === 'warm' ? 0.68 : 0.74
+    )
+  }
+  // 12 shattering 3D-lit Minas Tirith limestone shards & charred masonry chunks bursting in parabolic arcs!
+  for (let i = 0; i < 12; i++) {
+    if (debris.length > 96) debris.shift()
+    const a = Math.random() * 6.283
+    const spd = 48 + Math.random() * 135
+    debris.push({
+      x: x + (Math.random() - .5) * 14,
+      y: y + (Math.random() - .5) * 8,
+      z: 4 + Math.random() * 8,
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd * 0.56,
+      vz: 115 + Math.random() * 155,
+      rot: Math.random() * 6.283,
+      vrot: (Math.random() - .5) * 11,
+      sz: 8 + Math.random() * 10,
+      frame: (Math.random() * 8) | 0,
+      bounced: false,
+      start: t,
+      life: 1.45 + Math.random() * 0.85
+    })
+  }
+  // 22 incandescent burning-pitch sparks & glowing splinters shooting outward!
+  for (let i = 0; i < 22; i++) {
+    const a = Math.random() * 6.283
+    const spd = 55 + Math.random() * 155
+    spawnSpark(
+      x + (Math.random() - .5) * 10,
+      y - 6 + (Math.random() - .5) * 6,
+      Math.cos(a) * spd,
+      Math.sin(a) * spd * 0.55 - (55 + Math.random() * 95),
+      0.38 + Math.random() * 0.45,
+      1.6 + Math.random() * 1.4
+    )
+  }
+}
+
+function tickProjectiles(dt = 1 / 30) {
   let w = 0
   for (let i = 0; i < projectiles.length; i++) {
     const p = projectiles[i]
-    if (t - p.start < p.dur + .12) projectiles[w++] = p
+    const age = t - p.start
+    if (p.kind === 'boulder') {
+      const f = clamp(age / p.dur, 0, 1)
+      if (f < 1) {
+        const x = mix(p.from.x, p.to.x, f)
+        const y = mix(p.from.y, p.to.y, f) - Math.sin(f * Math.PI) * p.arcH
+        const vx = (p.to.x - p.from.x) / p.dur
+        const vy = (p.to.y - p.from.y) / p.dur - Math.cos(f * Math.PI) * Math.PI * p.arcH / p.dur
+        const vlen = Math.hypot(vx, vy) || 1
+        const tx = vx / vlen, ty = vy / vlen
+
+        // Distance-based sub-stepped volumetric smoke emission along (prevX,prevY) -> (x,y)!
+        // Guarantees 70%+ cloud overlap with ZERO separated beads/dots at any projectile speed!
+        const stepDx = x - p._prevX, stepDy = y - p._prevY
+        const segLen = Math.hypot(stepDx, stepDy)
+        const spacing = 6.2
+        if (segLen > 0.5) {
+          let walked = spacing - p._distAcc
+          while (walked <= segLen) {
+            const frac = walked / segLen
+            const ex = p._prevX + stepDx * frac
+            const ey = p._prevY + stepDy * frac
+            const jitter = 3.2
+            const jx = (Math.random() - .5) * jitter, jy = (Math.random() - .5) * jitter
+            // Soft overlapping charcoal/grey billowing smoke plume
+            spawnSmokePuff(
+              ex - tx * 6 + jx, ey - ty * 6 + jy,
+              -tx * 10 - 11 + (Math.random() - .5) * 11,
+              -ty * 7 - 15 - Math.random() * 11,
+              10.5 + Math.random() * 3.5,
+              27 + Math.random() * 15,
+              0.85 + Math.random() * 0.50,
+              Math.random() < 0.42 ? 'grey' : 'dark',
+              0.38 + Math.random() * 0.14
+            )
+            // Warm fire-lit inner smoke directly behind the burning pitch!
+            if (Math.random() < 0.55) {
+              spawnSmokePuff(
+                ex - tx * 4 + jx * .4, ey - ty * 4 + jy * .4,
+                -tx * 18 + (Math.random() - .5) * 8,
+                -ty * 14 - 8,
+                7.5 + Math.random() * 2.5,
+                16 + Math.random() * 6,
+                0.20 + Math.random() * 0.12,
+                'warm',
+                0.46
+              )
+            }
+            walked += spacing
+          }
+          p._distAcc = segLen - (walked - spacing)
+          p._prevX = x; p._prevY = y
+        }
+
+        // Streaming incandescent sparks peeling off the tumbling boulder!
+        p._sparkAcc += dt
+        while (p._sparkAcc >= 0.015) {
+          p._sparkAcc -= 0.015
+          spawnSpark(
+            x - tx * 5 + (Math.random() - .5) * 8,
+            y - ty * 5 + (Math.random() - .5) * 8,
+            -tx * (32 + Math.random() * 52) + (Math.random() - .5) * 34,
+            -ty * (22 + Math.random() * 36) - 10 + (Math.random() - .5) * 28,
+            0.28 + Math.random() * 0.34,
+            1.2 + Math.random() * 1.1
+          )
+        }
+      } else if (!p._impacted) {
+        p._impacted = true
+        if (typeof p.onImpact === 'function') p.onImpact(p)
+        else spawnBoulderImpact(p.to.x, p.to.y, 62)
+      }
+    }
+    if (age < p.dur + .14) projectiles[w++] = p
   }
   projectiles.length = w
+
+  // Advance volumetric smoke puffs (buoyancy, gentle Pelennor breeze & air drag)
+  let sw = 0
+  for (let i = 0; i < smokePuffs.length; i++) {
+    const sf = smokePuffs[i]
+    if (t - sf.start >= sf.life) continue
+    const damp = Math.exp(-dt * 1.7)
+    sf.vx *= damp; sf.vy = sf.vy * damp - 8 * dt
+    sf.x += sf.vx * dt; sf.y += sf.vy * dt
+    sf.rot += sf.vrot * dt
+    smokePuffs[sw++] = sf
+  }
+  smokePuffs.length = sw
+
+  // Advance flying hot sparks (gravity + air drag)
+  let kw = 0
+  for (let i = 0; i < sparks.length; i++) {
+    const sp = sparks[i]
+    if (t - sp.start >= sp.life) continue
+    sp.vx *= Math.exp(-dt * 2.4)
+    sp.vy = sp.vy * Math.exp(-dt * 1.4) + 170 * dt
+    sp.x += sp.vx * dt; sp.y += sp.vy * dt
+    sparks[kw++] = sp
+  }
+  sparks.length = kw
+
+  // Advance 3D shattering limestone masonry debris with realistic gravity + ground bounce!
+  let dw = 0
+  for (let i = 0; i < debris.length; i++) {
+    const d = debris[i]
+    if (t - d.start >= d.life) continue
+    d.vz -= 480 * dt
+    d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt
+    d.rot += d.vrot * dt
+    if (d.z <= 0) {
+      d.z = 0
+      if (!d.bounced && Math.abs(d.vz) > 45) {
+        d.bounced = true
+        d.vz = -d.vz * 0.36
+        d.vx *= 0.56; d.vy *= 0.56; d.vrot *= 0.55
+        spawnSmokePuff(d.x, d.y, (Math.random() - .5) * 12, -10, 4, 13, 0.45, 'dust', 0.44)
+      } else {
+        d.vz = 0; d.vx *= 0.78; d.vy *= 0.78; d.vrot *= 0.72
+      }
+    }
+    debris[dw++] = d
+  }
+  debris.length = dw
 }
+
 function drawProjectiles() {
-  if (!projectiles.length) return
+  if (!projectiles.length && !smokePuffs.length && !sparks.length && !debris.length) return
   const vr = typeof viewRect !== 'undefined' ? viewRect : null
+  const vfx = getVfxSprites()
+
+  // 1. Grounded ballistic shadows for all flying trebuchet boulders & shattering masonry shards!
+  c.save()
+  for (let idx = 0; idx < projectiles.length; idx++) {
+    const p = projectiles[idx]
+    if (p.kind !== 'boulder') continue
+    const f = clamp((t - p.start) / p.dur, 0, 1)
+    if (f >= 1) continue
+    const gx = mix(p.from.x, p.to.x, f)
+    const gy = mix(p.fromGroundY ?? (p.from.y + 52), p.toGroundY ?? (p.to.y + 6), f)
+    if (vr && (gx < vr.x0 - 160 || gx > vr.x1 + 160 || gy < vr.y0 - 160 || gy > vr.y1 + 160)) continue
+    const alt = Math.sin(f * Math.PI) * p.arcH
+    const altN = clamp(alt / 260, 0, 1)
+    const shX = gx - alt * 0.22 // Offset slightly WNW matching Pelennor sun!
+    const shY = gy - alt * 0.08
+    const shR = 16 + altN * 15
+    c.globalAlpha = 0.54 - altN * 0.30
+    c.drawImage(vfx.shadow, shX - shR, shY - shR * 0.62, shR * 2, shR * 1.24)
+  }
+  for (let i = 0; i < debris.length; i++) {
+    const d = debris[i]
+    if (vr && (d.x < vr.x0 - 80 || d.x > vr.x1 + 80 || d.y < vr.y0 - 80 || d.y > vr.y1 + 80)) continue
+    const fade = clamp((d.life - (t - d.start)) / 0.45, 0, 1)
+    const sr = d.sz * 0.65
+    c.globalAlpha = 0.34 * fade * clamp(1 - d.z / 180, 0.25, 1)
+    c.drawImage(vfx.shadow, d.x - sr, d.y - sr * 0.6, sr * 2, sr * 1.2)
+  }
+  c.restore()
+
+  // 2. Continuous turbulent volumetric smoke & earthen impact dust plumes!
+  if (smokePuffs.length) {
+    c.save()
+    for (let i = 0; i < smokePuffs.length; i++) {
+      const sf = smokePuffs[i]
+      if (vr && (sf.x < vr.x0 - 80 || sf.x > vr.x1 + 80 || sf.y < vr.y0 - 80 || sf.y > vr.y1 + 80)) continue
+      const f = clamp((t - sf.start) / sf.life, 0, 1)
+      const r = sf.r0 + (sf.r1 - sf.r0) * Math.sqrt(f)
+      const env = f < 0.12 ? f / 0.12 : Math.pow(1 - (f - 0.12) / 0.88, 1.35)
+      const set = sf.style === 'warm' ? vfx.smokeWarm : sf.style === 'dust' ? vfx.smokeDust : sf.style === 'grey' ? vfx.smokeGrey : vfx.smokeDark
+      c.globalAlpha = sf.alpha * env
+      c.save()
+      c.translate(sf.x, sf.y); c.rotate(sf.rot)
+      c.drawImage(set[sf.variant], -r, -r, r * 2, r * 2)
+      c.restore()
+    }
+    c.restore()
+  }
+
+  // 3. Shattering 3D-lit Gondor limestone debris chunks bouncing across the battlefield!
+  if (debris.length && boulderArt.naturalWidth) {
+    c.save()
+    for (let i = 0; i < debris.length; i++) {
+      const d = debris[i]
+      if (vr && (d.x < vr.x0 - 80 || d.x > vr.x1 + 80 || d.y - d.z < vr.y0 - 80 || d.y - d.z > vr.y1 + 80)) continue
+      const fade = clamp((d.life - (t - d.start)) / 0.45, 0, 1)
+      c.globalAlpha = fade
+      c.save()
+      c.translate(d.x, d.y - d.z)
+      c.rotate(d.rot)
+      c.drawImage(boulderArt, d.frame * 64, 64, 64, 64, -d.sz, -d.sz, d.sz * 2, d.sz * 2)
+      c.restore()
+    }
+    c.restore()
+  }
+
+  // 4. Active projectiles (3D tumbling flaming Minas Tirith boulders, arrows & siege bolts)!
   c.save()
   for (let idx = 0; idx < projectiles.length; idx++) {
     const p = projectiles[idx]
     const f = clamp((t - p.start) / p.dur, 0, 1)
-    const arcH = p.kind === 'boulder' ? clamp(Math.hypot(p.to.x - p.from.x, p.to.y - p.from.y) * .42, 110, 290)
-      : p.kind === 'bolt' ? 38 : clamp(Math.hypot(p.to.x - p.from.x, p.to.y - p.from.y) * .24, 24, 98)
+    const arcH = p.arcH
     const x = mix(p.from.x, p.to.x, f)
     const y = mix(p.from.y, p.to.y, f) - Math.sin(f * Math.PI) * arcH
-    if (vr && (x < vr.x0 - 120 || x > vr.x1 + 120 || y < vr.y0 - 120 || y > vr.y1 + 120)) continue
+    if (vr && (x < vr.x0 - 140 || x > vr.x1 + 140 || y < vr.y0 - 140 || y > vr.y1 + 140)) continue
     const nf = Math.min(1, f + .04)
     const nx = mix(p.from.x, p.to.x, nf)
     const ny = mix(p.from.y, p.to.y, nf) - Math.sin(nf * Math.PI) * arcH
@@ -121,18 +478,43 @@ function drawProjectiles() {
 
     if (f < 1) {
       if (p.kind === 'boulder') {
-        for (let i = 1; i <= 5; i++) {
-          const tf = Math.max(0, f - i * .045)
-          const tx = mix(p.from.x, p.to.x, tf)
-          const ty = mix(p.from.y, p.to.y, tf) - Math.sin(tf * Math.PI) * arcH
-          c.globalAlpha = (1 - i / 6) * .48
-          ellipse(tx, ty, 7 + i * 2.2, 5.5 + i * 1.6, i < 3 ? '#ff8a28' : '#3a3530')
+        const altScale = 1 + Math.sin(f * Math.PI) * 0.24
+        const rad = 16.5 * altScale
+        const flk = 0.86 + 0.14 * Math.sin(t * 28 + p.seed)
+
+        // A) Organic fluttering fire plume streaming strictly opposite flight velocity!
+        c.save()
+        c.translate(x, y)
+        c.rotate(ang + Math.PI)
+        c.globalCompositeOperation = 'lighter'
+        c.globalAlpha = 0.64 * flk
+        const fw = (44 + 12 * Math.sin(t * 23 + p.seed)) * altScale
+        const fh = 22 * altScale
+        c.drawImage(vfx.flame, -4 * altScale, -fh * 0.5, fw, fh)
+        c.save()
+        c.rotate(Math.sin(t * 19 + p.seed) * 0.14)
+        c.globalAlpha = 0.36
+        c.drawImage(vfx.flame, -2 * altScale, -fh * 0.34, fw * 0.84, fh * 0.64)
+        c.restore()
+        c.restore()
+
+        // B) True 3D ray-marched tumbling rough-hewn Minas Tirith limestone boulder!
+        c.save()
+        c.translate(x, y)
+        const tumbleFrame = (Math.floor((t - p.start) * 9.5 + p.seed) & 7)
+        const subTilt = Math.sin((t - p.start) * 6.5 + p.seed) * 0.16
+        c.rotate(subTilt)
+        c.globalAlpha = 1
+        if (boulderArt.naturalWidth) {
+          c.drawImage(boulderArt, tumbleFrame * 64, 0, 64, 64, -rad, -rad, rad * 2, rad * 2)
+        } else {
+          c.fillStyle = '#c8c2b2'
+          c.beginPath(); c.arc(0, 0, rad * 0.72, 0, Math.PI * 2); c.fill()
         }
-        c.save(); c.translate(x, y); c.rotate(f * 11); c.globalAlpha = 1
-        glow(0, 0, 22, '#ff781c')
-        c.fillStyle = '#ddd7c8'; c.strokeStyle = '#38342e'; c.lineWidth = 2.4
-        c.beginPath(); c.arc(0, 0, 9.5, 0, Math.PI * 2); c.fill(); c.stroke()
-        c.fillStyle = '#a8a190'; c.beginPath(); c.arc(2.5, 2.5, 5.2, 0, Math.PI * 2); c.fill()
+        // Subtle directional warm firelight hugging the trailing pitch edge (preserves crisp 3D rock detail!)
+        c.globalCompositeOperation = 'lighter'
+        c.globalAlpha = 0.18 * flk
+        drawCachedGlow(c, -Math.cos(ang) * 6, -Math.sin(ang) * 6, rad * 1.10, '#ff7a22', '#ffe8a4')
         c.restore()
         continue
       }
@@ -153,16 +535,38 @@ function drawProjectiles() {
       if (p.flaming) glow(3, 0, p.kind === 'bolt' ? 14 : 9, '#ff7218')
       c.restore()
     } else {
-      const impAge = (t - p.start - p.dur) / .12
-      c.globalAlpha = (1 - impAge) * .82
+      const impAge = (t - p.start - p.dur) / .14
+      c.globalAlpha = clamp(1 - impAge, 0, 1) * .82
       if (p.kind === 'boulder') {
-        glow(p.to.x, p.to.y, 42 * (1 - impAge * .4), '#ff8424')
-        ellipse(p.to.x, p.to.y, 26 + impAge * 34, 14 + impAge * 18, 'transparent', '#efe4c4')
+        c.save(); c.globalCompositeOperation = 'lighter'
+        drawCachedGlow(c, p.to.x, p.to.y - 6, 48 * (1 - impAge * .35), '#ff8828', '#fff8d4')
+        c.restore()
       } else if (p.kind === 'bolt') glow(p.to.x, p.to.y, 20 * (1 - impAge * .5), '#ff7822')
       else ellipse(p.to.x, p.to.y, 5 * (1 - impAge), 3 * (1 - impAge), p.flaming ? '#ff9432' : '#fff2c2')
     }
   }
   c.restore()
+
+  // 5. Incandescent streaming spark streaks peeling off flying boulders & explosive impacts!
+  if (sparks.length) {
+    c.save()
+    c.globalCompositeOperation = 'lighter'
+    c.lineCap = 'round'
+    for (let i = 0; i < sparks.length; i++) {
+      const sp = sparks[i]
+      if (vr && (sp.x < vr.x0 - 60 || sp.x > vr.x1 + 60 || sp.y < vr.y0 - 60 || sp.y > vr.y1 + 60)) continue
+      const f = clamp((t - sp.start) / sp.life, 0, 1)
+      const fade = 1 - f
+      c.globalAlpha = fade * 0.92
+      c.strokeStyle = f < 0.35 ? '#fff3c4' : f < 0.72 ? '#ff962c' : '#d63e12'
+      c.lineWidth = sp.size * (0.5 + 0.5 * fade)
+      c.beginPath()
+      c.moveTo(sp.x, sp.y)
+      c.lineTo(sp.x - sp.vx * 0.032, sp.y - sp.vy * 0.032)
+      c.stroke()
+    }
+    c.restore()
+  }
 }
 
 // ---- VOLUMETRIC FIRE EXPLOSIONS & SCORCHED CRATERS ----
@@ -170,7 +574,7 @@ let explosions = [], craters = [], deathFalls = []
 function spawnExplosion(x, y, size = 60, fiery = true) {
   explosions.push({ x, y, size, fiery, start: t, dur: 1.25 })
   if (size >= 50) {
-    craters.push({ x, y, r: size * .7, time: t, life: 55 })
+    craters.push({ x, y, r: size * .72, time: t, life: 55, rot: Math.random() * 6.283 })
     if (craters.length > 40) craters.shift()
   }
   if (typeof SFX !== 'undefined') SFX.explosion(x, y, size)
@@ -202,12 +606,31 @@ let _craterSprite = null
 function getCraterSprite() {
   if (!_craterSprite) {
     _craterSprite = document.createElement('canvas')
-    _craterSprite.width = 128; _craterSprite.height = 76
+    _craterSprite.width = 144; _craterSprite.height = 88
     const g = _craterSprite.getContext('2d')
-    g.save(); g.translate(64, 38); g.scale(1, 0.58)
-    const rg = g.createRadialGradient(0, 0, 2, 0, 0, 62)
-    rg.addColorStop(0, '#14100d'); rg.addColorStop(.55, '#2b201688'); rg.addColorStop(1, '#2b201600')
-    g.fillStyle = rg; g.beginPath(); g.arc(0, 0, 62, 0, Math.PI * 2); g.fill()
+    g.save(); g.translate(72, 44); g.scale(1, 0.58)
+    // Outer disturbed earth & soot blast rays
+    for (let i = 0; i < 14; i++) {
+      const a = i * 0.45 + (i % 3) * 0.14
+      const len = 36 + (i % 4) * 9
+      g.strokeStyle = i % 2 ? 'rgba(28, 22, 16, 0.34)' : 'rgba(72, 58, 40, 0.28)'
+      g.lineWidth = 4 + (i % 3) * 2.5
+      g.lineCap = 'round'
+      g.beginPath(); g.moveTo(Math.cos(a) * 14, Math.sin(a) * 14); g.lineTo(Math.cos(a) * len, Math.sin(a) * len); g.stroke()
+    }
+    // Raised churned turf rim + deep charred pit
+    const rim = g.createRadialGradient(0, 0, 14, 0, 0, 62)
+    rim.addColorStop(0, 'rgba(18, 14, 11, 0.94)')
+    rim.addColorStop(0.38, 'rgba(38, 29, 20, 0.72)')
+    rim.addColorStop(0.62, 'rgba(78, 65, 44, 0.40)')
+    rim.addColorStop(1, 'rgba(62, 52, 34, 0)')
+    g.fillStyle = rim; g.beginPath(); g.arc(0, 0, 62, 0, Math.PI * 2); g.fill()
+    // Scattered tiny broken pale limestone chips resting around the impact pit!
+    for (let i = 0; i < 11; i++) {
+      const a = i * 2.39, d = 18 + (i * 17) % 30
+      g.fillStyle = i % 3 === 0 ? '#5c5448' : '#b8b09c'
+      g.beginPath(); g.ellipse(Math.cos(a) * d, Math.sin(a) * d, 2.5 + (i % 3), 1.8 + (i % 2), a, 0, Math.PI * 2); g.fill()
+    }
     g.restore()
   }
   return _craterSprite
@@ -221,8 +644,8 @@ function drawCraters() {
     const cr = craters[i]
     if (vr && (cr.x + cr.r < vr.x0 || cr.x - cr.r > vr.x1 || cr.y + cr.r < vr.y0 || cr.y - cr.r > vr.y1)) continue
     const f = clamp((t - cr.time) / cr.life, 0, 1)
-    c.globalAlpha = .58 * (1 - f * f)
-    c.drawImage(sp, cr.x - cr.r, cr.y - cr.r * .59, cr.r * 2, cr.r * 1.18)
+    c.globalAlpha = .68 * (1 - f * f)
+    c.drawImage(sp, cr.x - cr.r, cr.y - cr.r * .61, cr.r * 2, cr.r * 1.22)
   }
   c.restore()
 }
@@ -249,26 +672,34 @@ function drawDeathFalls() {
 function drawExplosions() {
   if (!explosions.length) return
   const vr = typeof viewRect !== 'undefined' ? viewRect : null
+  const vfx = getVfxSprites()
   c.save()
   for (let idx = 0; idx < explosions.length; idx++) {
     const e = explosions[idx]
     if (vr && (e.x < vr.x0 - 180 || e.x > vr.x1 + 180 || e.y < vr.y0 - 180 || e.y > vr.y1 + 180)) continue
     const f = clamp((t - e.start) / e.dur, 0, 1), fade = 1 - f
     const r = e.size * (.3 + .85 * Math.sqrt(f))
-    c.globalAlpha = fade * .52
+    // Billowing volumetric dark smoke clouds (using organic multi-lobed smoke sprites!)
+    c.globalAlpha = fade * .64
     for (let i = 0; i < 6; i++) {
       const a = i * 1.05 + e.x
-      const sx = e.x + Math.cos(a) * r * .45, sy = e.y + Math.sin(a) * r * .28 - f * 38
-      ellipse(sx, sy, r * .48, r * .36, '#1e1917')
+      const sx = e.x + Math.cos(a) * r * .44, sy = e.y + Math.sin(a) * r * .26 - f * 42
+      const pr = r * (.46 + 0.16 * (i % 2))
+      c.drawImage(vfx.smokeDark[i & 3], sx - pr, sy - pr, pr * 2, pr * 2)
     }
-    if (f < .62) {
-      c.globalAlpha = (1 - f / .62) * .9
-      glow(e.x, e.y - f * 18, r * .95, e.fiery ? '#ff6418' : '#ffae38')
+    // Fiery core flash
+    if (f < .55) {
+      c.save()
+      c.globalCompositeOperation = 'lighter'
+      c.globalAlpha = (1 - f / .55) * .88
+      drawCachedGlow(c, e.x, e.y - f * 18, r * .92, e.fiery ? '#ff6418' : '#ffae38', '#fff8d4')
+      c.restore()
     }
+    // Flying glowing embers
     c.globalAlpha = fade
     c.fillStyle = '#ffd876'
     c.beginPath()
-    const er = 2.8 * fade
+    const er = 2.6 * fade
     for (let i = 0; i < 10; i++) {
       const a = i * 2.4 + e.y, dR = r * (.25 + .95 * f)
       const ex = e.x + Math.cos(a) * dR, ey = e.y + Math.sin(a) * dR * .55 - f * 48 + f * f * 34
@@ -288,7 +719,6 @@ const EMBERS = Array.from({ length: 60 }, (_, i) => {
 function drawEmbers(d) {
   c.save()
   c.setTransform(d, 0, 0, d, 0, 0)
-  // Batch warm embers (1 fill call) + cool dust motes (1 fill call) instead of 60 individual paths!
   for (let pass = 0; pass < 2; pass++) {
     const isWarm = pass === 0
     c.globalAlpha = isWarm ? .42 : .24

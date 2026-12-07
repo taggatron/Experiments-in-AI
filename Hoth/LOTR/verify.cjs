@@ -356,7 +356,8 @@ const outDir = path.resolve(__dirname, 'art-raw')
 
     // 10. Verify Great Gate Animated Opening & Closing When Units Enter/Leave + Integrated Wall Watchtowers!
     const step10a = await page.evaluate(() => {
-      const gate = units.find(u => u.k === 1 && u.h > 0)
+      let gate = units.find(u => u.k === 1 && u.h > 0)
+      if (!gate) { const gp = mtPt(746, 0.56); gate = add(1, gp.x, gp.y) }
       // Move any nearby friendly ground units well away from gate first so we confirm gate closes cleanly!
       for (const v of units) {
         if (!v.enemy && D[v.k][3] && !v.mountedWallId && dist(v, gate) < 220) {

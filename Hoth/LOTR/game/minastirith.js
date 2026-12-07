@@ -52,7 +52,7 @@ function angDiff(a, b) {
 
 // Expanded Minas Tirith Tier Retaining Rings (TRUE DOUBLE-HEIGHT WALLS synced to mt_base/mt_prow/mt_walls!)
 const MT_WALLS = [
-  { rIn: 718, rOut: 774, h: 72, dark: true,  fromLvl: 0, toLvl: 1, elevTop: 38,  wallTop: 110 },
+  { rIn: 718, rOut: 774, h: 72, dark: false, fromLvl: 0, toLvl: 1, elevTop: 38,  wallTop: 110 },
   { rIn: 522, rOut: 562, h: 68, dark: false, fromLvl: 1, toLvl: 2, elevTop: 118, wallTop: 186 },
   { rIn: 340, rOut: 376, h: 64, dark: false, fromLvl: 2, toLvl: 3, elevTop: 194, wallTop: 258 },
   { rIn: 172, rOut: 204, h: 82, dark: false, fromLvl: 3, toLvl: 4, elevTop: 276, wallTop: 276 }
@@ -69,12 +69,12 @@ const MT_STAIRS = [
 
 // ---- 13 BUILDABLE CURVED WALL SEGMENTS NESTLED INTO MOUNT MINDOLLUIN'S OBTUSE WEDGE [-0.80, +2.70]! ----
 const MT_WALL_SLOTS = [
-  // LEVEL 1: Outer Pelennor Black Wall (5 segments terminating cleanly into Mount Mindolluin at -0.79 and +2.69!)
-  { id: 'w1_ne', lvl: 1, wallIdx: 0, a0: -0.79, a1: -0.14, dark: true,  maxArchers: 4, trebA: -0.44, startSauron: true,  startGondor: true,  label: 'Level 1 North-East Black Wall' },
-  { id: 'w1_e',  lvl: 1, wallIdx: 0, a0: -0.10, a1:  0.41, dark: true,  maxArchers: 4, trebA:  0.18, startSauron: true,  startGondor: true,  label: 'Level 1 Causeway Black Wall' },
-  { id: 'w1_se', lvl: 1, wallIdx: 0, a0:  0.71, a1:  1.26, dark: true,  maxArchers: 4, trebA:  0.96, startSauron: true,  startGondor: true,  label: 'Level 1 South-East Black Wall' },
-  { id: 'w1_s',  lvl: 1, wallIdx: 0, a0:  1.30, a1:  1.96, dark: true,  maxArchers: 4, trebA:  1.62, startSauron: true,  startGondor: true,  label: 'Level 1 South Black Wall' },
-  { id: 'w1_sw', lvl: 1, wallIdx: 0, a0:  2.00, a1:  2.69, dark: true,  maxArchers: 4, trebA:  null, startSauron: true,  startGondor: true,  label: 'Level 1 South-West Black Wall' },
+  // LEVEL 1: Outer Pelennor White Wall (5 segments terminating cleanly into Mount Mindolluin at -0.79 and +2.69!)
+  { id: 'w1_ne', lvl: 1, wallIdx: 0, a0: -0.79, a1: -0.14, dark: false, maxArchers: 4, trebA: -0.44, startSauron: true,  startGondor: true,  label: 'Level 1 North-East White Wall' },
+  { id: 'w1_e',  lvl: 1, wallIdx: 0, a0: -0.10, a1:  0.41, dark: false, maxArchers: 4, trebA:  0.18, startSauron: true,  startGondor: true,  label: 'Level 1 Causeway White Wall' },
+  { id: 'w1_se', lvl: 1, wallIdx: 0, a0:  0.71, a1:  1.26, dark: false, maxArchers: 4, trebA:  0.96, startSauron: true,  startGondor: true,  label: 'Level 1 South-East White Wall' },
+  { id: 'w1_s',  lvl: 1, wallIdx: 0, a0:  1.30, a1:  1.96, dark: false, maxArchers: 4, trebA:  1.62, startSauron: true,  startGondor: true,  label: 'Level 1 South White Wall' },
+  { id: 'w1_sw', lvl: 1, wallIdx: 0, a0:  2.00, a1:  2.69, dark: false, maxArchers: 4, trebA:  null, startSauron: true,  startGondor: true,  label: 'Level 1 South-West White Wall' },
 
   // LEVEL 2: Middle Garrison White Wall (5 segments clear of East/West Stairways & Prow, terminating into Mount Mindolluin!)
   { id: 'w2_ne', lvl: 2, wallIdx: 1, a0: -0.79, a1: -0.25, dark: false, maxArchers: 4, trebA:  null, startSauron: true,  startGondor: false, label: 'Level 2 North-East White Wall' },
