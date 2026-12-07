@@ -1,15 +1,18 @@
-// Sauron's Amphibious Lake Crossings: Mordor War Barges sail across the surrounding lakes
-// of the Anduin / Harlond / Westmere onto Pelennor beaches, drop armored boarding ramps,
-// unload Orcs, Trolls, Archers, Pioneers & Siege units, and moor at shore ready to transform
-// into Sauron's War Camp chain: Mordor War Camp -> Nazgûl Aerie -> Orc War Pits -> Siege Foundry.
+// Sauron's River Anduin Crossings at the Ruins of Osgiliath!
+// Mordor War Barges launch from the Eastern Mordor Bank across the River Anduin,
+// arrive squarely onto the Osgiliath west bank with their landing bridge facing DIRECTLY
+// toward the landmass, and smoothly lower their iron-bound wooden landing bridge from
+// 90° upright (locked shut with chains during crossing) down to 0° flat onto the Osgiliath shore!
+const bargeHullArt = img('barge_hull.png')
 const bargeArt = img('9.png')
-const LAKE_SITES = [
-  { x: 4000, y: 2340, name: 'Harlond East Shore' },
-  { x: 4410, y: 1900, name: 'Osgiliath Shore' },
-  { x: 2580, y: 2640, name: 'South Harlond Cove' },
-  { x: 4380, y: 720,  name: 'Cair Andros Inlet' },
-  { x: 1180, y: 2380, name: 'Westmere Cape' },
-  { x: 1000, y: 1660, name: 'Erech Bay' }
+
+// Prime landing slips along the Ruins of Osgiliath & River Anduin west bank
+const RIVER_SITES = [
+  { x: 3860, y: 1795, name: 'Osgiliath Central Quay' },
+  { x: 3630, y: 2255, name: 'Osgiliath South Landing' },
+  { x: 4165, y: 1210, name: 'North Osgiliath Ford' },
+  { x: 3340, y: 2745, name: 'Harlond River Slip' },
+  { x: 4445, y: 585,  name: 'Cair Andros Crossing' }
 ]
 const BARGE_CHAIN = [10, 11, 12, 13]
 let landings = [], tour = null
@@ -27,7 +30,7 @@ function bargeCooldown() { return Math.ceil(Math.max(0, (eco.mordor.bargeCooldow
 function bargeTransformOptions() {
   const hasDone = k => units.some(u => u.k === k && !u.build && u.h > 0)
   const hasAny = k => units.some(u => u.h > 0 && (u.k === k || (u.k === 9 && u.transform?.targetK === k)))
-  const campDone = hasDone(10), aerieDone = hasDone(11), pitsDone = hasDone(12)
+  const campDone = hasDone(10), pitsDone = hasDone(12)
   const raw = [
     { step: 1, k: 10, gold: hasAny(10) ? 200 : 0, iron: hasAny(10) ? 90 : 0, unlocked: !hasAny(10) || hasDone(13), lockReason: hasAny(10) ? 'Extra HQ after chain' : '' },
     { step: 2, k: 11, gold: 130, iron: 65, unlocked: campDone, lockReason: 'Needs War Camp' },
@@ -51,18 +54,12 @@ function nextBargeTarget() {
   const rec = opts.find(o => o.recommended && o.unlocked) || opts.find(o => o.unlocked)
   return rec ? rec.k : null
 }
-function nextBargeLabel() {
-  const k = nextBargeTarget()
-  return k ? 'Next: ' + D[k][0] : ''
-}
+function nextBargeLabel() { const k = nextBargeTarget(); return k ? 'Next: ' + D[k][0] : '' }
 
 function startTransform(barge, targetK, preferredWorker = null, silent = false) {
   if (!barge || barge.k !== 9 || barge.h <= 0 || barge.transform) return false
   const opt = bargeTransformOptions().find(o => o.k === targetK)
-  if (!opt || !opt.unlocked) {
-    if (!silent && activeSide === 'mordor') say(opt?.lockReason || 'Construction locked')
-    return false
-  }
+  if (!opt || !opt.unlocked) { if (!silent && activeSide === 'mordor') say(opt?.lockReason || 'Construction locked'); return false }
   if (!paySide('mordor', opt.gold, opt.iron, silent)) return false
   barge.transform = { targetK, total: D[targetK][8], left: D[targetK][8] }
   if (typeof SFX !== 'undefined') SFX.ui('place', { side: 'mordor' })
@@ -82,16 +79,125 @@ function startTransform(barge, targetK, preferredWorker = null, silent = false) 
     for (const w of pool) { assignBuild(w, barge, false); dispatched.push(w) }
   }
   if (!silent && activeSide === 'mordor') {
-    say(dispatched.length ? 'Orc Pioneers fortifying Barge into ' + D[targetK][0] : 'Send an Orc Pioneer to fortify Barge into ' + D[targetK][0])
+    say(dispatched.length ? 'Orc Pioneers fortifying Osgiliath Barge into ' + D[targetK][0] : 'Send an Orc Pioneer to fortify Barge into ' + D[targetK][0])
   }
   return true
+}
+
+// ---- ARTICULATED 3D UPRIGHT-TO-LOWERED IRON LANDING BRIDGE FOR MORDOR WAR BARGE ----
+// drop = 0.0 -> Upright vertical assault gate locked shut between the iron bow horn-posts!
+// drop = 1.0 -> Fully lowered flat timber-and-iron bridge resting squarely onto the Osgiliath shore!
+function drawBargeWithBridge(ctx, w, h, drop, simT, seed = 0) {
+  const hull = bargeHullArt.naturalWidth ? bargeHullArt : bargeArt
+  if (!hull.naturalWidth) return
+  const sx = w / 438, sy = h / 423
+  const ox = -w / 2, oy = -h * .72
+
+  // Exact bow sill hinge coordinates in barge_hull.png (438x423)
+  const hingeL = { x: ox + 55 * sx, y: oy + 308 * sy }
+  const hingeR = { x: ox + 114 * sx, y: oy + 344 * sy }
+  // Spiked curved iron horn-post tips where the iron draw-chains anchor!
+  const postL = { x: ox + 39 * sx, y: oy + 266 * sy }
+  const postR = { x: ox + 116 * sx, y: oy + 302 * sy }
+
+  // 3D Isometric hinge projection:
+  // theta goes from ~92° (upright) down to 0° (lowered flat onto the shore toward lower-left landmass!)
+  const d = clamp(drop, 0, 1)
+  const theta = (1 - d) * (Math.PI * 0.50)
+  const fwd = Math.cos(theta) // forward along bow landing vector (-62, +56)
+  const up = Math.sin(theta)  // vertical height straight up (0, -78)
+  const vx = (-66 * fwd) * sx
+  const vy = (58 * fwd - 82 * up) * sy
+
+  const tipL = { x: hingeL.x + vx, y: hingeL.y + vy }
+  const tipR = { x: hingeR.x + vx, y: hingeR.y + vy }
+
+  // If bridge is lowered (>0.45), draw ground contact shadow under bridge first, then hull, then bridge!
+  if (d > .35) {
+    ctx.save()
+    ctx.fillStyle = `rgba(10,16,14,${0.32 * clamp((d - .35) / .65, 0, 1)})`
+    ctx.beginPath()
+    ctx.moveTo(hingeL.x + 2, hingeL.y + 8)
+    ctx.lineTo(hingeR.x + 2, hingeR.y + 8)
+    ctx.lineTo(tipR.x + 5, tipR.y + 10)
+    ctx.lineTo(tipL.x + 5, tipL.y + 10)
+    ctx.closePath(); ctx.fill()
+    ctx.restore()
+  }
+
+  // Paint the clean ramp-less Mordor War Barge hull!
+  paintSprite(ctx, hull, ox, oy, w, h)
+
+  // Flickering deck fire braziers
+  const flk = .82 + .18 * Math.sin(simT * 17 + seed)
+  glow(ox + 108 * sx, oy + 245 * sy, 20 * flk, '#ff6d1f')
+  glow(ox + 372 * sx, oy + 165 * sy, 18 * flk, '#ff7d26')
+
+  // Paint the 3D articulated iron-bound wooden landing bridge!
+  ctx.save()
+  // Heavy iron frame backing
+  const woodG = ctx.createLinearGradient(hingeL.x, hingeL.y, tipR.x, tipR.y)
+  if (d < .35) {
+    // Upright inner/outer dark iron-shod armor face catching warm brazier & skylight glint
+    woodG.addColorStop(0, '#5a5048'); woodG.addColorStop(.5, '#3a3430'); woodG.addColorStop(1, '#262220')
+  } else {
+    // Lowered weathered dark oak planking
+    woodG.addColorStop(0, '#6a5d52'); woodG.addColorStop(.55, '#86786b'); woodG.addColorStop(1, '#584e46')
+  }
+  ctx.fillStyle = woodG
+  ctx.strokeStyle = '#1c1816'; ctx.lineWidth = Math.max(1.5, 2.8 * sx)
+  ctx.beginPath()
+  ctx.moveTo(hingeL.x, hingeL.y); ctx.lineTo(hingeR.x, hingeR.y)
+  ctx.lineTo(tipR.x, tipR.y); ctx.lineTo(tipL.x, tipL.y)
+  ctx.closePath(); ctx.fill(); ctx.stroke()
+
+  // Longitudinal oak plank seams & spiked iron cross-straps along the bridge!
+  ctx.strokeStyle = 'rgba(26,22,20,0.72)'; ctx.lineWidth = Math.max(1, 1.8 * sx)
+  for (let i = 1; i <= 5; i++) {
+    const f = i / 6
+    const aX = mix(hingeL.x, tipL.x, f), aY = mix(hingeL.y, tipL.y, f)
+    const bX = mix(hingeR.x, tipR.x, f), bY = mix(hingeR.y, tipR.y, f)
+    ctx.beginPath(); ctx.moveTo(aX, aY); ctx.lineTo(bX, bY); ctx.stroke()
+  }
+  // Center heavy iron spine rib
+  const midH = { x: (hingeL.x + hingeR.x) * .5, y: (hingeL.y + hingeR.y) * .5 }
+  const midT = { x: (tipL.x + tipR.x) * .5, y: (tipL.y + tipR.y) * .5 }
+  ctx.strokeStyle = '#9aa0a6'; ctx.lineWidth = Math.max(1, 2.2 * sx)
+  ctx.beginPath(); ctx.moveTo(midH.x, midH.y); ctx.lineTo(midT.x, midT.y); ctx.stroke()
+
+  // Bright forged-iron side rails & notched landing lip
+  ctx.strokeStyle = '#aeb4ba'; ctx.lineWidth = Math.max(1.2, 2.6 * sx)
+  ctx.beginPath()
+  ctx.moveTo(hingeL.x, hingeL.y); ctx.lineTo(tipL.x, tipL.y); ctx.lineTo(tipR.x, tipR.y); ctx.lineTo(hingeR.x, hingeR.y)
+  ctx.stroke()
+
+  // Twin heavy forged-iron suspension chains running from bow horn-posts to bridge edges!
+  const attachL = { x: mix(hingeL.x, tipL.x, .78), y: mix(hingeL.y, tipL.y, .78) }
+  const attachR = { x: mix(hingeR.x, tipR.x, .78), y: mix(hingeR.y, tipR.y, .78) }
+  ctx.strokeStyle = '#2c2d30'; ctx.lineWidth = Math.max(1.4, 2.8 * sx)
+  ctx.setLineDash([4 * sx, 2.2 * sx])
+  ctx.beginPath()
+  ctx.moveTo(postL.x, postL.y); ctx.lineTo(attachL.x, attachL.y)
+  ctx.moveTo(postR.x, postR.y); ctx.lineTo(attachR.x, attachR.y)
+  ctx.stroke()
+  ctx.setLineDash([])
+  // Steel link highlights on chains
+  ctx.strokeStyle = '#8b929a'; ctx.lineWidth = Math.max(.8, 1.1 * sx)
+  ctx.setLineDash([2.5 * sx, 3.7 * sx])
+  ctx.beginPath()
+  ctx.moveTo(postL.x, postL.y); ctx.lineTo(attachL.x, attachL.y)
+  ctx.moveTo(postR.x, postR.y); ctx.lineTo(attachR.x, attachR.y)
+  ctx.stroke()
+  ctx.setLineDash([])
+  ctx.restore()
 }
 
 function drawTransformingBarge(c, u, x, y, w, h, t) {
   const tr = u.transform, tgt = art[tr.targetK]
   const p = clamp(1 - tr.left / tr.total, 0, 1)
   c.save(); c.globalAlpha = clamp(1 - p * .72, .22, 1)
-  paintSprite(c, art[9], x, y, w, h)
+  c.translate(u.x, u.y + h * .26)
+  drawBargeWithBridge(c, w, h, 1, t, u.id)
   c.restore()
   if (tgt?.naturalWidth) {
     const tw = D[tr.targetK][1], th = tw * tgt.height / tgt.width
@@ -115,22 +221,28 @@ function drawTransformingBarge(c, u, x, y, w, h, t) {
 
 function spawnBargeLanding(x, y, unitKs, opts = {}) {
   const beach = accessible({ x, y })
-  const lake = findLakeSpawn(beach)
+  const approach = findRiverApproach(beach)
   const cargo = []
-  let at = 4.4
+  // Crossing takes 3.7s, bridge lowers from 3.7s to 4.7s -> troops march straight down lowered bridge at 4.85s!
+  let at = 4.85
   unitKs.forEach((k, idx) => {
     const huge = k === 28 || k === 29, heavy = k === 26 || k === 27
-    const dur = huge ? 2.8 : heavy ? 2.1 : 1.6
-    const lane = ((idx % 3) - 1) * (huge ? 44 : 34)
-    cargo.push({ k, at, duration: dur, lane, id: 9200 + uid * 24 + idx, enemy: true, facing: Math.atan2(MINAS_TIRITH_CENTER.y - beach.y, MINAS_TIRITH_CENTER.x - beach.x), moving: true, stride: 0, flash: 0 })
-    at += huge ? 1.8 : heavy ? 1.1 : idx % 3 === 2 ? .52 : .18
+    const dur = huge ? 2.6 : heavy ? 2.0 : 1.5
+    const lane = ((idx % 3) - 1) * (huge ? 42 : 30)
+    cargo.push({
+      k, at, duration: dur, lane,
+      id: 9200 + uid * 24 + idx, enemy: true,
+      facing: Math.atan2(MINAS_TIRITH_CENTER.y - beach.y, MINAS_TIRITH_CENTER.x - beach.x),
+      moving: true, stride: 0, flash: 0
+    })
+    at += huge ? 1.7 : heavy ? 1.05 : idx % 3 === 2 ? .48 : .18
   })
-  const close = cargo.length ? Math.max(...cargo.map(q => q.at + q.duration)) + .3 : 4.6
+  const close = cargo.length ? Math.max(...cargo.map(q => q.at + q.duration)) + .3 : 5.0
   const L = {
-    x: beach.x, y: beach.y, sx: lake.sx, sy: lake.sy, dirX: lake.dirX, dirY: lake.dirY,
-    since: t, cargo, close, finish: close + .8,
+    x: beach.x, y: beach.y, sx: approach.sx, sy: approach.sy, dirX: approach.dirX, dirY: approach.dirY,
+    since: t, cargo, close, finish: close + .75,
     autoTransform: !!opts.autoTransform, targetK: opts.targetK || 0,
-    firstMordor: !!opts.firstMordor, releasedUnits: [], beached: false
+    firstMordor: !!opts.firstMordor, releasedUnits: [], beached: false, bridgeSlammed: false
   }
   landings.push(L)
   if (typeof SFX !== 'undefined') SFX.barge('approach', beach.x, beach.y)
@@ -138,10 +250,9 @@ function spawnBargeLanding(x, y, unitKs, opts = {}) {
   return L
 }
 
-// Scripted Sauron lake assault waves when playing 1P Gondor
 function dispatch(n) {
   wave = n; next = t + 58
-  const site = LAKE_SITES[(n - 1) % LAKE_SITES.length]
+  const site = RIVER_SITES[(n - 1) % RIVER_SITES.length]
   const rosters = [
     [22, 22, 23, 23, 23, 24, 24, 25, 25, 26],
     [22, 23, 23, 24, 24, 25, 25, 26, 27, 28],
@@ -154,14 +265,14 @@ function dispatch(n) {
     autoTransform: isAISide('mordor'),
     targetK
   })
-  if (matchMode === 'gondor') say('Mordor War Barge Wave ' + n + ' crossing ' + site.name + '!')
+  if (matchMode === 'gondor') say('Mordor War Barge Wave ' + n + ' crossing River Anduin at ' + site.name + '!')
   return L
 }
 
 function validBargeSite(p) {
-  if (p.x < 120 || p.x > MW - 120 || p.y < 120 || p.y > MH - 120) return false
+  if (p.x < 2400 || p.x > MW - 200 || p.y < 140 || p.y > MH - 140) return false
   if (!openGround[tile(p)] || trenchAt(p, 35)) return false
-  if (!nearLakeShore(p, 260)) return false
+  if (!nearRiverWestBank(p, 250)) return false
   if (units.some(v => !D[v.k][3] && dist(p, v) < (240 + D[v.k][1]) * .44)) return false
   if (landings.some(L => dist(p, L) < 250)) return false
   return true
@@ -170,18 +281,17 @@ function validBargeSite(p) {
 function callBarge(side, p, silent = false) {
   if (side !== 'mordor') return false
   if (bargeCooldown()) { if (!silent && side === activeSide) say('Next War Barge ready in ' + bargeCooldown() + 's'); return false }
-  if (!validBargeSite(p)) { if (!silent && side === activeSide) say('Choose a clear beach along one of the surrounding lakes'); return false }
+  if (!validBargeSite(p)) { if (!silent && side === activeSide) say('Choose a clear landing bank along the Osgiliath / River Anduin west shore'); return false }
   if (!paySide('mordor', 140, 65, silent)) return false
   eco.mordor.bargeCooldownAt = t + 12
   spawnBargeLanding(p.x, p.y, [22, 23, 23, 25], { watch: false, autoTransform: isAISide('mordor') })
-  if (!silent && side === activeSide) say('Mordor War Barge crossing the lake! Fortify with Orc Pioneers on shore')
+  if (!silent && side === activeSide) say('Mordor War Barge crossing the River Anduin toward Osgiliath!')
   return true
 }
 
 function watchLanding(L = landings[0]) {
   if (!L) return
-  mode = ''
-  tour = { x: cam.x, y: cam.y, z: zoom, from: t, target: L }
+  mode = ''; tour = { x: cam.x, y: cam.y, z: zoom, from: t, target: L }
 }
 
 function landingCamera() {
@@ -191,17 +301,18 @@ function landingCamera() {
   const age = t - L.since
   const f = ease((t - tour.from) / 1.0) * (1 - ease((age - L.finish + 1.0) / 1.0))
   const fit = Math.min(W / 1200, (H - T - B) / 720) / Math.max(W / 1800, (H - T - B) / 1100)
-  cam.x = mix(tour.x, L.x - L.dirX * 80, f); cam.y = mix(tour.y, L.y - L.dirY * 60, f)
+  cam.x = mix(tour.x, L.x + 80, f); cam.y = mix(tour.y, L.y - 30, f)
   zoom = mix(tour.z, fit, f)
 }
 
+// Troops march straight off the lowered bow bridge (toward lower-left landmass: -0.78, +0.62)!
 function exitPosition(L, q, f) {
-  // Move inland away from lake water normal (dirX, dirY points OUT into water, so -dirX, -dirY points INLAND!)
-  const inX = -L.dirX, inY = -L.dirY
+  const bx = L.x - 58, by = L.y + 40
+  const inX = -0.80, inY = 0.58
   const perpX = -inY, perpY = inX
-  const distOut = 48 + 135 * f
+  const distOut = 14 + 130 * f
   const lane = q.lane * ease(f)
-  return { x: L.x + inX * distOut + perpX * lane, y: L.y + inY * distOut + perpY * lane }
+  return { x: bx + inX * distOut + perpX * lane, y: by + inY * distOut + perpY * lane }
 }
 
 function updateLanding() {
@@ -209,9 +320,15 @@ function updateLanding() {
   const done = []
   for (const L of landings) {
     const age = t - L.since
-    if (!L.beached && age >= 4.0) {
+    if (!L.beached && age >= 3.7) {
       L.beached = true
       if (typeof SFX !== 'undefined') SFX.barge('beach', L.x, L.y)
+    }
+    if (!L.bridgeSlammed && age >= 4.65) {
+      L.bridgeSlammed = true
+      // Thud & dust burst as the heavy iron landing bridge slams flat onto the Osgiliath riverbank!
+      if (typeof SFX !== 'undefined') SFX.melee('heavy', L.x - 65, L.y + 45)
+      if (typeof heroFX !== 'undefined') heroFX.push({ type: 'ring', x: L.x - 74, y: L.y + 52, r: 42, color: '#d8c49a', start: t, dur: .42 })
     }
     for (const q of L.cargo) {
       if (q.released || age < q.at + q.duration) continue
@@ -223,10 +340,10 @@ function updateLanding() {
     }
     if (age >= L.finish) {
       const barge = add(9, L.x, L.y)
-      barge.dirX = L.dirX; barge.dirY = L.dirY
+      barge.bridgeDrop = 1
       if (L.firstMordor && activeSide === 'mordor') {
         sel = [barge]
-        say('War Barge beached! Select Mordor War Camp to establish Sauron\'s HQ!')
+        say('War Barge landed at Osgiliath! Select Mordor War Camp to fortify Sauron\'s HQ!')
       }
       if (L.autoTransform) {
         const tk = L.targetK && bargeTransformOptions().find(o => o.k === L.targetK && o.unlocked) ? L.targetK : nextBargeTarget()
@@ -246,7 +363,7 @@ function updateLanding() {
 function landingPhase(L = landings[0]) {
   if (!L) return ''
   const a = t - L.since
-  return a < 4.0 ? 'Crossing Lake' : a < L.close ? 'Disembarking' : 'Mooring'
+  return a < 3.7 ? 'Crossing River Anduin' : a < 4.75 ? 'Lowering Bridge' : a < L.close ? 'Storming Osgiliath' : 'Mooring'
 }
 
 function landingUI() {
@@ -261,7 +378,7 @@ $('watch').onclick = () => tour ? home() : watchLanding(landings[0])
 function beacon() {
   if (!landings.length) return
   for (const L of landings) {
-    const f = ease(clamp((t - L.since) / 4.0, 0, 1))
+    const f = ease(clamp((t - L.since) / 3.7, 0, 1))
     const bx = mix(L.sx, L.x, f) * mx, by = mix(L.sy, L.y, f) * my
     m.save(); m.strokeStyle = '#ff6828'; m.lineWidth = 2.6
     m.beginPath(); m.arc(bx, by, 9 + 3.5 * Math.sin(t * 4.5), 0, Math.PI * 2); m.stroke()
@@ -273,66 +390,55 @@ function drawWaterWake(x, y, dirX, dirY, speedFactor) {
   if (speedFactor < .02) return
   c.save()
   const ang = Math.atan2(dirY, dirX)
-  c.translate(x, y)
-  c.rotate(ang)
-  // Soft feathered V-wake foaming behind the War Barge stern across the lake
+  c.translate(x, y); c.rotate(ang)
   for (let i = 0; i < 7; i++) {
     const phase = (t * 1.25 + i * .142) % 1
-    const distBack = 58 + phase * 205 * speedFactor
-    const spread = 20 + phase * 76
-    c.globalAlpha = (1 - phase) * (1 - phase) * .42 * speedFactor
-    c.strokeStyle = '#d4f1f5'
-    c.lineWidth = Math.max(1, 3.8 - phase * 2.8)
-    c.beginPath()
-    c.moveTo(distBack - 14, -spread * .36)
-    c.quadraticCurveTo(distBack + 6, 0, distBack - 14, spread * .36)
-    c.stroke()
+    const distBack = 56 + phase * 195 * speedFactor
+    const spread = 18 + phase * 70
+    c.globalAlpha = (1 - phase) * (1 - phase) * .44 * speedFactor
+    c.strokeStyle = '#d4f1f5'; c.lineWidth = Math.max(1, 3.6 - phase * 2.6)
+    c.beginPath(); c.moveTo(distBack - 14, -spread * .36); c.quadraticCurveTo(distBack + 6, 0, distBack - 14, spread * .36); c.stroke()
     c.globalAlpha = (1 - phase) * .24 * speedFactor
-    ellipse(distBack + 8, -spread * .52, 12 + phase * 14, 3.2, '#b8e6ee')
-    ellipse(distBack + 8, spread * .52, 12 + phase * 14, 3.2, '#b8e6ee')
+    ellipse(distBack + 8, -spread * .52, 12 + phase * 12, 3, '#b8e6ee')
+    ellipse(distBack + 8, spread * .52, 12 + phase * 12, 3, '#b8e6ee')
   }
   c.restore()
 }
 
 function drawLandingOne(L) {
-  if (!L || !bargeArt.naturalWidth) return
+  if (!L) return
   const age = t - L.since
-  const fSail = ease(clamp(age / 4.0, 0, 1))
+  const fSail = ease(clamp(age / 3.7, 0, 1))
+  // Barge sails from East Bank across River Anduin directly bow-first onto the Osgiliath West Bank!
   const bx = mix(L.sx, L.x, fSail), by = mix(L.sy, L.y, fSail)
-  const speedFactor = age < 4.0 ? Math.sin(clamp(age / 4.0, 0, 1) * Math.PI) * .85 + .25 : Math.max(0, 1 - (age - 4.0) * 1.6) * .35
-  const bob = Math.sin(t * 3.8 + L.x * .01) * (age < 4.0 ? 4.2 : 1.0)
-  const w = D[9][1], h = w * bargeArt.height / bargeArt.width
+  // Animated landing bridge: upright (0.0) while crossing -> hinges smoothly down (0->1) on shore!
+  const bridgeDrop = ease(clamp((age - 3.7) / 0.95, 0, 1))
+  const speedFactor = age < 3.7 ? Math.sin(clamp(age / 3.7, 0, 1) * Math.PI) * .85 + .22 : Math.max(0, 1 - (age - 3.7) * 1.6) * .30
+  const bob = Math.sin(t * 3.8 + L.x * .01) * (age < 3.7 ? 3.8 : .8)
+  const w = D[9][1], h = w * 423 / 438
 
   c.save()
-  drawWaterWake(bx, by + 18, L.dirX, L.dirY, speedFactor)
-  // Gentle shoreline surf ripple once moored
-  if (age >= 3.6) {
+  drawWaterWake(bx, by + 16, L.dirX, L.dirY, speedFactor)
+  if (age >= 3.4) {
     const rf = (t * .7 + L.x * .01) % 1
-    c.globalAlpha = (1 - rf) * .35
-    c.strokeStyle = '#cceff5'; c.lineWidth = 2.4
-    c.beginPath(); c.ellipse(bx, by + 22, w * (.38 + rf * .16), h * (.22 + rf * .10), 0, 0, Math.PI * 2); c.stroke()
+    c.globalAlpha = (1 - rf) * .34
+    c.strokeStyle = '#cceff5'; c.lineWidth = 2.2
+    c.beginPath(); c.ellipse(bx, by + 18, w * (.36 + rf * .15), h * (.18 + rf * .08), 0, 0, Math.PI * 2); c.stroke()
   }
   c.globalAlpha = 1
-  // Soft hull shadow in the dark lake water
   ellipse(bx + 8, by + h * .18, w * .34, h * .14, 'rgba(6,16,24,.24)')
   c.translate(bx, by + bob)
-  // Flip barge horizontally if approaching from western lakes so prow faces inland!
-  if (L.dirX < -.2) c.scale(-1, 1)
-  paintSprite(c, bargeArt, -w / 2, -h * .72, w, h)
-  // Flickering fire braziers aboard barge
-  const flk = .8 + .2 * Math.sin(t * 18 + L.x)
-  glow(-w * .24, -h * .16, 22 * flk, '#ff6d1f')
-  glow(w * .26, -h * .36, 18 * flk, '#ff7d26')
+  drawBargeWithBridge(c, w, h, bridgeDrop, t, L.x)
   c.restore()
 
-  // Render disembarking Orcs / Trolls / Mûmakil marching onto shore
+  // Render disembarking Orcs marching straight down the lowered landing bridge onto Osgiliath!
   for (const q of L.cargo) {
     if (q.released || age < q.at) continue
     const f = clamp((age - q.at) / q.duration, 0, 1)
     const p = exitPosition(L, q, f)
-    const uw = D[q.k][1] * (.72 + .28 * ease(f))
+    const uw = D[q.k][1] * (.78 + .22 * ease(f))
     const ua = art[q.k], uh = uw * (ua?.naturalHeight || 1) / (ua?.naturalWidth || 1)
-    q.stride = f * 170
+    q.stride = f * 180
     c.save(); c.globalAlpha = ease(f * 5)
     ellipse(p.x, p.y + uh * .22, uw * .4, uw * .12, 'rgba(18,22,16,.38)')
     drawMobile(c, q, p.x - uw / 2, p.y + uh * .26 - uh, uw, uh, t)
@@ -340,25 +446,28 @@ function drawLandingOne(L) {
   }
 }
 
-// Subtle shimmering water glints across the surrounding lakes
-const LAKE_SPARKLES = Array.from({ length: 75 }, (_, i) => {
+// Animated sunlit current glints drifting downstream along the River Anduin!
+const RIVER_SPARKLES = Array.from({ length: 85 }, (_, i) => {
   const s1 = Math.sin(i * 91.7) * 43758.5453, rx = s1 - Math.floor(s1)
   const s2 = Math.sin(i * 157.3) * 28471.1371, ry = s2 - Math.floor(s2)
-  return { x: rx * 5600, y: ry * 3200, phase: i * 1.37 }
+  return { u: rx, v: ry, phase: i * 1.43 }
 })
 function drawLakeSparkles() {
   const rx = W / (2 * s) + 120, ry = (H - T - B) / (2 * s) + 120
   c.save()
-  for (const sp of LAKE_SPARKLES) {
-    if (Math.abs(sp.x - cam.x) > rx || Math.abs(sp.y - cam.y) > ry) continue
-    if (!isWaterAt(sp)) continue
-    const p = .5 + .5 * Math.sin(t * 2.1 + sp.phase)
-    if (p < .35) continue
-    c.globalAlpha = (p - .35) * .38
-    c.fillStyle = '#c8ecf5'
-    c.beginPath()
-    c.ellipse(sp.x + Math.sin(t * .8 + sp.phase) * 8, sp.y, 14 * p, 2.2, 0, 0, Math.PI * 2)
-    c.fill()
+  for (const sp of RIVER_SPARKLES) {
+    // Drift steadily downstream (NE -> SSW) following River Anduin current!
+    const y = ((sp.v * MH + t * 28) % MH + MH) % MH
+    const x = riverCenterXAt(y) + (sp.u - .5) * 440
+    if (Math.abs(x - cam.x) > rx || Math.abs(y - cam.y) > ry) continue
+    if (!isWaterAt({ x, y })) continue
+    const p = .5 + .5 * Math.sin(t * 2.4 + sp.phase)
+    if (p < .32) continue
+    c.globalAlpha = (p - .32) * .42
+    c.fillStyle = '#d4f2f8'
+    c.save(); c.translate(x, y); c.rotate(1.98) // aligned diagonally with River Anduin flow!
+    c.beginPath(); c.ellipse(0, 0, 15 * p, 2.0, 0, 0, Math.PI * 2); c.fill()
+    c.restore()
   }
   c.restore()
 }

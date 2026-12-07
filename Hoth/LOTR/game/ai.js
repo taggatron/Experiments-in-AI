@@ -5,11 +5,24 @@ let aiTimer = 0
 function resetAI() { aiTimer = 0 }
 
 function findClearBuildSpot(anchor, k, minR = 160, maxR = 520, mustBeInCity = false) {
+  if (mustBeInCity && typeof MT_CITY_SLOTS !== 'undefined') {
+    // Pick preferred Minas Tirith terrace level: Level 3 for Eagles' Eyrie & Watchtowers,
+    // Level 2 for Archery Range, Level 1 for Barracks / Stables / Siege Workshop!
+    const prefLvl = k === 7 ? [3, 2, 1] : k === 4 || k === 2 ? [2, 3, 1] : [1, 2, 3]
+    for (const lvl of prefLvl) {
+      for (const sl of MT_CITY_SLOTS) {
+        if (sl.lvl !== lvl) continue
+        if (!mtValidBuildSpot(sl, k)) continue
+        if (units.some(v => !D[v.k][3] && dist(sl, v) < (D[k][1] + D[v.k][1]) * .45)) continue
+        return { x: sl.x, y: sl.y }
+      }
+    }
+  }
   for (let step = 0; step < 36; step++) {
     const ang = step * 1.13 + anchor.id * .7, r = minR + (step / 36) * (maxR - minR)
     const p = { x: clamp(anchor.x + Math.cos(ang) * r, 120, MW - 120), y: clamp(anchor.y + Math.sin(ang) * r, 120, MH - 120) }
     if (!openGround[tile(p)] || trenchAt(p, 28)) continue
-    if (mustBeInCity && !inMinasTirithCity(p)) continue
+    if (mustBeInCity && !mtValidBuildSpot(p, k)) continue
     if (units.some(v => !isFlying(v) && dist(p, v) < (D[k][1] + D[v.k][1]) * .46)) continue
     return p
   }

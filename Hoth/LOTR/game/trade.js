@@ -2,22 +2,22 @@
 // - Armies of Sauron: Mordor War Wagons & Black-Sailed Corsair Lake Convoys (across surrounding lakes!)
 // - Gondor & Rohan: Pelennor Supply Caravans & Great Eagle Sky-Couriers!
 const mordorRoutes = [
-  { id: 'harad-road', side: 'mordor', name: 'Harad Road', craft: 'Mordor Supply Train', cost: 90, iron: 0, pay: 80, period: 28, leg: 8,
-    path: [[4000, 2340], [3720, 2120], [3440, 1980], [3120, 2240], [2680, 2520], [2580, 2660]] },
-  { id: 'corsair-east', side: 'mordor', name: 'Osgiliath Lake Run', craft: 'Corsair Warship', cost: 145, iron: 0, pay: 170, period: 50, leg: 14, water: true,
-    path: [[4450, 1920], [4920, 1840], [5260, 1520], [5480, 1180], [5680, 860]] },
+  { id: 'harad-road', side: 'mordor', name: 'Osgiliath Road', craft: 'Mordor Supply Train', cost: 90, iron: 0, pay: 80, period: 28, leg: 8,
+    path: [[3860, 1795], [3580, 1960], [3360, 2320], [3120, 2740], [2960, 3150]] },
+  { id: 'corsair-east', side: 'mordor', name: 'Upper Anduin Run', craft: 'Corsair Warship', cost: 145, iron: 0, pay: 170, period: 50, leg: 14, water: true,
+    path: [[4160, 1780], [4310, 1420], [4490, 960], [4630, 480], [4760, -60]] },
   { id: 'corsair-south', side: 'mordor', name: 'Harlond Black Sails', craft: 'Umbar Fleet Galley', cost: 220, iron: 45, pay: 265, period: 44, leg: 12, water: true, reqAir: true,
-    path: [[4020, 2380], [4380, 2740], [3860, 3040], [3160, 3100], [2480, 3260]] },
+    path: [[4120, 1860], [3980, 2240], [3760, 2660], [3540, 2980], [3380, 3280]] },
   { id: 'barad-tribute', side: 'mordor', name: 'Barad-dûr Tribute', craft: 'Nazgûl Sky-Courier', cost: 380, iron: 95, pay: 520, period: 58, leg: 8, air: true, reqAir: true }
 ]
 
 const gondorRoutes = [
   { id: 'anorien-road', side: 'gondor', name: 'North Road', craft: 'Gondor Supply Wagon', cost: 90, iron: 0, pay: 80, period: 28, leg: 8,
-    path: [[2180, 1020], [1820, 1090], [1340, 960], [880, 620], [340, 280], [-80, 140]] },
+    path: [[1480, 1380], [1160, 1180], [820, 920], [420, 620], [-80, 340]] },
   { id: 'rohan-train', side: 'gondor', name: 'Rohan Provision Train', craft: 'Edoras Wagon Train', cost: 145, iron: 0, pay: 175, period: 54, leg: 15,
-    path: [[2240, 1040], [1860, 1280], [1560, 1620], [1320, 2060], [1080, 2400], [820, 2580]] },
+    path: [[1480, 1380], [1180, 1520], [820, 1660], [380, 1810], [-80, 1940]] },
   { id: 'dol-amroth', side: 'gondor', name: 'Dol Amroth Relief', craft: 'Swan-Knight Convoy', cost: 220, iron: 45, pay: 265, period: 44, leg: 11, reqAir: true,
-    path: [[2200, 1020], [2680, 920], [3260, 760], [3860, 560], [4340, 480]] },
+    path: [[2540, 1340], [2180, 1820], [1740, 2320], [1220, 2820], [720, 3260]] },
   { id: 'eagle-tribute', side: 'gondor', name: 'Misty Mountains Aid', craft: 'Great Eagle Courier', cost: 380, iron: 95, pay: 520, period: 58, leg: 8, air: true, reqAir: true }
 ]
 

@@ -1,22 +1,11 @@
-// Pelennor Fields 5600x3200 navigation grid, surrounding lakes, Mount Mindolluin cliffs,
-// earthwork cover ditches, and Minas Tirith city precinct geometry.
+// Pelennor Fields 5600x3200 navigation grid, River Anduin banks, Mount Mindolluin cliffs,
+// Multi-Level Minas Tirith wall & traversable stair routing, and Pelennor cover ditches.
 const cell = typeof TERRAIN_CELL !== 'undefined' ? TERRAIN_CELL : 25
 const cols = typeof TERRAIN_GRID_COLS !== 'undefined' ? TERRAIN_GRID_COLS : 224
 const rows = typeof TERRAIN_GRID_ROWS !== 'undefined' ? TERRAIN_GRID_ROWS : 128
-const terrainType = new Uint8Array(cols * rows) // 0=land, 1=water, 2=mountain
+const terrainType = new Uint8Array(cols * rows) // 0=land, 1=River Anduin water, 2=Mount Mindolluin, 3=Minas Tirith wall
 const openGround = new Uint8Array(cols * rows)
 const flows = new Map()
-
-// Decode packed 2-bit terrain map generated directly from painted world.jpg
-;(function initTerrainGrid(){
-  if (typeof TERRAIN_GRID_B64 !== 'string') { openGround.fill(1); return }
-  const bin = atob(TERRAIN_GRID_B64)
-  for (let i = 0; i < terrainType.length; i++) {
-    const val = (bin.charCodeAt(i >> 2) >> ((i & 3) * 2)) & 3
-    terrainType[i] = val
-    openGround[i] = val === 0 ? 1 : 0
-  }
-})()
 
 const tile = p => clamp(Math.floor(p.y / cell), 0, rows - 1) * cols + clamp(Math.floor(p.x / cell), 0, cols - 1)
 const centre = i => ({ x: (i % cols + .5) * cell, y: (Math.floor(i / cols) + .5) * cell })
@@ -24,82 +13,80 @@ const isWaterAt = p => terrainType[tile(p)] === 1
 const isMountainAt = p => terrainType[tile(p)] === 2
 const isLandAt = p => openGround[tile(p)] === 1
 
-// Check if point is within coastal landing strip (walkable land within ~185px of lake water)
-function nearLakeShore(p, maxDist = 200) {
-  if (!isLandAt(p)) return false
+// Decode terrain grid AND carve exact Multi-Level Minas Tirith walls & traversable stair corridors!
+function rebuildNavGrid() {
+  flows.clear()
+  if (typeof TERRAIN_GRID_B64 !== 'string') { openGround.fill(1); return }
+  const bin = atob(TERRAIN_GRID_B64)
+  for (let i = 0; i < terrainType.length; i++) {
+    let val = (bin.charCodeAt(i >> 2) >> ((i & 3) * 2)) & 3
+    const p = centre(i)
+    if (val === 0 && typeof mtIsWallBlocked === 'function' && mtIsWallBlocked(p)) val = 3
+    // Keep all Minas Tirith stairways & level terraces cleanly open even near mountain foothills!
+    if (typeof mtStairAt === 'function' && mtStairAt(p)) val = 0
+    if (typeof isOnProwDeck === 'function' && isOnProwDeck(p)) val = 0
+    terrainType[i] = val
+    openGround[i] = val === 0 ? 1 : 0
+  }
+}
+rebuildNavGrid()
+
+// Check if point is on the WEST (Pelennor / Osgiliath) bank of the River Anduin!
+function riverCenterXAt(y) {
+  const yn = clamp(y / MH, 0, 1)
+  return 4760 - 1380 * yn + 155 * Math.sin(yn * Math.PI * 2.15 + 0.35) - 65 * Math.sin(yn * Math.PI * 4.2)
+}
+function isWestOfRiver(p) { return p.x < riverCenterXAt(p.y) }
+
+// Check if point is a valid Osgiliath / River Anduin west-bank landing shore for Mordor War Barges!
+function nearRiverWestBank(p, maxDist = 230) {
+  if (!isLandAt(p) || !isWestOfRiver(p)) return false
   const cx = clamp(Math.floor(p.x / cell), 0, cols - 1)
   const cy = clamp(Math.floor(p.y / cell), 0, rows - 1)
   const rad = Math.ceil(maxDist / cell)
   for (let dy = -rad; dy <= rad; dy++) {
-    const ny = cy + dy
-    if (ny < 0 || ny >= rows) continue
+    const ny = cy + dy; if (ny < 0 || ny >= rows) continue
     for (let dx = -rad; dx <= rad; dx++) {
-      const nx = cx + dx
-      if (nx < 0 || nx >= cols) continue
+      const nx = cx + dx; if (nx < 0 || nx >= cols) continue
       if (dx * dx + dy * dy <= rad * rad && terrainType[ny * cols + nx] === 1) return true
     }
   }
   return false
 }
 
-// Find the closest deep-water approach vector across the surrounding lake toward beach point p
-function findLakeSpawn(p) {
-  let vx = 0, vy = 0, count = 0
-  const cx = clamp(Math.floor(p.x / cell), 0, cols - 1)
-  const cy = clamp(Math.floor(p.y / cell), 0, rows - 1)
-  const rad = 16
-  for (let dy = -rad; dy <= rad; dy++) {
-    const ny = cy + dy
-    if (ny < 0 || ny >= rows) continue
-    for (let dx = -rad; dx <= rad; dx++) {
-      const nx = cx + dx
-      if (nx < 0 || nx >= cols) continue
-      if (terrainType[ny * cols + nx] === 1) {
-        vx += dx; vy += dy; count++
-      }
-    }
-  }
-  if (!count) {
-    // Fallback outward from map center
-    vx = p.x - MW * .42; vy = p.y - MH * .34
-  }
-  const len = Math.hypot(vx, vy) || 1
-  const dirX = vx / len, dirY = vy / len
-  // Start 760px out in the lake along that outward water normal
+// Compute the eastern River Anduin launch point directly across the river from west-bank beach p!
+// Barges cross from East-Northeast across the River Anduin so their prow & animated landing bridge
+// arrive facing DIRECTLY into the Osgiliath / Pelennor landmass!
+function findRiverApproach(beachPt) {
+  // Aim along the exact barge bow axis (lower-left: dx = -0.80, dy = +0.60), so start upper-right-east
+  // across the River Anduin (~560px upstream-east into the river / east bank)!
+  const dirX = 0.80, dirY = -0.58 // vector FROM beach OUT into the River Anduin toward East Bank
   return {
-    sx: clamp(p.x + dirX * 780, -180, MW + 180),
-    sy: clamp(p.y + dirY * 780, -140, MH + 140),
+    sx: clamp(beachPt.x + dirX * 580, 200, MW - 40),
+    sy: clamp(beachPt.y + dirY * 580, 40, MH - 40),
     dirX, dirY
   }
 }
 
 function accessible(p) {
   if (openGround[tile(p)]) return { x: clamp(p.x, 30, MW - 30), y: clamp(p.y, 30, MH - 30) }
-  let best = Infinity, out = { x: 2480, y: 1480 }
+  let best = Infinity, out = { x: 2560, y: 1460 }
   const cx = clamp(Math.floor(p.x / cell), 0, cols - 1)
   const cy = clamp(Math.floor(p.y / cell), 0, rows - 1)
-  // Fast expanding ring search before full fallback
-  for (let rad = 1; rad <= 36; rad++) {
+  for (let rad = 1; rad <= 42; rad++) {
     for (let dy = -rad; dy <= rad; dy++) {
-      const ny = cy + dy
-      if (ny < 0 || ny >= rows) continue
+      const ny = cy + dy; if (ny < 0 || ny >= rows) continue
       for (let dx = -rad; dx <= rad; dx++) {
         if (Math.abs(dx) !== rad && Math.abs(dy) !== rad) continue
-        const nx = cx + dx
-        if (nx < 0 || nx >= cols) continue
+        const nx = cx + dx; if (nx < 0 || nx >= cols) continue
         const idx = ny * cols + nx
         if (openGround[idx]) {
-          const q = centre(idx)
-          const d = (p.x - q.x) ** 2 + (p.y - q.y) ** 2
+          const q = centre(idx), d = (p.x - q.x) ** 2 + (p.y - q.y) ** 2
           if (d < best) { best = d; out = q }
         }
       }
     }
     if (best < Infinity) return out
-  }
-  for (let i = 0; i < openGround.length; i++) if (openGround[i]) {
-    const q = centre(i), d = (p.x - q.x) ** 2 + (p.y - q.y) ** 2
-    if (d < best) { best = d; out = q }
   }
   return out
 }
@@ -137,23 +124,20 @@ function route(u, p) {
         if (openGround[j] && flow[j] < 0) { flow[j] = i; queue.push(j) }
       }
     }
-    if (flows.size >= 28) flows.delete(flows.keys().next().value)
+    if (flows.size >= 36) flows.delete(flows.keys().next().value)
     flows.set(goal, flow)
   }
   let i = flow[tile(u)]
   if (i < 0) return accessible(u)
-  for (let n = 0; n < 10 && i !== goal && clearLine(u, centre(flow[i])); n++) i = flow[i]
+  for (let n = 0; n < 8 && i !== goal && clearLine(u, centre(flow[i])); n++) i = flow[i]
   return centre(i)
 }
 
-// Traced Pelennor defensive earthwork ditches visible on world.jpg (infantry & archer cover!)
+// Traced Pelennor defensive earthwork ditches visible on world.jpg
 const trenchLines = [
-  // Eastern Rammas ditch arc
-  [[4010, 740], [4180, 960], [4310, 1180], [4260, 1440], [4090, 1690], [3920, 1820]],
-  // Southern Pelennor defensive ditch
-  [[1820, 2360], [2160, 2490], [2540, 2515], [2920, 2440], [3220, 2310]],
-  // Southwestern ridge ditch
-  [[1040, 1540], [1160, 1790], [1340, 1990], [1640, 2110], [2020, 2120]]
+  [[3120, 1180], [3320, 1420], [3410, 1650], [3310, 1890], [3170, 2060]],
+  [[1720, 2240], [2120, 2360], [2540, 2380], [2940, 2300]],
+  [[1080, 1760], [1260, 1980], [1540, 2120]]
 ].map((points, id) => {
   let length = 0
   const parts = points.slice(1).map(([x, y], i) => {
@@ -172,7 +156,7 @@ function alongTrench(id, at) {
   return { x: p.ax + (s - p.start) * p.tx, y: p.ay + (s - p.start) * p.ty, tx: p.tx, ty: p.ty, line: id, at: s }
 }
 
-function trenchAt(p, r = 38, only = -1) {
+function trenchAt(p, r = 34, only = -1) {
   let best = null
   for (const line of trenchLines) {
     if (only >= 0 && line.id !== only || p.x < line.x0 - r || p.x > line.x1 + r || p.y < line.y0 - r || p.y > line.y1 + r) continue
@@ -187,49 +171,30 @@ function trenchAt(p, r = 38, only = -1) {
 
 const onFoot = u => [16, 17, 18, 19, 22, 23, 24, 25, 31, 32, 33, 34, 35].includes(u.k)
 const trenchAnchor = u => ({ x: u.x, y: u.y + 8 })
-function trenchGoal(id, at) {
-  const p = alongTrench(id, at)
-  return { x: p.x, y: p.y - 8, line: id, at: p.at }
-}
+function trenchGoal(id, at) { const p = alongTrench(id, at); return { x: p.x, y: p.y - 8, line: id, at: p.at } }
 
 function terrainOrder(u, p, i = 0, total = 1) {
-  const q = onFoot(u) && trenchAt(p, 40)
+  const q = onFoot(u) && trenchAt(p, 38)
   if (q) {
     const length = trenchLines[q.line].length
     const start = clamp(q.at - (total - 1) * 16, 0, Math.max(0, length - (total - 1) * 30))
     return trenchGoal(q.line, start + i * 30)
   }
   const colsG = Math.ceil(Math.sqrt(total))
-  const spacing = D[u.k][1] > 90 ? 92 : D[u.k][1] > 55 ? 56 : 34
+  const spacing = D[u.k][1] > 90 ? 86 : D[u.k][1] > 55 ? 52 : 30
   const gx = (i % colsG - (colsG - 1) / 2) * spacing
   const gy = (Math.floor(i / colsG) - Math.floor((total - 1) / colsG) / 2) * spacing * .82
   const goal = { x: clamp(p.x + gx, 35, MW - 35), y: clamp(p.y + gy, 35, MH - 35) }
   return isFlying(u) ? goal : accessible(goal)
 }
 
-// Gentle Pelennor hillside elevation (Minas Tirith terrace rises cleanly above the fields)
-const hillFields = [
-  [2180, 960, 620, 390, 58],
-  [1680, 940, 340, 240, 44],
-  [2800, 950, 280, 210, 24],
-  [2480, 1340, 360, 220, 26],
-  [1450, 1520, 280, 190, 20],
-  [3650, 1480, 340, 240, 18]
-]
 function groundHeight(x, y) {
-  let h = 0
-  for (const [cx, cy, rx, ry, z] of hillFields) {
-    const dx = (x - cx) / rx
-    if (Math.abs(dx) >= 1) continue
-    const dy = (y - cy) / ry, r = 1 - dx * dx - dy * dy
-    if (r > 0) h += z * r * r
-  }
-  return h
+  return typeof mtElevationAt === 'function' ? mtElevationAt({ x, y }) : 0
 }
 
 function trenchPath(u, goal) {
   if (goal.line === undefined || !onFoot(u)) return goal
-  const here = trenchAt(trenchAnchor(u), 42, goal.line)
+  const here = trenchAt(trenchAnchor(u), 40, goal.line)
   if (!here) {
     const entry = trenchAt(trenchAnchor(u), Infinity, goal.line)
     return trenchGoal(entry.line, entry.at)
@@ -247,9 +212,9 @@ function terrainMove(u, dest, speed, dt, tracking) {
   const dx = (p.x - u.x) / d, dy = (p.y - u.y) / d
   let factor = 1
   if (!isFlying(u)) {
-    const h = groundHeight(u.x, u.y)
-    const grade = (groundHeight(u.x + dx * 18, u.y + dy * 18) - h) / 18
-    factor = clamp(1 - grade * .55, .62, 1.15)
+    // Slightly steadier climb when marching up Minas Tirith grand marble stairways
+    const onStair = typeof mtStairAt === 'function' && !!mtStairAt(u)
+    if (onStair) factor = .82
   }
   const v = Math.min(d, speed * factor * dt)
   if (!tracking) turn(u, p, dt)
@@ -266,9 +231,9 @@ function terrainUpdate(u, dt) {
   }
   u.elevation = groundHeight(u.x, u.y)
   if (!onFoot(u)) return
-  const bank = trenchAt(trenchAnchor(u), 36)
+  const bank = trenchAt(trenchAnchor(u), 34)
   if (bank) u.bank = bank
-  const target = bank ? clamp((35 - bank.d) / 22, 0, 1) : 0
+  const target = bank ? clamp((33 - bank.d) / 22, 0, 1) : 0
   const old = u.depth || 0
   u.depth = clamp(old + clamp(target - old, -dt * 2.9, dt * 2.9), 0, 1)
   if (!u.depth && !bank) u.bank = null
@@ -276,12 +241,15 @@ function terrainUpdate(u, dt) {
 
 function inTrench(u) { return (u.depth || 0) > .52 }
 function trenchDefence(u) { return inTrench(u) ? .65 : 1 }
-function terrainOffset(u) { return (u.depth || 0) * 8 - (u.elevation || 0) * .09 }
 
-// Minas Tirith City Precinct radius: Good production buildings must be built inside Minas Tirith!
-const MINAS_TIRITH_CENTER = { x: 2180, y: 980 }
-const MINAS_TIRITH_RADIUS = 880
+// Exact isometric vertical lift: smoothly raises units and buildings to their exact Minas Tirith level (0..164px)!
+function terrainOffset(u) {
+  const elev = u?.elevation !== undefined ? u.elevation : groundHeight(u.x, u.y)
+  return (u?.depth || 0) * 8 - elev
+}
+
+const MINAS_TIRITH_CENTER = { x: 2050, y: 1050 }
+const MINAS_TIRITH_RADIUS = 640
 function inMinasTirithCity(p) {
-  const ct = citadel() || MINAS_TIRITH_CENTER
-  return dist(p, ct) <= MINAS_TIRITH_RADIUS
+  return typeof mtLevelAt === 'function' ? mtLevelAt(p) >= 1 : dist(p, MINAS_TIRITH_CENTER) <= MINAS_TIRITH_RADIUS
 }

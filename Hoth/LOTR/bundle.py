@@ -8,7 +8,7 @@ assets = {
     for p in sorted(g.iterdir())
     if p.suffix in ['.png', '.jpg', '.webp']
 }
-required = {'world.jpg', 'eagle.png', 'wagon.png', 'corsair.png', 'iron-ingot.png'}
+required = {'world.jpg', 'eagle.png', 'wagon.png', 'corsair.png', 'iron-ingot.png', 'barge_hull.png', 'osg_dome.png', 'osg_bridge.png', 'osg_tower.png', 'osg_arch.png'}
 required.update(f'{i}.png' for i in range(36))
 missing = required - assets.keys()
 assert not missing, f'Missing sprites: {sorted(missing)}'
