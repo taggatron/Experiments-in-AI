@@ -1096,15 +1096,44 @@ function performUnitAttack(u, target, friends, enemies) {
     }
     if (typeof SFX !== 'undefined') SFX.mumakil('stomp', u.x, u.y)
   } else if (k === 39) {
+    // SAURON: crushing Last Alliance Great Mace cleave — hurls Gondor infantry flying in a fiery shockwave!
     u.cd = 1.85
     dealDamage(u, target, dmg)
+    const impY = target.y + terrainOffset(target)
     for (const foe of enemies) {
-      if (foe === target || foe.h <= 0 || isFlying(foe) || dist(foe, target) > 110) continue
-      dealDamage(u, foe, dmg * .55)
-      if (D[foe.k][3]) foe.stun = Math.max(foe.stun || 0, .55)
+      if (foe.h <= 0 || isFlying(foe)) continue
+      const fd = dist(foe, target)
+      if (foe !== target && fd > 125) continue
+      if (foe !== target) dealDamage(u, foe, dmg * .55)
+      if (D[foe.k][3]) {
+        foe.stun = Math.max(foe.stun || 0, foe === target ? .95 : .72)
+        // Hurl infantry & cavalry backward away from Sauron's colossal mace sweep!
+        if (foe.k !== 28 && foe.k !== 29 && !foe.mountedWallId) {
+          const ang = Math.atan2(foe.y - u.y, foe.x - u.x) + (Math.random() - .5) * .28
+          const push = (foe === target ? 68 : 54) * (1 - clamp(fd / 160, 0, .55))
+          const qx = clamp(foe.x + Math.cos(ang) * push, 30, MW - 30)
+          const qy = clamp(foe.y + Math.sin(ang) * push, 30, MH - 30)
+          if (openGround[tileXY(qx, qy)]) { foe.x = qx; foe.y = qy }
+        }
+      }
     }
-    heroFX.push({type:'blast', x:target.x, y:target.y + terrainOffset(target), r:110, color:'#ef982e', start:t, dur:.45})
-    SFX.melee('heavy', target.x, target.y)
+    if (typeof heroFX !== 'undefined') {
+      heroFX.push({ type: 'blast', x: target.x, y: impY, r: 122, color: '#ff8824', start: t, dur: .52 })
+      heroFX.push({ type: 'ring', x: target.x, y: impY, r: 128, color: '#ffd070', start: t, dur: .42 })
+    }
+    if (typeof spawnSmokePuff === 'function') {
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * 6.283 + Math.random() * .4, sp = 28 + Math.random() * 55
+        spawnSmokePuff(target.x + Math.cos(a) * 12, impY - 4, Math.cos(a) * sp, Math.sin(a) * sp * .5 - 24, 9, 26, .68 + Math.random() * .4, i % 3 === 0 ? 'warm' : 'dark', .62)
+      }
+    }
+    if (typeof spawnSpark === 'function') {
+      for (let i = 0; i < 18; i++) {
+        const a = Math.random() * 6.283, sp = 55 + Math.random() * 145
+        spawnSpark(target.x, impY - 12, Math.cos(a) * sp, Math.sin(a) * sp * .55 - (45 + Math.random() * 85), .34 + Math.random() * .35, 1.5 + Math.random() * 1.3)
+      }
+    }
+    if (typeof SFX !== 'undefined') { SFX.melee('heavy', target.x, target.y); SFX.explosion(target.x, target.y, 44) }
   } else if (k === 26) {
     // Battle Troll heavy spiked iron warhammer cleave!
     u.cd = 1.35
@@ -2433,6 +2462,17 @@ onkeydown = e => {
       const lord = add(39, point.x, point.y)
       if (activeSide === 'mordor') sel = [lord]
       tour = null
+      const sy = point.y + terrainOffset(lord)
+      if (typeof heroFX !== 'undefined') {
+        heroFX.push({ type: 'morgulVortex', x: point.x, y: sy, r: 150, ax: point.x, ay: sy - 60, color: '#ff5218', start: t, dur: 1.25 })
+      }
+      if (typeof spawnSmokePuff === 'function') {
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * 6.283
+          spawnSmokePuff(point.x + Math.cos(a) * 20, sy, Math.cos(a) * 32, Math.sin(a) * 16 - 24, 12, 34, 1.0, i % 2 ? 'warm' : 'dark', .68)
+        }
+      }
+      if (typeof SFX !== 'undefined') SFX.ui('hero_spawn', { side: 'mordor' })
       say('Sauron has entered the battlefield!')
       return
     }

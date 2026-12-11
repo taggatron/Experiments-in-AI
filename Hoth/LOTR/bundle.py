@@ -11,7 +11,7 @@ assets = {
 required = {'world.jpg', 'eagle.png', 'wagon.png', 'corsair.png', 'iron-ingot.png', 'barge_hull.png', 'osg_dome.png', 'osg_bridge.png', 'osg_tower.png', 'osg_arch.png', 'mt_base.png', 'mt_prow.png', 'mt_walls.png', 'mt_stone_white.jpg', 'mt_stone_black.jpg', 'mt_pave.jpg', 'gate_bastion.png', 'gate_returns.png', 'gate_open.png', 'gate_door_l.png', 'gate_door_r.png', 'wt_wall_black.png', 'wt_wall_white.png', 'boulder_sheet.png'}
 required.update(f'{i}.png' for i in range(40))
 required.update({'sauron_lift.webp', 'sauron_strike.webp', 'sauron_follow.webp', 'guard_17.webp', 'guard_23.webp', 'ground_materials.webp', 'ground_coverage.png'})
-required.update(f'motion_{k}.webp' for k in (*range(16, 37), 'eagle'))
+required.update(f'motion_{k}.webp' for k in (*range(16, 37), 39, 'eagle'))
 missing = required - assets.keys()
 assert not missing, f'Missing sprites: {sorted(missing)}'
 

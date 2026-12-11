@@ -2,7 +2,7 @@
 const motionMem = new WeakMap()
 const footStride = new Map([
   [16,33], [17,26], [18,32], [19,31], [22,33], [23,31], [24,32],
-  [25,31], [26,52], [31,31], [32,29], [33,31], [34,35]
+  [25,31], [26,52], [31,31], [32,29], [33,31], [34,35], [39,44]
 ])
 
 function movementWeight(u, simT) {
@@ -103,13 +103,37 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
   if (k === 39) {
     const pose = u.weaponPose
     const beat = pose ? (simT - pose.start) / pose.duration : -1
-    const frame = beat < .12 || beat >= 1 ? 0 : beat < .56 ? 1 : beat < .72 ? 2 : 3
-    const stride = moving ? Math.sin((u.stride || 0) / 8) : 0
-    ctx.translate(0, -Math.abs(stride) * h * .019)
-    ctx.rotate(stride * .018)
-    const armor = sauronPoses[frame].naturalWidth ? sauronPoses[frame] : a
-    paintSprite(ctx, armor, -w / 2, -h, w, h)
-    drawHitFlashSprite(ctx, armor, -w / 2, -h, w, h, u.flash)
+    const swinging = beat >= 0 && beat < 1
+    const walk = swinging ? 0 : movementWeight(u, simT)
+    const gait = (u.stride || 0) / 44 + u.id * .137
+    const hasMotion = !!motionArt(39)?.naturalWidth
+    // Slow menacing armored breathing anchored firmly at his steel sabatons
+    if (!swinging) ctx.scale(1, 1 + .005 * (1 - walk) * Math.sin(simT * 1.9 + u.id))
+    const drawSauron = () => {
+      if (hasMotion) {
+        if (swinging) paintMotionFrame(ctx, 39, beat, -w / 2, -h, w, h, true)
+        else paintGroundGait(ctx, 39, a, walk, gait, w, h)
+      } else {
+        const frame = beat < .12 || beat >= 1 ? 0 : beat < .56 ? 1 : beat < .72 ? 2 : 3
+        const armor = sauronPoses[frame].naturalWidth ? sauronPoses[frame] : a
+        paintSprite(ctx, armor, -w / 2, -h, w, h)
+      }
+    }
+    drawSauron()
+    if (u.flash > .45) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= .34 * Math.min(1, u.flash)
+      drawSauron(); ctx.restore()
+    }
+    // Subtle blazing golden glint on the One Ring worn on Sauron's clawed left gauntlet!
+    if (typeof drawCachedGlow === 'function') {
+      const rp = .72 + .28 * Math.sin(simT * 5.2 + u.id)
+      const ringOffX = swinging ? -w * .02 * Math.sin(beat * Math.PI) : -w * .014 * walk * Math.cos(gait * Math.PI * 2 - .35)
+      ctx.save()
+      ctx.globalCompositeOperation = 'lighter'
+      ctx.globalAlpha = .78 * rp
+      drawCachedGlow(ctx, w * .33 + ringOffX, -h * .43, (6.5 + 1.8 * rp) * (w / 118), '#ff9c28', '#fff4b8')
+      ctx.restore()
+    }
     ctx.restore(); return
   }
   if (footStride.has(k)) {

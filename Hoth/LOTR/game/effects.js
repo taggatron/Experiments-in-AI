@@ -130,7 +130,7 @@ function smoke(x, y, seed) {
 // Dust puffs, hoofprints, Mûmakil tracks & Grond wheel ruts on the Pelennor turf!
 function stepTrail(u, v) {
   if (isFlying(u)) return
-  const huge = u.k === 28 || u.k === 29, horse = u.k === 20, troll = u.k === 26
+  const huge = u.k === 28 || u.k === 29, horse = u.k === 20, troll = u.k === 26 || u.k === 39
   const period = huge ? 26 : horse ? 16 : troll ? 22 : 28
   const before = Math.floor(u.stride / period)
   u.stride += v
