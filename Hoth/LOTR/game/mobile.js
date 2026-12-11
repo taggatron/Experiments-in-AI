@@ -2,7 +2,7 @@
 const motionMem = new WeakMap()
 const footStride = new Map([
   [16,33], [17,26], [18,32], [19,31], [22,33], [23,31], [24,32],
-  [25,31], [26,52], [31,31], [32,29], [33,31], [34,35], [39,44]
+  [25,31], [26,52], [31,31], [32,29], [33,31], [34,35], [39,36]
 ])
 
 function movementWeight(u, simT) {
@@ -105,7 +105,7 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
     const beat = pose ? (simT - pose.start) / pose.duration : -1
     const swinging = beat >= 0 && beat < 1
     const walk = swinging ? 0 : movementWeight(u, simT)
-    const gait = (u.stride || 0) / 44 + u.id * .137
+    const gait = (u.stride || 0) / 36 + u.id * .137
     const hasMotion = !!motionArt(39)?.naturalWidth
     // Slow menacing armored breathing anchored firmly at his steel sabatons
     if (!swinging) ctx.scale(1, 1 + .005 * (1 - walk) * Math.sin(simT * 1.9 + u.id))
@@ -131,7 +131,7 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
       ctx.save()
       ctx.globalCompositeOperation = 'lighter'
       ctx.globalAlpha = .78 * rp
-      drawCachedGlow(ctx, w * .33 + ringOffX, -h * .43, (6.5 + 1.8 * rp) * (w / 118), '#ff9c28', '#fff4b8')
+      drawCachedGlow(ctx, w * .33 + ringOffX, -h * .43, (5.8 + 1.5 * rp) * (w / 92), '#ff9c28', '#fff4b8')
       ctx.restore()
     }
     ctx.restore(); return

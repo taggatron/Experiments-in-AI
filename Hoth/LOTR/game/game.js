@@ -56,7 +56,7 @@ const D = [
   // Minas Tirith Fortifications (37..38)
   ['Minas Tirith Wall',    136, 1150,  0,   0,  0,  85,  55,  8],  // 37 Curved Tier Battlement Wall (Archers can mount!)
   ['Wall Trebuchet',        96,  580,  0, 580, 92, 195, 115, 11],  // 38 Wall-Mounted Counterweight Trebuchet (Needs Siege Workshop!)
-  ['Sauron', 118, 4200, 53, 76, 480, 0, 0, 0]
+  ['Sauron', 92, 4200, 53, 76, 480, 0, 0, 0]
 ]
 
 const MORDOR_TYPES = new Set([9, 10, 11, 12, 13, 14, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 39])
