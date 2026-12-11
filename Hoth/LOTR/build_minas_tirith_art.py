@@ -411,7 +411,8 @@ def render_cylindrical_ashlar_face(arr, r_cyl, a0, a1, elev_top, elev_bot, mat, 
                                    macro_noise, side='south', ox=OX, oy=OY, sc=SC,
                                    skip_gate=False, add_belt_courses=True, add_slits=True,
                                    add_machicolations=True, add_buttresses=True,
-                                   skip_buttress_angles=(), aa_blur=0.0):
+                                   skip_buttress_angles=(), aa_blur=0.0,
+                                   but_ref_r=None, but_max_proj=None):
     """Exact plumb-vertical cylindrical PBR normal-mapped Gondorian masonry wall with:
     - Sculpted 3D overhanging cornice + arched machicolation vaults + stepped tapered stone corbel brackets
     - Twin profiled beveled string-course belt moldings & heavy battered foundation plinth
@@ -632,17 +633,18 @@ def render_cylindrical_ashlar_face(arr, r_cyl, a0, a1, elev_top, elev_bot, mat, 
     # TRUE 3D GEOMETRICALLY EXTRUDED BATTERED STONE BUTTRESSES (matching 0.png Citadel!)
     if add_buttresses and side == 'south' and wall_h_world >= 34.0:
         but_spacing = 74.0
+        r_but = but_ref_r if but_ref_r is not None else r_cyl
         e_cap = elev_top - (wall_h_world * mach_bot * 1.04 if add_machicolations else 6.0)
         for s0, s1 in intervals:
-            # Place buttresses cleanly at exact integer multiples of but_spacing along arc_len!
-            al0 = (s0 + math.pi) * r_cyl
-            al1 = (s1 + math.pi) * r_cyl
+            # Place buttresses cleanly at exact integer multiples of but_spacing along reference arc_len!
+            al0 = (s0 + math.pi) * r_but
+            al1 = (s1 + math.pi) * r_but
             k0 = int(math.ceil((al0 + 18.0) / but_spacing))
             k1 = int(math.floor((al1 - 18.0) / but_spacing))
             # Sort back-to-front in screen Y so nearer buttresses always cleanly overlap!
             but_angles = []
             for k in range(k0, k1 + 1):
-                a_b = (k * but_spacing) / r_cyl - math.pi
+                a_b = (k * but_spacing) / r_but - math.pi
                 if math.sin(a_b) < 0.08:
                     continue
                 if skip_gate and abs(ang_diff(a_b, 0.56)) < 0.16:
@@ -654,10 +656,10 @@ def render_cylindrical_ashlar_face(arr, r_cyl, a0, a1, elev_top, elev_bot, mat, 
 
             for a_b in but_angles:
                 render_3d_buttress(arr, r_cyl, a_b, e_cap, elev_bot, mat, is_black,
-                                   ox=ox, oy=oy, sc=sc, wall_h_world=wall_h_world)
+                                   ox=ox, oy=oy, sc=sc, wall_h_world=wall_h_world, max_proj=but_max_proj)
 
 
-def render_3d_buttress(arr, r_cyl, a_b, e_cap, e_bot, mat, is_black, ox, oy, sc, wall_h_world):
+def render_3d_buttress(arr, r_cyl, a_b, e_cap, e_bot, mat, is_black, ox, oy, sc, wall_h_world, max_proj=None):
     """Render a true 3D projecting battered Gondorian stone buttress with sloped coping cap & cast wall shadow!"""
     ca, sa = math.cos(a_b), math.sin(a_b)
     tx, ty = -sa, ca  # unit tangent along +a (SW/W on south wall)
@@ -666,6 +668,9 @@ def render_3d_buttress(arr, r_cyl, a_b, e_cap, e_bot, mat, is_black, ox, oy, sc,
     hw_bot = 8.2
     proj_top = 5.8
     proj_bot = min(13.5, 6.5 + wall_h_world * 0.055)
+    if max_proj is not None:
+        proj_bot = min(proj_bot, max_proj)
+        proj_top = min(proj_top, max_proj * 0.62)
     cap_slope_h = 5.5
 
     def bpt(dr, dt, elev):
@@ -767,19 +772,6 @@ def render_3d_buttress(arr, r_cyl, a_b, e_cap, e_bot, mat, is_black, ox, oy, sc,
         N_geom=tuple(n_cap), T_u=(tx, ty, 0.0), T_v=(ca, sa, 0.0),
         uv_fn=lambda xx, yy: face_uv(xx, yy, 512.0),
         ao_mul=1.04, aa_blur=0.30
-    )
-
-    # 5. Grounded stone plinth foot collar rooting the buttress solidly onto the terrace/ground!
-    foot_h = min(11.0, wall_h_world * 0.14)
-    fb_l = bpt(proj_bot + 1.8, -(hw_bot + 1.2), e_bot)
-    fb_r = bpt(proj_bot + 1.8, +(hw_bot + 1.2), e_bot)
-    ft_l = bpt(proj_bot + 0.3, -(hw_bot + 0.6), e_bot + foot_h)
-    ft_r = bpt(proj_bot + 0.3, +(hw_bot + 0.6), e_bot + foot_h)
-    composite_pbr_poly(
-        arr, [ft_l, ft_r, fb_r, fb_l], mat,
-        N_geom=(ca * 0.92, sa * 0.92, 0.38), T_u=(tx, ty, 0.0), T_v=(0.0, 0.0, -1.0),
-        uv_fn=lambda xx, yy: face_uv(xx, yy, 220.0),
-        ao_mul=0.76, aa_blur=0.30
     )
 
 
@@ -1630,12 +1622,15 @@ def build_mt_base(mat_white, mat_black, mat_pave, mat_marble, macro_noise):
                 skip_b.append((st_i['aCenter'], st_i['halfSpan'] + 0.06))
         if wall_idx == 3:
             skip_b.append((PROW_ANG, 0.28))
+        # Keep retaining-tier pilasters recessed strictly inside r_outer+4 on Levels 1-3 so they NEVER poke out
+        # underneath the buildable outer walls (mt_walls.png sits at rOut+4); keep full bold buttresses on Summit L4!
         render_cylindrical_ashlar_face(
             arr, r_outer, a_start, a_end, elev_top, elev_bot, mat_wall, is_black, macro_noise,
             side='south', skip_gate=(wall_idx == 0),
             add_belt_courses=(elev_top - elev_bot >= 62),
             add_slits=(wall_idx == 3), add_machicolations=True,
-            add_buttresses=True, skip_buttress_angles=skip_b, aa_blur=0.40
+            add_buttresses=True, skip_buttress_angles=skip_b, aa_blur=0.40,
+            but_max_proj=(2.6 if wall_idx < 3 else None)
         )
 
         # 3. RADIAL CONCENTRIC FAN-LAID GONDORIAN CITY PAVEMENT DECK!
@@ -2687,7 +2682,7 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
             arr, r_out, s0, s1, e_top, e_bot, mat_wall, dark, macro_noise,
             side='south', ox=ox_hi, oy=oy_hi, sc=sc_hi,
             add_belt_courses=True, add_slits=True, add_machicolations=True,
-            add_buttresses=True, skip_buttress_angles=but_skip
+            add_buttresses=True, skip_buttress_angles=but_skip, but_ref_r=sl['rOut']
         )
 
     # 5. Architectural stone end-caps (suppress internal end-caps where wall locks seamlessly into adjacent wall!)
