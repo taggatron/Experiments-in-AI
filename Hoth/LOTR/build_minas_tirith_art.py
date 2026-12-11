@@ -2488,8 +2488,8 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
         ta = sl['trebA']
         bx_w = math.cos(ta) * (r_wall + 16)
         by_top_w = math.sin(ta) * (r_wall + 16) * RY - e_top
-        by_bot_w = math.sin(ta) * (r_wall + 16) * RY - e_bot
-        sample_pts += [(bx_w - 60, by_top_w - 46), (bx_w + 60, by_bot_w + 50)]
+        by_bot_w = math.sin(ta) * (r_out + 16) * RY - e_bot
+        sample_pts += [(bx_w - 66, by_top_w - 46), (bx_w + 66, by_bot_w + 85)]
 
     wx_min = math.floor(min(p[0] for p in sample_pts)) - 14
     wy_min = math.floor(min(p[1] for p in sample_pts)) - 14
@@ -2710,16 +2710,44 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
     if sl['trebA'] is not None:
         ta = sl['trebA']
         bx, by_top = wlp(r_wall + 14, ta, e_top)
-        e_drum_bot = e_bot if math.sin(ta) >= -0.05 else e_deck
-        _, by_bot = wlp(r_wall + 14, ta, e_drum_bot)
         rx_b, ry_b = 38.5 * sc_hi, 25.5 * sc_hi
-        drum_h_world = max(40.0, e_top - e_drum_bot)
+        # All outward-facing round bastion towers (including w3_e at ta=-0.06!) must extend all the way down
+        # to the bottom of the wall (e_bot) — only the inner north-east terrace bastion (w1_ne, sin=-0.43) rests on e_deck!
+        is_outer_drum = math.sin(ta) >= -0.20
+        e_drum_bot = e_bot if is_outer_drum else e_deck
+        _, by_bot_c = wlp(r_out + 8.0 if is_outer_drum else r_wall + 14.0, ta, e_drum_bot)
+        if is_outer_drum:
+            # Ground BOTH cylinder flanks flush with the wall's base curve so the round tower NEVER floats above the wall!
+            a_lo = min(sl['a1'], ta + 34.0 / r_out)
+            a_hi = max(sl['a0'], ta - 34.0 / r_out)
+            _, yw_lo = wlp(r_out, a_lo, e_bot)
+            _, yw_hi = wlp(r_out, a_hi, e_bot)
+            by_bot = max(by_bot_c, max(yw_lo, yw_hi) - ry_b * 0.08)
+        else:
+            by_bot = by_bot_c
+        drum_h_world = max(40.0, (by_bot - by_top) / sc_hi)
 
-        # Grounded directional cast shadow behind/left of bastion cylinder!
+        # 1. Vertical directional cylinder shadow thrown leftward onto the adjacent stone curtain wall!
+        if is_outer_drum:
+            wsh_im = Image.new('L', (cw_hi, ch_hi), 0)
+            ImageDraw.Draw(wsh_im).polygon([
+                (bx - rx_b * 0.90, by_top + ry_b * 0.15),
+                (bx - rx_b * 1.48, by_top + ry_b * 0.45),
+                (bx - rx_b * 1.56, by_bot + ry_b * 0.25),
+                (bx - rx_b * 0.92, by_bot + ry_b * 0.25),
+            ], fill=135)
+            wsh_m = np.asarray(wsh_im.filter(ImageFilter.GaussianBlur(radius=4.5 * sc_hi)), dtype=np.float32) / 255.0
+            wall_a = arr[:, :, 3:4] / 255.0
+            k_wsh = 1.0 - wsh_m[:, :, None] * 0.44 * wall_a
+            arr[:, :, 0] *= k_wsh[:, :, 0] * 0.98
+            arr[:, :, 1] *= k_wsh[:, :, 0] * 0.99
+            arr[:, :, 2] *= np.minimum(1.0, k_wsh[:, :, 0] * 1.03)
+
+        # 2. Tight grounded base contact shadow seated right beneath the tower's foundation (NOT floating mid-wall!)
         bsh_im = Image.new('RGBA', (cw_hi, ch_hi), (0, 0, 0, 0))
-        ImageDraw.Draw(bsh_im).ellipse((bx - rx_b * 1.28 - 12 * sc_hi, by_bot - ry_b * 0.72 + 4 * sc_hi,
-                                        bx + rx_b * 1.08, by_bot + ry_b * 0.96 + 8 * sc_hi), fill=(18, 22, 30, 122))
-        bsh_a = np.asarray(bsh_im.filter(ImageFilter.GaussianBlur(radius=9 * SC)), dtype=np.float32)
+        ImageDraw.Draw(bsh_im).ellipse((bx - rx_b * 1.24 - 10 * sc_hi, by_bot - ry_b * 0.15,
+                                        bx + rx_b * 1.08, by_bot + ry_b * 0.94 + 4 * sc_hi), fill=(18, 22, 30, 110))
+        bsh_a = np.asarray(bsh_im.filter(ImageFilter.GaussianBlur(radius=6.5 * SC)), dtype=np.float32)
         arr = alpha_over_arr(arr, bsh_a[:, :, :3], bsh_a[:, :, 3:4] / 255.0)
 
         # Cylindrical normal-mapped PBR ashlar drum with slight outward batter at foot!
@@ -2849,7 +2877,8 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
         ba = (sa0 + sa1) * 0.5
         if sl['trebA'] is not None and abs(ba - sl['trebA']) < 0.14:
             ba = min(sa1 - 0.08, sl['trebA'] + 0.18) if sl['trebA'] + 0.18 < sa1 - 0.06 else max(sa0 + 0.08, sl['trebA'] - 0.18)
-        if sa0 + 0.04 <= ba <= sa1 - 0.04:
+        clear_of_turret = (sl['trebA'] is None) or (abs(ba - sl['trebA']) >= 0.13)
+        if clear_of_turret and sa0 + 0.04 <= ba <= sa1 - 0.04:
             bx_f, by_f = wlp(r_out + 1.5, ba, e_top - 17)
             draw_gondor_banner(arr, bx_f, by_f, 14.5 * sc_hi, 34.0 * sc_hi, sc_hi)
 
