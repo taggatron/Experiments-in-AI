@@ -5625,15 +5625,15 @@ function computeRagdollImpulse(u, cfg, prof, lethal) {
     const sweepSign = cfg.sweepDir ?? (Math.cos(radAng) >= 0 ? 1 : -1)
     const tangAng = radAng + sweepSign * 0.58
     const launchAng = radAng + (tangAng - radAng) * 0.34 + jitter * 0.42
-    const falloff = 1 - clamp((cfg.dist || 0) / 160, 0, 0.48)
-    const directBoost = cfg.direct ? 1.24 : 1.0
-    const lethalBoost = lethal ? 1.28 : 0.78
-    const speedH = (235 + rnd * 135) * falloff * directBoost * lethalBoost * Math.pow(invMass, 0.76)
+    const falloff = 1 - clamp((cfg.dist || 0) / 160, 0, 0.45)
+    const directBoost = cfg.direct ? 1.28 : 1.0
+    const lethalBoost = lethal ? 1.34 : 0.84
+    const speedH = (275 + rnd * 165) * falloff * directBoost * lethalBoost * Math.pow(invMass, 0.76)
     vx = Math.cos(launchAng) * speedH
     vy = Math.sin(launchAng) * speedH * 0.72
-    vz = (205 + rnd * 125) * falloff * directBoost * (lethal ? 1.18 : 0.84) * Math.pow(invMass, 0.72)
+    vz = (235 + rnd * 145) * falloff * directBoost * (lethal ? 1.22 : 0.86) * Math.pow(invMass, 0.72)
     const spinDir = Math.cos(launchAng) >= 0 ? 1 : -1
-    omega = spinDir * (6.8 + rnd * 6.4) * prof.spinMul * (lethal ? 1.15 : 0.75)
+    omega = spinDir * (7.0 + rnd * 6.5) * prof.spinMul * (lethal ? 1.15 : 0.78)
   } else if (cfg.kind === 'boulder') {
     // Trebuchet / Catapult boulder crater blast: center pops HIGH skyward, rim throws outward in flat dives!
     const dx = u.x - cfg.srcX, dy = u.y - cfg.srcY
@@ -5641,14 +5641,14 @@ function computeRagdollImpulse(u, cfg, prof, lethal) {
     const ang = d > 4 ? Math.atan2(dy, dx) + jitter * 0.38 : Math.random() * 6.283
     const radius = cfg.radius || 115
     const prox = 1 - clamp(d / radius, 0, 0.92) // 1.0 at crater center, 0.08 at blast edge
-    const lethalBoost = lethal ? 1.22 : 0.80
+    const lethalBoost = lethal ? 1.28 : 0.88
     // Center victims pop violently skyward with chaotic tumble; outer-ring troops dive outward!
-    const speedH = (155 + (1 - prox * 0.35) * 145 + rnd * 85) * (0.55 + prox * 0.65) * lethalBoost * Math.pow(invMass, 0.78)
+    const speedH = (185 + (1 - prox * 0.35) * 160 + rnd * 95) * (0.58 + prox * 0.65) * lethalBoost * Math.pow(invMass, 0.78)
     vx = Math.cos(ang) * speedH
     vy = Math.sin(ang) * speedH * 0.74
-    vz = (145 + prox * 215 + rnd * 95) * (lethal ? 1.14 : 0.80) * Math.pow(invMass, 0.74)
+    vz = (170 + prox * 235 + rnd * 105) * (lethal ? 1.18 : 0.88) * Math.pow(invMass, 0.74)
     const spinDir = Math.cos(ang) >= 0 ? 1 : -1
-    omega = spinDir * (7.2 + prox * 6.5 + rnd * 4.5) * prof.spinMul * (lethal ? 1.15 : 0.72)
+    omega = spinDir * (7.2 + prox * 6.5 + rnd * 4.5) * prof.spinMul * (lethal ? 1.15 : 0.75)
   } else {
     // Heavy Siege Ballista bolt knockback: sharp linear punch along projectile travel vector
     const dx = u.x - cfg.srcX, dy = u.y - cfg.srcY
@@ -5914,17 +5914,17 @@ function stepRagdollPhysics(r, dt, isLive) {
   // Air drag pulls trailing legs slightly behind rotational motion for lively cartwheel flail!
   const airDragTorq = r.phase === 'air' ? -r.omega * 2.8 : 0
 
-  const headAcc = (restHead - r.headAng) * 52 - r.headVel * 7.4 - angAcc * 0.16 + airDragTorq * 0.45
+  const headAcc = (restHead - r.headAng) * 58 - r.headVel * 8.2 - angAcc * 0.11 + airDragTorq * 0.32
   r.headVel += headAcc * dt
   r.headAng += r.headVel * dt
-  if (r.headAng > 0.82) { r.headAng = 0.82; r.headVel *= -0.35 }
-  else if (r.headAng < -0.82) { r.headAng = -0.82; r.headVel *= -0.35 }
+  if (r.headAng > 0.42) { r.headAng = 0.42; r.headVel *= -0.35 }
+  else if (r.headAng < -0.42) { r.headAng = -0.42; r.headVel *= -0.35 }
 
-  const legAcc = (restLeg - r.legAng) * 36 - r.legVel * 5.8 - angAcc * 0.28 + airDragTorq * 0.95
+  const legAcc = (restLeg - r.legAng) * 44 - r.legVel * 6.8 - angAcc * 0.18 + airDragTorq * 0.65
   r.legVel += legAcc * dt
   r.legAng += r.legVel * dt
-  if (r.legAng > 1.15) { r.legAng = 1.15; r.legVel *= -0.35 }
-  else if (r.legAng < -1.15) { r.legAng = -1.15; r.legVel *= -0.35 }
+  if (r.legAng > 0.56) { r.legAng = 0.56; r.legVel *= -0.35 }
+  else if (r.legAng < -0.56) { r.legAng = -0.56; r.legVel *= -0.35 }
 
   return false
 }
@@ -6042,10 +6042,10 @@ function drawArticulatedRagdoll(ctx, r, alpha = 1) {
     ctx.drawImage(a, 0, 0, sw, sh0, -w * 0.5, -cut * h, w, (cut + ov) * h)
     ctx.restore()
   } else {
-    // 3-segment Humanoid Articulated Ragdoll: Legs -> Torso -> Head/Helm (overlapping 6% at joints for ZERO seam!)
+    // 3-segment Humanoid Articulated Ragdoll: Legs -> Torso -> Head/Helm (crisp natural overlap with ZERO seam!)
     const hc = prof.headCut     // ~0.33
     const wc = prof.waistCut    // ~0.58
-    const ov = 0.055
+    const ov = 0.036
 
     // 1. Lower Body / Legs + Boots hinged at waist (wc) — flails dramatically in mid-air!
     ctx.save()
