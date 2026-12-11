@@ -138,9 +138,13 @@ def build_sauron_segments(base: Image.Image):
     far_boot_poly  = [(36.2, 89.6), (40.8, 84.0), (47.0, 81.2), (55.0, 81.2), (55.2, 86.8), (46.0, 89.2), (38.0, 90.2)]
 
     # Near/Left Leg (viewer's right — closer to camera in isometric 3/4 view!)
-    near_thigh_poly = [(65.5, 52.0), (76.5, 52.5), (80.2, 67.5), (79.0, 75.5), (69.5, 74.0), (66.0, 65.0)]
+    near_thigh_poly = [(63.5, 52.0), (76.5, 52.5), (80.2, 67.5), (79.0, 75.5), (69.5, 74.0), (65.0, 65.0)]
     near_shin_poly  = [(69.2, 70.5), (77.5, 68.5), (82.5, 72.5), (83.2, 78.5), (85.2, 89.2), (77.2, 89.6), (74.8, 81.0), (70.0, 75.2)]
     near_boot_poly  = [(76.5, 86.8), (85.6, 86.2), (87.2, 94.6), (82.4, 99.4), (78.2, 95.6), (77.2, 90.0)]
+
+    # Left/Off-hand Armored Forearm & Clawed One-Ring Gauntlet (clean contralateral arm swing during march!)
+    left_arm_poly = [(78.0, 41.0), (90.5, 40.5), (92.0, 57.5), (85.5, 63.8), (76.2, 61.8), (75.8, 51.0)]
+    left_arm_cut  = [(78.2, 43.2), (90.5, 42.8), (92.0, 57.5), (85.5, 63.8), (76.2, 61.8), (76.0, 51.5)]
 
     far_thigh = cut_layer(base, poly_mask((w, h), far_thigh_poly, blur=0.8))
     far_shin  = cut_layer(base, poly_mask((w, h), far_shin_poly, blur=0.8))
@@ -149,39 +153,38 @@ def build_sauron_segments(base: Image.Image):
     near_thigh = cut_layer(base, poly_mask((w, h), near_thigh_poly, blur=0.8))
     near_shin  = cut_layer(base, poly_mask((w, h), near_shin_poly, blur=0.8))
     near_boot  = cut_layer(base, poly_mask((w, h), near_boot_poly, blur=0.7))
+    left_arm   = cut_layer(base, poly_mask((w, h), left_arm_poly, blur=0.9))
 
     # Upper armored torso + layered tassets + ragged chainmail hauberk (sits OVER both swinging thighs!)
-    # Strictly cuts out ONLY both legs AND the lower hanging cloak below the tassets!
+    # Strictly cuts out ONLY both legs, lower hanging cloak below tassets, and swinging left forearm!
     lower_cut_poly = [
         (34, 59), (47.5, 58.5), (54.5, 59.0), (55.5, 68.5), (60.0, 71.5), (65.5, 67.5),
         (67.5, 58.5), (79.5, 61.5), (88.0, 59.0), (100, 58.0), (100, 100), (34, 100)
     ]
     torso_walk = erase_from(body_strike, poly_mask((w, h), lower_cut_poly, blur=0.9))
+    torso_walk = erase_from(torso_walk, poly_mask((w, h), left_arm_cut, blur=0.9))
 
-    # Back tattered dark wool cloak hanging cleanly BEHIND both legs!
-    # Start from the real cloak pixels on the left & right flanks, and seamlessly weave dark draped cloth
-    # behind the two leg footprints so legs moving never reveal empty holes!
+    # Back tattered dark wool cloak hanging cleanly BEHIND both legs & behind left forearm!
     cloak_outer_poly = [
-        (46, 46), (88, 48), (97.5, 84.5), (92.0, 86.5), (86.5, 80.5),
+        (46, 46), (91.5, 44), (97.5, 84.5), (92.0, 86.5), (86.5, 80.5),
         (78.0, 82.0), (70.0, 78.5), (64.5, 80.0), (57.5, 76.5),
         (48.5, 77.5), (42.5, 75.0), (38.0, 79.5), (37.0, 74.0)
     ]
     legs_all_mask = np.maximum.reduce([
         np.asarray(poly_mask((w, h), p, blur=0.7), dtype=np.float32) / 255.0
-        for p in (far_thigh_poly, far_shin_poly, far_boot_poly, near_thigh_poly, near_shin_poly, near_boot_poly)
+        for p in (far_thigh_poly, far_shin_poly, far_boot_poly, near_thigh_poly, near_shin_poly, near_boot_poly, left_arm_cut)
     ])
     cloak_raw = cut_layer(body_strike, poly_mask((w, h), cloak_outer_poly, blur=1.0))
     cl_arr = np.asarray(cloak_raw, dtype=np.float32)
-    # Remove any bright metallic leg armor pixels from cloak_back, replacing with realistic dark draped wool!
+    # Remove any bright metallic leg/gauntlet armor pixels from cloak_back, replacing with realistic dark draped wool!
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    # Subtle vertical drapery folds + dark weathered charcoal wool grain matching Sauron's cloak
     fold = 0.72 + 0.28 * np.sin(xx * 0.14 + 0.8) * (0.65 + 0.35 * np.cos(yy * 0.05))
     wool_r = np.clip(cloak_rgb[0] * fold * 0.92, 10, 42)
     wool_g = np.clip(cloak_rgb[1] * fold * 0.92, 11, 43)
     wool_b = np.clip(cloak_rgb[2] * fold * 0.96, 13, 47)
-    # Interior fill mask (strictly inside cloak silhouette where legs overlapped)
+    # Interior fill mask (strictly inside cloak silhouette where legs & left gauntlet overlapped)
     cl_sil = np.asarray(poly_mask((w, h), [
-        (47, 50), (86, 52), (91, 79), (82, 80), (72, 77), (61, 77), (50, 75), (42, 74)
+        (47, 50), (88, 45), (91, 79), (82, 80), (72, 77), (61, 77), (50, 75), (42, 74)
     ], blur=1.8), dtype=np.float32) / 255.0
     replace_m = np.clip(legs_all_mask * cl_sil, 0.0, 1.0)
     cl_arr[:, :, 0] = cl_arr[:, :, 0] * (1.0 - replace_m) + wool_r * replace_m
@@ -194,15 +197,16 @@ def build_sauron_segments(base: Image.Image):
         'shoulder':   np.array([w * 0.495, h * 0.335], dtype=np.float64),
         'elbow':      np.array([w * 0.435, h * 0.405], dtype=np.float64),
         'hand':       np.array([w * 0.342, h * 0.465], dtype=np.float64),
+        'left_elbow': np.array([w * 0.845, h * 0.420], dtype=np.float64),
         'mace_tip':   np.array([w * 0.095, h * 0.220], dtype=np.float64),
         'pivot':      np.array([w * 0.600, h * 0.720], dtype=np.float64),
         'hip_mid':    np.array([w * 0.610, h * 0.565], dtype=np.float64),
-        'far_hip':    np.array([w * 0.520, h * 0.575], dtype=np.float64),
+        'far_hip':    np.array([w * 0.535, h * 0.575], dtype=np.float64),
         'far_knee':   np.array([w * 0.495, h * 0.695], dtype=np.float64),
-        'far_ankle':  np.array([w * 0.502, h * 0.835], dtype=np.float64),
-        'near_hip':   np.array([w * 0.700, h * 0.580], dtype=np.float64),
-        'near_knee':  np.array([w * 0.750, h * 0.725], dtype=np.float64),
-        'near_ankle': np.array([w * 0.815, h * 0.880], dtype=np.float64),
+        'far_ankle':  np.array([w * 0.500, h * 0.835], dtype=np.float64),
+        'near_hip':   np.array([w * 0.680, h * 0.580], dtype=np.float64),
+        'near_knee':  np.array([w * 0.740, h * 0.725], dtype=np.float64),
+        'near_ankle': np.array([w * 0.815, h * 0.875], dtype=np.float64),
     }
     return {
         'body': body_strike,
@@ -211,6 +215,7 @@ def build_sauron_segments(base: Image.Image):
         'pauldron': pauldron,
         'upper': upper_arm,
         'fore': forearm,
+        'left_arm': left_arm,
         'mace': mace,
         'far_thigh': far_thigh,
         'far_shin': far_shin,
@@ -283,13 +288,15 @@ def render_walk_pose(segs, phase: float, pad_xy=(0, 0)):
     a = TAU * phase
 
     # True bipedal vertical weight bob:
-    # Contact/double-support occurs at phase ~0.0 & 0.5 -> pelvis drops (+Y = +0.011*h)
-    # Passing/single-support over straight leg occurs at phase ~0.25 & 0.75 -> pelvis rises (-Y = -0.011*h)
-    bob_y = +0.011 * h * cos(2.0 * a)
-    # Natural subtle lateral weight shift over the supporting leg!
-    sway_x = 0.014 * w * sin(a)
-    # Subtle stately forward march lean (-2.0 deg) + slight shoulder/torso rhythm
-    torso_lean = -2.0 + 1.4 * sin(a)
+    # Contact/double-support occurs at phase ~0.0 & 0.5 -> pelvis drops (+Y = +0.010*h)
+    # Passing/single-support over straight leg occurs at phase ~0.25 & 0.75 -> pelvis rises (-Y = -0.010*h)
+    bob_y = +0.010 * h * cos(2.0 * a)
+    # True weight shift OVER the planted support foot!
+    # At phase=0.25 (sin=+1), weight rests on far/left foot -> shift torso slightly LEFT (-X)!
+    # At phase=0.75 (sin=-1), weight rests on near/right foot -> shift torso slightly RIGHT (+X)!
+    sway_x = -0.012 * w * sin(a)
+    # Commanding forward march lean (-1.8 deg) + subtle double-frequency heavy footfall nod!
+    torso_lean = -1.8 - 0.7 * cos(2.0 * a)
 
     hip_mid_src = j['hip_mid']
     hip_mid_dst = origin + hip_mid_src + np.array([sway_x, bob_y])
@@ -299,25 +306,27 @@ def render_walk_pose(segs, phase: float, pad_xy=(0, 0)):
     def body_pt(src_pt):
         return hip_mid_dst + R_body @ (src_pt - hip_mid_src)
 
-    # Exact ankle trajectory for a heavy armored knight marching LEFT (direction = -1):
-    # stride_half = 11.8% of sprite width -> total stance sweep = 23.6% of w (exact zero-skating match to footStride=36 @ w=92!)
+    # Exact ankle trajectory for a heavy armored Dark Lord marching LEFT (direction = -1):
+    # stride_half = 12.5% of sprite width -> total stance sweep = 25.0% of w (exact zero-skating match to footStride=38 @ w=92!)
     def leg_kinematics(leg_phase, x_center_pct, ground_y_pct, hip_src, knee_src, ankle_src):
         p = leg_phase % 1.0
-        stride_half = 0.118 * w
+        stride_half = 0.125 * w
         if p < 0.60:
             # Ground-locked support phase: constant speed rearward sweep (+X) from forward-left to back-right!
             u = p / 0.60
             foot_x = x_center_pct * w + (-1.0 + 2.0 * u) * stride_half
-            foot_y = ground_y_pct * h
+            # Subtle 3/4 isometric ground slope (+0.005*h forward-left, -0.005*h back-right)
+            foot_y = ground_y_pct * h + (1.0 - 2.0 * u) * 0.005 * h
             # Flat planted sabaton during mid-stance; crisp heel-strike tilt at p=0 & toe-off peel at p=0.60!
             boot_pitch = smooth_keys(p, [0.0, 0.12, 0.48, 0.60], [8.0, 0.0, 0.0, -13.0])
         else:
-            # Heavy, deliberate low swing phase (ominous armored tread — NOT high jogging knees!)
+            # Heavy, deliberate low armored swing phase (commanding iron tread — never a bouncy jog!)
             q = (p - 0.60) / 0.40
             foot_x = x_center_pct * w + cos(pi * q) * stride_half
-            lift = 0.042 * h * (sin(pi * (q ** 0.88)) ** 1.65)
-            foot_y = ground_y_pct * h - lift
-            boot_pitch = smooth_keys(q, [0.0, 0.30, 0.72, 1.0], [-13.0, -10.0, 5.0, 8.0])
+            iso_slope = -cos(pi * q) * 0.005 * h
+            lift = 0.044 * h * (sin(pi * (q ** 0.88)) ** 1.65)
+            foot_y = ground_y_pct * h + iso_slope - lift
+            boot_pitch = smooth_keys(q, [0.0, 0.30, 0.72, 1.0], [-13.0, -9.0, 4.5, 8.0])
 
         hip_dst = body_pt(hip_src)
         ankle_dst = origin + np.array([foot_x, foot_y], dtype=np.float64)
@@ -331,20 +340,19 @@ def render_walk_pose(segs, phase: float, pad_xy=(0, 0)):
         knee_dst = solve_2link_knee_ik(hip_dst, ankle_dst, l_thigh, l_shin, bend_dir=-1.0)
         return hip_dst, knee_dst, ankle_dst, boot_pitch
 
-    # Far/right leg (offset 0.0) walks cleanly along x_center=54.5%, ground_y=84.2% (ankle height)
+    # Balanced 3/4 isometric lanes (only 8% X offset — eliminates wide-split vs pinched-legs asymmetry!)
     f_hip, f_knee, f_ankle, f_pitch = leg_kinematics(
-        phase, 0.545, 0.842, j['far_hip'], j['far_knee'], j['far_ankle']
+        phase, 0.565, 0.838, j['far_hip'], j['far_knee'], j['far_ankle']
     )
-    # Near/left leg (offset 0.5) walks cleanly along x_center=69.5%, ground_y=88.5% (closer isometric lane!)
     n_hip, n_knee, n_ankle, n_pitch = leg_kinematics(
-        phase + 0.5, 0.695, 0.885, j['near_hip'], j['near_knee'], j['near_ankle']
+        phase + 0.5, 0.645, 0.878, j['near_hip'], j['near_knee'], j['near_ankle']
     )
 
     canvas = Image.new('RGBA', (cw, ch), (0, 0, 0, 0))
 
     # 1. Heavy tattered charcoal battle cloak billowing smoothly BEHIND both legs!
-    cloak_sway = torso_lean * 0.65 + 2.8 * sin(a - 0.65)
-    cloak_dst = hip_mid_dst + np.array([0.012 * w * sin(a - 0.8), 0.004 * h * cos(2.0 * a)])
+    cloak_sway = torso_lean * 0.65 + 2.4 * sin(a - 0.65)
+    cloak_dst = hip_mid_dst + np.array([0.010 * w * sin(a - 0.8), 0.004 * h * cos(2.0 * a)])
     canvas.alpha_composite(affine_place(segs['cloak_back'], hip_mid_src, cloak_dst, cloak_sway, (cw, ch)))
 
     # 2. Far/Right Armored Leg (rigid thigh -> rigid fluted greave+knee-cop -> rigid sabaton!)
@@ -355,18 +363,25 @@ def render_walk_pose(segs, phase: float, pad_xy=(0, 0)):
     # 3. Near/Left Armored Leg (passes naturally IN FRONT of far leg in isometric depth!)
     canvas.alpha_composite(bone_place(segs['near_thigh'], j['near_hip'], j['near_knee'], n_hip, n_knee, (cw, ch)))
     canvas.alpha_composite(bone_place(segs['near_shin'], j['near_knee'], j['near_ankle'], n_knee, n_ankle, (cw, ch)))
-    # Near boot naturally points slightly more toward viewer, so keep pitch subtle & grounded
-    canvas.alpha_composite(affine_place(segs['near_boot'], j['near_ankle'], n_ankle, n_pitch * 0.65, (cw, ch)))
+    # Near boot naturally points slightly toward forward-left direction of march on forward stride!
+    near_boot_pitch = 3.0 + n_pitch * 0.78
+    canvas.alpha_composite(affine_place(segs['near_boot'], j['near_ankle'], n_ankle, near_boot_pitch, (cw, ch)))
 
     # 4. Upper Armored Body (crown helm, cuirass, overlapping steel tassets & chainmail skirt over hip sockets!)
     canvas.alpha_composite(affine_place(segs['torso_walk'], hip_mid_src, hip_mid_dst, torso_lean, (cw, ch)))
 
-    # 5. Natural counter-phase weapon arm & RIGID colossal Great Mace sway (ZERO rubber shaft bending!)
-    # When far/right leg (phase=0) plants forward, right arm swings slightly back (+angle);
-    # when near/left leg (phase=0.5) plants forward, right arm & Great Mace swing forward (-angle)!
-    arm_swing = 6.5 * cos(a - 0.25)
-    fore_swing = arm_swing + 3.2 * cos(a - 0.55)
-    mace_swing = fore_swing + 2.2 * cos(a - 0.75)
+    # 5. TRUE CONTRALATERAL ARM SWING (right mace arm OPPOSITE right leg, left One-Ring arm WITH right leg!)
+    # In affine_place: +angle rotates right arm forward-left & left arm forward-left!
+    # At phase=0 (far/right leg forward, near/left leg back):
+    #   - right (mace) arm swings BACK (-angle)
+    #   - left (One Ring) arm swings FORWARD (+angle)
+    arm_swing = -5.5 * cos(a - 0.25)
+    fore_swing = arm_swing - 2.6 * cos(a - 0.55)
+    mace_swing = fore_swing - 1.8 * cos(a - 0.75)
+    left_arm_swing = +5.5 * cos(a - 0.25)
+
+    le_dst = body_pt(j['left_elbow'])
+    canvas.alpha_composite(affine_place(segs['left_arm'], j['left_elbow'], le_dst, torso_lean + left_arm_swing, (cw, ch)))
 
     sh_dst = body_pt(j['shoulder'])
     u_tot = torso_lean + arm_swing

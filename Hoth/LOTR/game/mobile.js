@@ -2,7 +2,7 @@
 const motionMem = new WeakMap()
 const footStride = new Map([
   [16,33], [17,26], [18,32], [19,31], [22,33], [23,31], [24,32],
-  [25,31], [26,52], [31,31], [32,29], [33,31], [34,35], [39,36]
+  [25,31], [26,52], [31,31], [32,29], [33,31], [34,35], [39,38]
 ])
 
 function movementWeight(u, simT) {
@@ -105,7 +105,7 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
     const beat = pose ? (simT - pose.start) / pose.duration : -1
     const swinging = beat >= 0 && beat < 1
     const walk = swinging ? 0 : movementWeight(u, simT)
-    const gait = (u.stride || 0) / 36 + u.id * .137
+    const gait = (u.stride || 0) / 38 + u.id * .137
     const hasMotion = !!motionArt(39)?.naturalWidth
     // Slow menacing armored breathing anchored firmly at his steel sabatons
     if (!swinging) ctx.scale(1, 1 + .005 * (1 - walk) * Math.sin(simT * 1.9 + u.id))
@@ -127,7 +127,7 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
     // Subtle blazing golden glint on the One Ring worn on Sauron's clawed left gauntlet!
     if (typeof drawCachedGlow === 'function') {
       const rp = .72 + .28 * Math.sin(simT * 5.2 + u.id)
-      const ringOffX = swinging ? -w * .02 * Math.sin(beat * Math.PI) : -w * .014 * walk * Math.cos(gait * Math.PI * 2 - .35)
+      const ringOffX = swinging ? -w * .02 * Math.sin(beat * Math.PI) : -w * .022 * walk * Math.cos(gait * Math.PI * 2 - .25)
       ctx.save()
       ctx.globalCompositeOperation = 'lighter'
       ctx.globalAlpha = .78 * rp
