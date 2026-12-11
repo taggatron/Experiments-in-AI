@@ -64,7 +64,8 @@ def make_materials():
 
 
 def make_coverage():
-    painted = Image.open(GAME / "world.jpg").convert("RGB")
+    backup = ROOT / "art-raw/world_painted_backup.jpg"
+    painted = Image.open(backup if backup.exists() else GAME / "world.jpg").convert("RGB")
     width, height = painted.width // 4, painted.height // 4
     sample = painted.resize((width, height), Image.Resampling.LANCZOS)
     red, green, blue = np.asarray(sample, dtype=np.float32).transpose(2, 0, 1)
@@ -99,6 +100,77 @@ def make_coverage():
     mask.save(GAME / "ground_coverage.png", optimize=True)
 
 
+def bake_world_micro_detail():
+    """Pre-bake pixel-aligned Pelennor grass & soil micro-grain into world.jpg (7200x4000)
+    at the EXACT world coordinates used by game.js (scale 0.21x0.15 grass, 0.19x0.125 earth),
+    eliminating raw mid-zoom blur and tile pop-in borders while keeping 100% registration!"""
+    backup = ROOT / "art-raw/world_painted_backup.jpg"
+    world_path = GAME / "world.jpg"
+    if not backup.exists():
+        import shutil
+        shutil.copy2(world_path, backup)
+        print(f"Backed up original painted map -> {backup.name}")
+
+    base = np.asarray(Image.open(backup).convert("RGB"), dtype=np.float32) / 255.0
+    H, W = base.shape[:2]
+    mats_im = Image.open(GAME / "ground_materials.webp").convert("RGB")
+    mw_half = mats_im.width // 2
+    mats = [
+        np.asarray(mats_im.crop((0, 0, mw_half, mats_im.height)), dtype=np.float32) / 255.0,
+        np.asarray(mats_im.crop((mw_half, 0, mats_im.width, mats_im.height)), dtype=np.float32) / 255.0,
+    ]
+    cov_im = Image.open(GAME / "ground_coverage.png").convert("LA")
+    cw_half = cov_im.width // 2
+    cov_alpha = cov_im.getchannel("A")
+    masks = [
+        np.asarray(cov_alpha.crop((0, 0, cw_half, cov_im.height)).resize((W, H), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0,
+        np.asarray(cov_alpha.crop((cw_half, 0, cov_im.width, cov_im.height)).resize((W, H), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0,
+    ]
+
+    # Exact Canvas2D 'overlay' blend at identical pattern scales to game.js (grass: 0.21x0.15, earth: 0.19x0.125)!
+    scales = [(0.21, 0.15), (0.19, 0.125)]
+    out = base.copy()
+    bake_alpha = 0.50
+
+    # Process in horizontal bands (500px) to keep peak RAM tiny & blazing fast!
+    xs = np.arange(W, dtype=np.float32)
+    for y0 in range(0, H, 500):
+        y1 = min(H, y0 + 500)
+        ys = np.arange(y0, y1, dtype=np.float32)
+        band = out[y0:y1]
+        for i in range(2):
+            sx, sy = scales[i]
+            mat = mats[i]
+            mh, mw = mat.shape[:2]
+            # Exact periodic bilinear sampling matching Canvas pattern transform!
+            ux = np.mod(xs / sx, mw)
+            vy = np.mod(ys / sy, mh)
+            ix0 = np.floor(ux).astype(np.int32)
+            iy0 = np.floor(vy).astype(np.int32)
+            ix1 = (ix0 + 1) % mw
+            iy1 = (iy0 + 1) % mh
+            fx = (ux - ix0)[None, :, None]
+            fy = (vy - iy0)[:, None, None]
+            tex = (
+                mat[iy0[:, None], ix0[None, :]] * (1.0 - fx) * (1.0 - fy) +
+                mat[iy0[:, None], ix1[None, :]] * fx * (1.0 - fy) +
+                mat[iy1[:, None], ix0[None, :]] * (1.0 - fx) * fy +
+                mat[iy1[:, None], ix1[None, :]] * fx * fy
+            )
+            # True W3C Canvas2D 'overlay' formula: 2*dst*src (dst < 0.5) else 1 - 2*(1-dst)*(1-src)
+            ov = np.where(band < 0.5, 2.0 * band * tex, 1.0 - 2.0 * (1.0 - band) * (1.0 - tex))
+            m = (masks[i][y0:y1] * bake_alpha)[:, :, None]
+            band = band * (1.0 - m) + ov * m
+        out[y0:y1] = band
+
+    # Subtle micro-clarity sharpen on unpainted roads, crags & riverbanks (unsharp mask radius=1.4, amount=0.32)
+    out_im = Image.fromarray(np.uint8(np.clip(out * 255.0, 0, 255)), "RGB")
+    out_im = out_im.filter(ImageFilter.UnsharpMask(radius=1.4, percent=38, threshold=3))
+    out_im.save(world_path, quality=78, optimize=True, progressive=True)
+    print(f"Baked crisp world-registered micro-grain -> {world_path} ({world_path.stat().st_size // 1024} KB)")
+
+
 if __name__ == "__main__":
     make_materials()
     make_coverage()
+    bake_world_micro_detail()

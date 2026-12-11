@@ -1191,7 +1191,7 @@ const bgCtx = bgCache.getContext('2d', { alpha: false })
 const groundMaterials = img('ground_materials.webp'), groundCoverage = img('ground_coverage.png')
 const groundLayer = document.createElement('canvas'), groundCtx = groundLayer.getContext('2d')
 const groundPatterns = [], groundTiles = new Map()
-const groundTilePixels = 384, groundBorder = 2, groundTileLimit = 64
+const groundTilePixels = 384, groundBorder = 2, groundTileLimit = 128
 
 function groundAssetsReady() {
   return land.complete && land.naturalWidth > 0 && groundMaterials.complete && groundMaterials.naturalWidth > 0 &&
@@ -1226,7 +1226,8 @@ function makeGroundTile(col, row, density) {
     groundCtx.globalCompositeOperation = 'source-over'
   }
   g.drawImage(land, x, y, sw, sw, 0, 0, side, side)
-  g.globalCompositeOperation = 'overlay'; g.globalAlpha = .64
+  // world.jpg already carries pixel-aligned 50% base relief; layer crisp high-DPI relief cleanly on top (~0.76 combined)!
+  g.globalCompositeOperation = 'overlay'; g.globalAlpha = .46
   for (let i = 0; i < groundPatterns.length; i++) {
     clearLayer()
     groundCtx.setTransform(density, 0, 0, density, -x * density, -y * density)
@@ -1241,17 +1242,17 @@ function makeGroundTile(col, row, density) {
 }
 
 function drawGroundDetail(g, rect, scale) {
-  const fade = clamp((scale - .65) / .95, 0, 1)
+  const fade = clamp((scale - .28) / .42, 0, 1)
   if (!fade || !groundAssetsReady()) return
   prepareGroundPatterns()
-  let density = scale < 1.45 ? 1 : scale < 2.85 ? 2 : scale < 5.3 ? 4 : 6
+  let density = scale < 1.0 ? 1 : scale < 2.0 ? 2 : scale < 4.0 ? 4 : 6
   const width = rect.x1 - rect.x0, height = rect.y1 - rect.y0
   // Reserve room for the advancing edge while panning even on very large displays.
-  while ((Math.ceil(width * density / groundTilePixels) + 1) * (Math.ceil(height * density / groundTilePixels) + 1) > groundTileLimit - 12) density /= 2
+  while ((Math.ceil(width * density / groundTilePixels) + 1) * (Math.ceil(height * density / groundTilePixels) + 1) > groundTileLimit - 16) density /= 2
   const span = groundTilePixels / density
   const x0 = Math.floor(rect.x0 / span), x1 = Math.ceil(rect.x1 / span)
   const y0 = Math.floor(rect.y0 / span), y1 = Math.ceil(rect.y1 / span)
-  const deadline = performance.now() + 5
+  const deadline = performance.now() + 12
   let built = 0
   const camera = g.getTransform()
   g.save(); g.resetTransform(); g.globalAlpha = fade * fade * (3 - 2 * fade)
@@ -1260,8 +1261,8 @@ function drawGroundDetail(g, rect, scale) {
     let tile = groundTiles.get(key)
     if (tile) groundTiles.delete(key)
     else {
-      // Reveal the base map immediately, spreading new material work over frames.
-      if (built && (built >= 3 || performance.now() >= deadline)) { _bgKey = ''; continue }
+      // Reveal the base map immediately, spreading new material work over frames with zero visible ring lag.
+      if (built && (built >= 10 || performance.now() >= deadline)) { _bgKey = ''; continue }
       tile = makeGroundTile(x, y, density); built++
       if (groundTiles.size >= groundTileLimit) {
         const first = groundTiles.keys().next().value
@@ -1289,7 +1290,7 @@ function resize() {
   bgCache.width = field.width; bgCache.height = field.height
   _bgKey = ''
   c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'low'
-  bgCtx.imageSmoothingEnabled = true; bgCtx.imageSmoothingQuality = 'low'
+  bgCtx.imageSmoothingEnabled = true; bgCtx.imageSmoothingQuality = 'high'
   view()
 }
 function view() {
@@ -1474,7 +1475,7 @@ function draw(forceUI = true) {
     bgCtx.scale(s, s)
     bgCtx.translate(-cam.x, -cam.y)
     bgCtx.imageSmoothingEnabled = true
-    bgCtx.imageSmoothingQuality = 'low'
+    bgCtx.imageSmoothingQuality = 'high'
     if (land.naturalWidth) {
       const landSrc = typeof getMipLevel === 'function' ? getMipLevel(land, MW * _paintScale, MH * _paintScale) : land
       const lsw = landSrc.naturalWidth || landSrc.width, lsh = landSrc.naturalHeight || landSrc.height
