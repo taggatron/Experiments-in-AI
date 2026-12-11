@@ -107,11 +107,17 @@ function drawTrader(r, p) {
   const h = w * spriteImg.height / spriteImg.width
   c.save()
   if (r.water) drawWaterWake(p.x, p.y + 18, -Math.cos(p.heading), -Math.sin(p.heading), .72)
-  ellipse(p.x + (r.air ? 34 : 6), p.y + (r.air ? 86 : h * .22), w * .4, h * .18, 'rgba(10,18,22,.32)')
-  c.translate(p.x, p.y + (r.water ? Math.sin(t * 3.5) * 3 : r.air ? Math.sin(t * 6) * 5 : 0))
   const flip = r.side === 'mordor' ? Math.cos(p.heading) > 0 : Math.cos(p.heading) < 0
+  const flyer = r.side === 'mordor' ? 30 : 'eagle', beat = t * .78 + r.pay * .017
+  if (r.air) {
+    c.save(); c.translate(p.x + 34, p.y + 86); c.scale(flip ? -.84 : .84, .39); c.globalAlpha = .25
+    paintMotionFrame(c, flyer, beat, -w / 2, -h * .72, w, h, false, true)
+    c.restore()
+  } else ellipse(p.x + 6, p.y + h * .22, w * .4, h * .18, 'rgba(10,18,22,.32)')
+  c.translate(p.x, p.y + (r.water ? Math.sin(t * 3.5) * 3 : r.air ? Math.cos(beat * Math.PI * 2 - .35) * 2.5 : 0))
   if (flip) c.scale(-1, 1)
-  paintSprite(c, spriteImg, -w / 2, -h * .72, w, h)
+  if (r.air) paintMotionFrame(c, flyer, beat, -w / 2, -h * .72, w, h)
+  else paintSprite(c, spriteImg, -w / 2, -h * .72, w, h)
   c.restore()
   if (r.trips && r.elapsed < 1.6) {
     c.save(); c.translate(p.x, p.y - 68 - 18 * r.elapsed); c.scale(1 / s, 1 / s)

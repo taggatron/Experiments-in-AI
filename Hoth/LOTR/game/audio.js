@@ -95,6 +95,12 @@
       tone(320 + Math.random() * 80, .09, 'triangle', .11 * a, 120)
       noiseBurst(flaming ? .22 : .12, flaming ? 1800 : 2600, 2.2, .12 * a)
     },
+    shieldHit(x, y) {
+      if (!gate('shieldHit', 65)) return
+      const a = atten(x, y)
+      tone(210, .09, 'triangle', .17 * a, 78)
+      noiseBurst(.055, 1300, 1.5, .14 * a)
+    },
     ballista(x, y) {
       if (!gate('bal', 120)) return
       const a = atten(x, y)
@@ -107,6 +113,10 @@
       if (kind === 'heavy') {
         tone(95, .28, 'triangle', .32 * a, 38)
         noiseBurst(.22, 420, 1.1, .28 * a, 'lowpass')
+      } else if (kind === 'parry') {
+        noiseBurst(.045, 3700, 2.0, .12 * a)
+        tone(1860, .14, 'sine', .11 * a, 1770)
+        tone(2740, .09, 'sine', .05 * a, 2590)
       } else {
         tone(1400 + Math.random() * 500, .08, 'triangle', .09 * a, 700)
         noiseBurst(.09, 3200, 3.0, .14 * a)

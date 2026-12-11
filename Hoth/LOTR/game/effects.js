@@ -267,6 +267,8 @@ function tickProjectiles(dt = 1 / 30) {
   for (let i = 0; i < projectiles.length; i++) {
     const p = projectiles[i]
     const age = t - p.start
+    if (p.shieldTarget && !p._impacted && shieldIsBraced(p.shieldTarget, t))
+      p.to = arrowShieldEndpoint(p.shieldTarget, p.shieldSlot)
     if (p.kind === 'boulder') {
       const f = clamp(age / p.dur, 0, 1)
       if (f < 1) {
@@ -338,6 +340,10 @@ function tickProjectiles(dt = 1 / 30) {
         if (typeof p.onImpact === 'function') p.onImpact(p)
         else spawnBoulderImpact(p.to.x, p.to.y, 62)
       }
+    }
+    if (p.kind === 'arrow' && p.onImpact && age >= p.dur && !p._impacted) {
+      p._impacted = true
+      p.onImpact(p)
     }
     if (age < p.dur + .14) projectiles[w++] = p
   }
@@ -518,6 +524,13 @@ function drawProjectiles() {
         c.restore()
         continue
       }
+      if (p.shieldTarget) {
+        c.save(); c.translate(x, y); c.rotate(ang + Math.PI); c.globalAlpha = 1
+        paintGuardArrow(c, false, p.fletching)
+        if (p.flaming) glow(0, 0, 8, '#ff7218')
+        c.restore()
+        continue
+      }
       const tf = Math.max(0, f - .16)
       const tx = mix(p.from.x, p.to.x, tf)
       const ty = mix(p.from.y, p.to.y, tf) - Math.sin(tf * Math.PI) * arcH
@@ -535,6 +548,7 @@ function drawProjectiles() {
       if (p.flaming) glow(3, 0, p.kind === 'bolt' ? 14 : 9, '#ff7218')
       c.restore()
     } else {
+      if (p.caught) continue
       const impAge = (t - p.start - p.dur) / .14
       c.globalAlpha = clamp(1 - impAge, 0, 1) * .82
       if (p.kind === 'boulder') {
@@ -583,8 +597,10 @@ function spawnDeathFall(u, srcX, srcY) {
   if (!D[u.k][3] || !art[u.k]?.naturalWidth) return
   const ang = Math.atan2(u.y - srcY, u.x - srcX) + (Math.random() - .5) * .6
   const push = D[u.k][1] > 90 ? 18 : 34
+  const shieldBearer = u.k === 17 || u.k === 23
   deathFalls.push({
-    k: u.k, enemy: u.enemy, x: u.x, y: u.y,
+    k: u.k, enemy: u.enemy, x: u.x, y: u.y + (shieldBearer ? terrainOffset(u) : 0), facing: u.facing, shieldArrows: u.shieldArrows,
+    shieldLift: shieldLift(u, t),
     vx: Math.cos(ang) * push, vy: Math.sin(ang) * push * .6,
     dir: Math.cos(ang) >= 0 ? 1 : -1, start: t, dur: 3.4
   })
@@ -664,7 +680,13 @@ function drawDeathFalls() {
     c.translate(px, py + h * .18)
     c.rotate(d.dir * ease(fall) * 1.48)
     c.globalAlpha = fade * .82
-    paintSprite(c, a, -w / 2, -h * .85, w, h)
+    const shieldBearer = d.k === 17 || d.k === 23
+    c.translate(0, h * (shieldBearer ? .08 : .15))
+    if (shieldBearer) c.scale(shieldMirror(d), 1)
+    const lift = d.shieldLift * (1 - ease(fall))
+    if (lift > 0) paintGuardFrame(c, d.k, lift, w, h)
+    else paintSprite(c, a, -w / 2, -h, w, h)
+    if (d.shieldArrows) drawEmbeddedArrows(c, d, w, h, lift, t)
     c.restore()
   }
   c.restore()

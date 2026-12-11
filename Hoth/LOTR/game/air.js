@@ -5,7 +5,6 @@
 const airCost = { gold: 240, iron: 95 }, airAngle = -.28, airLength = 420, airRadius = 86
 const airCos = Math.cos(airAngle), airSin = Math.sin(airAngle)
 const airRuns = []
-let eagleShadow = null, fellShadow = null
 
 function airCooldown(side = activeSide) { return Math.ceil(Math.max(0, (eco[side].airAvailableAt || 0) - t - 1e-8)) }
 function airReady(side = activeSide) {
@@ -108,24 +107,18 @@ function drawAir() {
     const age = t - run.start
     if (age < 2.0) airMarker(run, .82 * clamp((2.0 - age) * 2, 0, 1), dark)
     const p = airPose(run, age), w = p.w, h = w * spriteImg.height / spriteImg.width
-    let sil = dark ? fellShadow : eagleShadow
-    if (!sil) {
-      const b = document.createElement('canvas'); b.width = spriteImg.width; b.height = spriteImg.height
-      const g = b.getContext('2d'); g.drawImage(spriteImg, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#121a14'; g.fillRect(0, 0, b.width, b.height)
-      if (dark) fellShadow = b; else eagleShadow = b
-      sil = b
-    }
     // V-formation of THREE Great Eagles or THREE Nazgûl Fellbeasts!
     const formation = [[0, 0, 0], [dark ? 78 : -78, -52, 1.3], [dark ? 82 : -82, 54, 2.5]]
     for (const [ox, oy, ph] of formation) {
-      const flap = Math.sin(t * 8.5 + ph)
+      // Slow through the diving pass, then resume stronger beats on the climb.
+      const phase = age * .89 - .53 * Math.tanh((age - 2.4) / .8) + ph
+      const flap = Math.cos(phase * Math.PI * 2 - .35)
       // Ground shadow
       c.save(); c.translate(p.x + ox + p.altitude * .42, p.y + oy + p.altitude); c.rotate(p.angle * .4); c.globalAlpha = .24
-      paintSprite(c, sil, -w * .45, -h * .32, w * .9, h * .64); c.restore()
+      paintMotionFrame(c, dark ? 30 : 'eagle', phase, -w * .45, -h * .32, w * .9, h * .64, false, true); c.restore()
       // Soaring wingbeat creature
-      c.save(); c.translate(p.x + ox, p.y + oy + flap * 6); c.rotate(p.angle * .4)
-      c.scale(1 + flap * .06, 1 - flap * .14)
-      paintSprite(c, spriteImg, -w / 2, -h / 2, w, h)
+      c.save(); c.translate(p.x + ox, p.y + oy + flap * h * .024); c.rotate(p.angle * .4)
+      paintMotionFrame(c, dark ? 30 : 'eagle', phase, -w / 2, -h / 2, w, h)
       if (dark) glow(0, 0, 26, '#9c36ff')
       c.restore()
     }

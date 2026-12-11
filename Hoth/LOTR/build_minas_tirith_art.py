@@ -2710,6 +2710,8 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
         )
 
     # 7. SCULPTED 2X-SUPERSAMPLED CYLINDRICAL TREBUCHET BASTION TURRET (NO FAKE CARTOON CROSSHAIR!)
+    if sl.get('bastionOnly'):
+        arr.fill(0)
     if sl['trebA'] is not None:
         ta = sl['trebA']
         bx, by_top = wlp(r_wall + 14, ta, e_top)

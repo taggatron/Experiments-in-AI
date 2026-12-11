@@ -290,6 +290,10 @@ const outDir = path.resolve(__dirname, 'art-raw')
 
     // 8. Verify Wall-Embedded Watchtowers (starting + building MORE Watchtowers into Levels 1, 2 & 3 walls!)
     const step8 = await page.evaluate(() => {
+      // The socket construction check starts before the siege, with its supporting walls in place.
+      startMatch('gondor')
+      for (const id of ['w2_se', 'w3_e']) placeWallOnSlot(wallSlotById(id))
+      rebuildNavGrid()
       // Check starting embedded wall towers and build 3 MORE right into open Level 1, 2 & 3 wall sockets!
       const startWallTowers = units.filter(u => u.k === 2 && u.wallTowerSlotId && !u.build)
       const masons = units.filter(u => u.k === 16)
@@ -327,7 +331,10 @@ const outDir = path.resolve(__dirname, 'art-raw')
         mode = '2'
         order({ x: wt.x, y: wt.y }, null)
       })
-      for (let i = 0; i < 65; i++) advanceTime(1000)
+      for (let i = 0; i < 65; i++) {
+        advanceTime(1000)
+        if (toBuild.every(slot => towerUnitOnSlot(slot.id)?.build === 0)) break
+      }
       const builtWallTowers = units.filter(u => u.k === 2 && u.wallTowerSlotId && !u.build)
       const gateWall = wallUnitOnSlot('w1_se')
       tour = null; mode = ''; sel = gateWall ? [gateWall] : []
@@ -414,6 +421,34 @@ const outDir = path.resolve(__dirname, 'art-raw')
       tour = null; zoom = .08; cam = { x: MW / 2, y: MH / 2 }; sel = []; mode = ''; view(); draw()
     })
     await page.screenshot({ path: path.join(outDir, 'v4_2_overview_larger_pelennor.png') })
+
+    // Exercise both sides of the shield roll, keeping flight and death handling on the game clock.
+    await page.evaluate(() => {
+      for (const [archer, warrior] of [[19, 23], [25, 17]]) {
+        for (const fatal of [true, false]) {
+          startMatch('versus')
+          const soldier = add(warrior, 3400, 2300)
+          const direction = soldier.enemy ? -1 : 1
+          const shooter = add(archer, soldier.x + direction * 200, soldier.y)
+          soldier.facing = direction > 0 ? 0 : Math.PI
+          shooter.facing = soldier.facing + Math.PI
+          shooter.cd = 10
+          const hp = soldier.h, random = Math.random
+          try {
+            Math.random = () => fatal ? shieldMissChance - .0001 : shieldMissChance
+            looseArrow(shooter, soldier, D[archer][5], '#ffe39a', false, .3)
+          } finally { Math.random = random }
+          for (let i = 0; i < 15; i++) tick(1 / 60)
+          if (shieldLift(soldier, t) < .9 || soldier.h !== hp || soldier.shieldArrows?.length)
+            throw Error('Expected a raised shield and a live soldier before impact')
+          for (let i = 0; i < 5; i++) tick(1 / 60)
+          const caught = soldier.h === hp && soldier.shieldArrows?.length === 1
+          const killed = soldier.h === 0 && !units.includes(soldier) && !soldier.shieldArrows?.length
+          if (!(fatal ? killed : caught)) throw Error('Incorrect shield outcome for ' + D[warrior][0])
+        }
+      }
+    })
+    console.log('Shield catches and fatal misses passed for both factions.')
 
     if (errors.length) {
       console.error('BROWSER ERRORS:', errors)

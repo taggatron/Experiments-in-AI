@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id)
 const field = $('field'), c = field.getContext('2d', { alpha: false }), m = $('map').getContext('2d', { alpha: false })
 const img = src => Object.assign(new Image(), { src: typeof embeddedArt === 'undefined' ? src : embeddedArt[src] })
 const land = img('world.jpg')
-const art = Array.from({ length: 39 }, (_, i) => img(i + '.png'))
+const art = Array.from({ length: 40 }, (_, i) => img(i + '.png'))
 const eagleArt = img('eagle.png'), wagonArt = img('wagon.png'), corsairArt = img('corsair.png'), ironIconArt = img('iron-ingot.png')
 
 // Unit & Building Database D[k]:
@@ -55,10 +55,11 @@ const D = [
   ['Gandalf the White',     52,  620, 62, 345, 52, 340, 145, 12],  // 36 Good Lv3 (2.5x vs Nazgûl!)
   // Minas Tirith Fortifications (37..38)
   ['Minas Tirith Wall',    136, 1150,  0,   0,  0,  85,  55,  8],  // 37 Curved Tier Battlement Wall (Archers can mount!)
-  ['Wall Trebuchet',        96,  580,  0, 580, 92, 195, 115, 11]   // 38 Wall-Mounted Counterweight Trebuchet (Needs Siege Workshop!)
+  ['Wall Trebuchet',        96,  580,  0, 580, 92, 195, 115, 11],  // 38 Wall-Mounted Counterweight Trebuchet (Needs Siege Workshop!)
+  ['Sauron', 118, 4200, 53, 76, 480, 0, 0, 0]
 ]
 
-const MORDOR_TYPES = new Set([9, 10, 11, 12, 13, 14, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35])
+const MORDOR_TYPES = new Set([9, 10, 11, 12, 13, 14, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 39])
 const HERO_TYPES = new Set([31, 32, 33, 34, 35, 36])
 const GOOD_CITY_BUILDINGS = new Set([3, 4, 5, 6, 7])
 const RANGED_TYPES = new Set([1, 2, 14, 19, 21, 25, 27, 32, 36, 38])
@@ -401,6 +402,7 @@ function setupBattlefield(newMode = 'mordor') {
 }
 
 function startMatch(newMode) {
+  cheatPrefix = ''
   if ($('panel')?.open) $('panel').close()
   if (typeof board !== 'undefined' && board?.open) board.close()
   setupBattlefield(newMode)
@@ -604,7 +606,7 @@ function tickQueues(dt) {
 }
 
 // Compute LOTR tactical damage multipliers & fortification armor!
-function dealDamage(attacker, target, rawAmt) {
+function dealDamage(attacker, target, rawAmt, options) {
   if (!target || target.h <= 0 || target.k === 8) return 0
   let amt = rawAmt
   const ak = attacker?.k ?? -1, tk = target.k
@@ -645,6 +647,7 @@ function dealDamage(attacker, target, rawAmt) {
     if (ar && ar.h > 0 && dist(ar, target) <= 210) amt *= .82
   }
 
+  if (options?.fatal) amt = target.h
   target.h = Math.max(0, target.h - amt)
   target.flash = 1
   target._lastHit = { x: attacker?.x ?? target.x, y: attacker?.y ?? target.y, power: (ak === 29 || ak === 28 || ak === 26 || ak === 21 || ak === 27) ? 1.5 : 1.0 }
@@ -754,9 +757,13 @@ function tick(dt) {
       u.moving = false
       if (u.enemy && !started) continue
       if (u.build || u.transform) continue
-      if (u.stun > 0) continue
+      if (u.stun > 0 || u.boardTarget) { u.weaponPose = null; u.shieldGuard = null; continue }
+      if (shieldIsBraced(u, t)) {
+        const bearing = u.shieldGuard.bearing
+        turn(u, {x: u.x + Math.cos(bearing), y: u.y + Math.sin(bearing)}, dt)
+        continue
+      }
       if (u.surge > 0) speed *= 1.42
-      if (u.boardTarget) continue
       if (isHero(u) && typeof tickHeroPassive === 'function') tickHeroPassive(u, dt, friends, enemies)
       if (isEngineer(u) && approachSite(u, dt)) continue
       if (u.target?.h <= 0) u.target = null
@@ -796,6 +803,7 @@ function tick(dt) {
         }
       }
 
+      let engaging = false
       if (target) {
         turn(u, target, dt)
         const d = dist(u, target)
@@ -810,17 +818,18 @@ function tick(dt) {
               eco[side].metal -= dt; target.h = Math.min(maxHp(target), target.h + dt * 22)
             }
           } else dest = target
-        } else if (range && d <= range + tgtRadius) {
-          if (isHero(u)) {
-            if (started && u.cd <= 0) heroAttack(u, target, friends, enemies)
-          } else if (started && u.cd <= 0) {
-            performUnitAttack(u, target, friends, enemies)
+        } else if (range && (isSwordDuel(u, target) ? withinSwordReach(u, target) : d <= range + tgtRadius)) {
+          engaging = started
+          if (engaging) {
+            attackInRange(u, target, friends, enemies, rateBoost)
+            if ((u.weaponPose && !u.weaponPose.released) || isSwordDuel(u, target)) dest = null
           }
         } else if (range && speed && !u.mountedWallId) {
-          dest = target
+          dest = isSwordDuel(u, target) && d < 65 ? swordApproach(u, target) : target
           if (u.k === 20 && d > 130) u.chargeReady = true
         }
       }
+      if (!engaging && u.weaponPose && !u.weaponPose.released) u.weaponPose = null
       if (dest && speed && !u.mountedWallId) terrainMove(u, dest, speed, dt, !!target)
     }
   }
@@ -933,6 +942,61 @@ function tick(dt) {
   }
 }
 
+// The contact beat is shared by the simulation and the authored 24-pose weapon clips.
+const swordCycle = { duration: .72, contact: 14 / 23 }
+const pikeCycle = { duration: .80, contact: 14 / 23 }
+const bowCycle = { duration: .90, contact: 16.5 / 23 }
+const weaponCycles = new Map([[39,{duration:1.2,contact:.56}],[17,swordCycle],[23,swordCycle],[33,swordCycle],
+  [18,pikeCycle],[24,pikeCycle],[19,bowCycle],[25,bowCycle],[32,{...bowCycle,duration:.64}]])
+
+function attackInRange(u, target, friends, enemies, rate) {
+  const cycle = weaponCycles.get(u.k)
+  const strike = isHero(u) ? heroAttack : performUnitAttack
+  if (!cycle) { if (u.cd <= 0) strike(u, target, friends, enemies); return }
+  const duel = isSwordDuel(u, target)
+  if (swordDefending(u, t) || (duel && !facesSwordsman(u, target))) return
+  if (u.cd > 0) return
+  let pose = u.weaponPose
+  if (!pose || pose.released || pose.target !== target) {
+    if (shieldIsBraced(u, t)) return
+    const reply = u.duelReaction
+    const counter = duel && reply?.kind === 'parry' && reply.against === target.id && t < reply.start + .65
+    const duration = cycle.duration / rate
+    u.weaponPose = { start: counter ? t - duration * swordGuardPhase : t, duration, target, released: false, counter }
+    if (u.duelReaction) u.duelReaction = null
+    return
+  }
+  const phase = (t - pose.start) / pose.duration
+  if (phase < cycle.contact) {
+    if (duel && !pose.counter && phase >= .22) prepareSwordParry(u, target, pose)
+    return
+  }
+  const parried = duel && resolveSwordParry(u, target)
+  pose.released = true
+  pose.target = null
+  if (parried) { u.cd = .92; u.weaponPose = null }
+  else strike(u, target, friends, enemies)
+  // The preparation is part of the existing attack period.
+  const windup = t - pose.start - (pose.counter ? pose.duration * swordGuardPhase : 0)
+  u.cd = Math.max(0, u.cd - windup * rate)
+}
+
+function looseArrow(u, target, damage, color, flaming, duration) {
+  const w = D[u.k][1], h = w * art[u.k].height / (art[u.k].width || 1)
+  const sign = Math.cos(u.facing) < 0 ? -1 : 1
+  const gripX = u.k === 32 ? .25 : .36
+  const gripY = u.k === 32 ? .44 : .36
+  const shot = {
+    kind: 'arrow', from: { x: u.x + sign * w * gripX, y: u.y + terrainOffset(u) + h * (gripY - .74) },
+    to: { x: target.x, y: target.y + terrainOffset(target) - (isFlying(target) ? 74 : 14) },
+    color, flaming, dur: duration
+  }
+  const shieldMatch = (u.k === 25 && target.k === 17) || ((u.k === 19 || u.k === 32) && target.k === 23)
+  if (shieldMatch && isHostile(u, target)) return shootGuardableArrow(u, target, damage, shot)
+  shot.onImpact = () => { if (target.h > 0 && units.includes(target)) dealDamage(u, target, damage) }
+  spawnProjectile(shot)
+}
+
 function performUnitAttack(u, target, friends, enemies) {
   const k = u.k, dmg = D[k][5] * (typeof heroAuraDamage === 'function' ? heroAuraDamage(u, friends) : 1)
   u.swingTime = t
@@ -940,15 +1004,15 @@ function performUnitAttack(u, target, friends, enemies) {
     // Archers & Watchtowers: crisp arced arrows / flaming shots from exact elevated parapet height!
     u.cd = k === 2 || k === 14 ? .82 : k === 1 ? .95 : 1.02
     const flaming = k === 2 || k === 14 || k === 1 || u.rapidUntil > t
-    dealDamage(u, target, dmg)
-    const fy = u.y + terrainOffset(u) - (D[k][3] ? 26 : D[k][1] * .62)
-    const ty = target.y + terrainOffset(target) - (isFlying(target) ? 74 : 14)
-    spawnProjectile({
-      kind: 'arrow', from: { x: u.x, y: fy },
-      to: { x: target.x, y: ty },
-      color: u.enemy ? '#ff7a30' : '#ffe39a', flaming,
-      dur: clamp(dist(u, target) / 540, .22, .66)
-    })
+    const duration = clamp(dist(u, target) / 540, .22, .66)
+    if (k === 19 || k === 25) {
+      looseArrow(u, target, dmg, u.enemy ? '#ff7a30' : '#ffe39a', flaming, duration)
+    } else {
+      dealDamage(u, target, dmg)
+      spawnProjectile({ kind: 'arrow', from: { x: u.x, y: u.y + terrainOffset(u) - D[k][1] * .62 },
+        to: { x: target.x, y: target.y + terrainOffset(target) - (isFlying(target) ? 74 : 14) },
+        color: u.enemy ? '#ff7a30' : '#ffe39a', flaming, dur: duration })
+    }
     if (typeof SFX !== 'undefined') SFX.bow(u.x, u.y, flaming)
   } else if (k === 38) {
     // MINAS TIRITH WALL TREBUCHET: colossal high-arc 3D tumbling limestone boulder with touchdown impact shatter & AoE!
@@ -1031,6 +1095,16 @@ function performUnitAttack(u, target, friends, enemies) {
       if (e !== target && e.h > 0 && dist(e, target) <= 84) dealDamage(u, e, dmg * .55)
     }
     if (typeof SFX !== 'undefined') SFX.mumakil('stomp', u.x, u.y)
+  } else if (k === 39) {
+    u.cd = 1.85
+    dealDamage(u, target, dmg)
+    for (const foe of enemies) {
+      if (foe === target || foe.h <= 0 || isFlying(foe) || dist(foe, target) > 110) continue
+      dealDamage(u, foe, dmg * .55)
+      if (D[foe.k][3]) foe.stun = Math.max(foe.stun || 0, .55)
+    }
+    heroFX.push({type:'blast', x:target.x, y:target.y + terrainOffset(target), r:110, color:'#ef982e', start:t, dur:.45})
+    SFX.melee('heavy', target.x, target.y)
   } else if (k === 26) {
     // Battle Troll heavy spiked iron warhammer cleave!
     u.cd = 1.35
@@ -1055,7 +1129,9 @@ function performUnitAttack(u, target, friends, enemies) {
     // Swords, Pikes, Rohan Lances
     u.cd = k === 20 ? 1.05 : k === 18 || k === 24 ? 1.08 : .92
     dealDamage(u, target, dmg)
-    if (typeof heroFX !== 'undefined') {
+    if (isSwordDuel(u, target)) {
+      target.duelReaction = { kind: 'hit', start: t, duration: .16, against: u.id }
+    } else if (typeof heroFX !== 'undefined') {
       heroFX.push({ type: 'slash', x: target.x, y: target.y - 14, angle: u.facing, color: u.enemy ? '#ff7440' : '#d8eeff', start: t, dur: .24, r: k === 20 ? 34 : 24 })
     }
     if (typeof SFX !== 'undefined') SFX.melee(k === 20 ? 'lance' : 'sword', u.x, u.y)
@@ -1065,6 +1141,98 @@ function performUnitAttack(u, target, friends, enemies) {
 // Static camera-space terrain backdrop cache (world.jpg + mt_base.png) for single-blit 60+ FPS rendering!
 const bgCache = document.createElement('canvas')
 const bgCtx = bgCache.getContext('2d', { alpha: false })
+const groundMaterials = img('ground_materials.webp'), groundCoverage = img('ground_coverage.png')
+const groundLayer = document.createElement('canvas'), groundCtx = groundLayer.getContext('2d')
+const groundPatterns = [], groundTiles = new Map()
+const groundTilePixels = 384, groundBorder = 2, groundTileLimit = 64
+
+function groundAssetsReady() {
+  return land.complete && land.naturalWidth > 0 && groundMaterials.complete && groundMaterials.naturalWidth > 0 &&
+    groundCoverage.complete && groundCoverage.naturalWidth > 0
+}
+
+function prepareGroundPatterns() {
+  if (groundPatterns.length) return
+  const w = groundMaterials.naturalWidth / 2, h = groundMaterials.naturalHeight
+  for (let i = 0; i < 2; i++) {
+    const tile = document.createElement('canvas')
+    tile.width = w; tile.height = h
+    tile.getContext('2d').drawImage(groundMaterials, i * w, 0, w, h, 0, 0, w, h)
+    const pattern = groundCtx.createPattern(tile, 'repeat')
+    pattern.setTransform(new DOMMatrix().scale(i ? .19 : .21, i ? .125 : .15))
+    groundPatterns.push(pattern)
+  }
+  groundLayer.width = groundLayer.height = groundTilePixels + 2 * groundBorder
+}
+
+function makeGroundTile(col, row, density) {
+  const tile = document.createElement('canvas'), side = groundLayer.width
+  tile.width = tile.height = side
+  const g = tile.getContext('2d'), sw = side / density
+  const x = (col * groundTilePixels - groundBorder) / density, y = (row * groundTilePixels - groundBorder) / density
+  const mw = groundCoverage.naturalWidth / 2, mh = groundCoverage.naturalHeight
+  function mask(i) {
+    groundCtx.drawImage(groundCoverage, mw * (i + x / MW), mh * y / MH, sw * mw / MW, sw * mh / MH, 0, 0, side, side)
+  }
+  function clearLayer() {
+    groundCtx.resetTransform(); groundCtx.clearRect(0, 0, side, side)
+    groundCtx.globalCompositeOperation = 'source-over'
+  }
+  g.drawImage(land, x, y, sw, sw, 0, 0, side, side)
+  g.globalCompositeOperation = 'overlay'; g.globalAlpha = .64
+  for (let i = 0; i < groundPatterns.length; i++) {
+    clearLayer()
+    groundCtx.setTransform(density, 0, 0, density, -x * density, -y * density)
+    groundCtx.fillStyle = groundPatterns[i]; groundCtx.fillRect(x, y, sw, sw)
+    groundCtx.resetTransform(); groundCtx.globalCompositeOperation = 'destination-in'; mask(i)
+    g.drawImage(groundLayer, 0, 0)
+  }
+  // Keep water, paving and mountain slopes transparent where the material masks end.
+  clearLayer(); mask(0); groundCtx.globalCompositeOperation = 'lighter'; mask(1)
+  g.globalAlpha = 1; g.globalCompositeOperation = 'destination-in'; g.drawImage(groundLayer, 0, 0)
+  return tile
+}
+
+function drawGroundDetail(g, rect, scale) {
+  const fade = clamp((scale - .65) / .95, 0, 1)
+  if (!fade || !groundAssetsReady()) return
+  prepareGroundPatterns()
+  let density = scale < 1.45 ? 1 : scale < 2.85 ? 2 : scale < 5.3 ? 4 : 6
+  const width = rect.x1 - rect.x0, height = rect.y1 - rect.y0
+  // Reserve room for the advancing edge while panning even on very large displays.
+  while ((Math.ceil(width * density / groundTilePixels) + 1) * (Math.ceil(height * density / groundTilePixels) + 1) > groundTileLimit - 12) density /= 2
+  const span = groundTilePixels / density
+  const x0 = Math.floor(rect.x0 / span), x1 = Math.ceil(rect.x1 / span)
+  const y0 = Math.floor(rect.y0 / span), y1 = Math.ceil(rect.y1 / span)
+  const deadline = performance.now() + 5
+  let built = 0
+  const camera = g.getTransform()
+  g.save(); g.resetTransform(); g.globalAlpha = fade * fade * (3 - 2 * fade)
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const key = density + ':' + x + ':' + y
+    let tile = groundTiles.get(key)
+    if (tile) groundTiles.delete(key)
+    else {
+      // Reveal the base map immediately, spreading new material work over frames.
+      if (built && (built >= 3 || performance.now() >= deadline)) { _bgKey = ''; continue }
+      tile = makeGroundTile(x, y, density); built++
+      if (groundTiles.size >= groundTileLimit) {
+        const first = groundTiles.keys().next().value
+        groundTiles.get(first).width = 0; groundTiles.delete(first)
+      }
+    }
+    groundTiles.set(key, tile)
+    // Adjacent tiles own disjoint device pixels. Sample into the gutter where a
+    // rounded boundary falls outside the tile, keeping the material world-locked.
+    const left = x * span * camera.a + camera.e, top = y * span * camera.d + camera.f
+    const px = Math.round(left), py = Math.round(top)
+    const pw = Math.round((x + 1) * span * camera.a + camera.e) - px
+    const ph = Math.round((y + 1) * span * camera.d + camera.f) - py
+    const u = density / camera.a, v = density / camera.d
+    g.drawImage(tile, groundBorder + (px - left) * u, groundBorder + (py - top) * v, pw * u, ph * v, px, py, pw, ph)
+  }
+  g.restore()
+}
 let _bgKey = '', _lastMiniMs = -999, _lastHudMs = -999, _lastSelId = -1, _lastSelLen = -1, _lastMode = ''
 
 function resize() {
@@ -1094,7 +1262,7 @@ function ellipse(x, y, a, b, color, stroke) {
 const shadows = []
 function shadow(u) {
   const k = u.k, a = art[k], w = D[k][1]; if (!a?.naturalWidth || k === 37 || k === 38 || k === 1 || (k === 2 && u.wallTowerSlotId)) return
-  if (!shadows[k]) {
+  if (!isFlying(u) && !shadows[k]) {
     const b = document.createElement('canvas'); b.width = a.width; b.height = a.height
     const g = b.getContext('2d'); g.drawImage(a, 0, 0)
     g.globalCompositeOperation = 'source-in'; g.fillStyle = '#151c12'; g.fillRect(0, 0, b.width, b.height)
@@ -1112,7 +1280,8 @@ function shadow(u) {
   }
   const flip = (D[k][3] && (u.enemy ? Math.cos(u.facing) > 0 : Math.cos(u.facing) < 0)) || (k === 38 && Math.cos(u.facing || 0) < 0)
   if (flip) c.scale(-1, 1)
-  paintSprite(c, shadows[k], -w / 2, -h, w, h)
+  if (isFlying(u)) paintMotionFrame(c, k, t * .91 + u.id * .173, -w / 2, -h, w, h, false, true)
+  else paintSprite(c, shadows[k], -w / 2, -h, w, h)
   c.restore()
 }
 
@@ -1229,7 +1398,8 @@ function draw(forceUI = true) {
 
   // Rebuild offscreen static backdrop (Pelennor world.jpg + Minas Tirith mt_base.png) ONLY when camera/zoom/size changes!
   const mtReady = (typeof mtArt !== 'undefined' && mtArt.base.naturalWidth) ? 1 : 0
-  const bgKey = ((cam.x * 4) | 0) + ',' + ((cam.y * 4) | 0) + ',' + ((s * 10000) | 0) + ',' + field.width + 'x' + field.height + ',' + (land.naturalWidth ? 1 : 0) + ',' + mtReady
+  const groundReady = groundAssetsReady() ? 1 : 0
+  const bgKey = ((cam.x * 4) | 0) + ',' + ((cam.y * 4) | 0) + ',' + ((s * 10000) | 0) + ',' + field.width + 'x' + field.height + ',' + (land.naturalWidth ? 1 : 0) + ',' + mtReady + ',' + groundReady
   let camMoved = false
   if (_bgKey !== bgKey) {
     camMoved = true
@@ -1249,6 +1419,7 @@ function draw(forceUI = true) {
       const vx0 = viewRect.x0, vy0 = viewRect.y0, vw = viewRect.x1 - vx0, vh = viewRect.y1 - vy0
       if (vw > 0 && vh > 0) {
         bgCtx.drawImage(landSrc, vx0 / MW * lsw, vy0 / MH * lsh, vw / MW * lsw, vh / MH * lsh, vx0, vy0, vw, vh)
+        drawGroundDetail(bgCtx, viewRect, _paintScale)
       }
     } else {
       bgCtx.fillStyle = '#163542'
@@ -1296,11 +1467,13 @@ function draw(forceUI = true) {
       if (u.k === 37 && u.wallSlotId) wallYMap.set(u.wallSlotId, u.y)
     }
   }
+  const gateCentre = mtPt(746, MT_STAIRS[0].aCenter)
+  const mainGate = visible.find(u => u.k === 1 && Math.hypot(u.x - gateCentre.x, u.y - gateCentre.y) < 42)
   const hasMtLvl = typeof mtLevelAt === 'function'
   const lowerItems = [], summitItems = [], flyingVisible = []
   for (let i = 0; i < visible.length; i++) {
     const u = visible[i]
-    if (isFlying(u)) { flyingVisible.push(u); continue }
+    if (isFlying(u)) { shadow(u); flyingVisible.push(u); continue }
     const lvl4 = hasMtLvl && mtLevelAt(u) === 4
     if (lvl4) { summitItems.push(u); continue }
     shadow(u)
@@ -1320,6 +1493,13 @@ function draw(forceUI = true) {
       sy = Math.max(u.y, wy) + 44
     } else if (u.k === 1) {
       sy = u.y + 24
+    }
+    if (mainGate && D[u.k][3] && !u.mountedWallId && Math.abs(u.x - mainGate.x) < 130 && Math.abs(u.y - mainGate.y) < 140) {
+      const pos = mtPolar(u)
+      if (Math.abs(angDiff(pos.a, MT_STAIRS[0].aCenter)) < .17) {
+        const order = mainGate.y + 24
+        sy = pos.r < MT_WALLS[0].rOut + 5 ? Math.min(sy, order - 1) : Math.max(sy, order + 1)
+      }
     }
     u._sortY = sy
     lowerItems.push(u)
@@ -1455,6 +1635,7 @@ function draw(forceUI = true) {
     c.restore()
   }
   drawEmbers(d)
+  drawUnitIcons()
   const nowMs = performance.now()
   if (forceUI || camMoved || nowMs - _lastMiniMs >= 66) { _lastMiniMs = nowMs; minimap() }
   const curSelId = sel[0] ? sel[0].id : -1
@@ -1571,6 +1752,13 @@ const UNIT_DESC = [
   'Wall-Mounted Counterweight Trebuchet · hurls massive AoE boulders across Pelennor Fields!'
 ]
 
+function unitDescription(k) {
+  if (k === 39) return 'The Dark Lord in full battle armour · Mace strikes crush nearby enemies.'
+  if (k !== 17 && k !== 23) return UNIT_DESC[k]
+  return UNIT_DESC[k] + ' · Raises shield against frontal archer fire, with a ' +
+    Math.round(shieldMissChance * 100) + '% chance of a fatal miss.'
+}
+
 function hud() {
   cursor(); landingUI(); tradeHUD()
   const side = activeSide, dark = side === 'mordor'
@@ -1656,7 +1844,7 @@ function hud() {
     } else if (u.k === 38) det = 'Level ' + (u.trebLvl || 1) + ' Wall Artillery · Range ' + (D[38][4] + mtRangeBonus(u)) + ' · ' + UNIT_DESC[38]
     else if (u.k === 2 && u.wallTowerSlotId) det = 'Built into Level ' + (u.wallTowerLvl || 1) + ' Wall · 700 HP · +' + mtRangeBonus(u) + ' range · Flaming Volley [Q]'
     else if (u.mountedWallId) det = 'Mounted on Level ' + mtLevelAt(u) + ' Wall · +' + mtRangeBonus(u) + ' range · 45% parapet cover · [G] Dismount'
-    else det = UNIT_DESC[k] + (inTrench(u) ? ' · In Cover' : '') + (u.stun > 0 ? ' · Stunned' : '')
+    else det = unitDescription(k) + (inTrench(u) ? ' · In Cover' : '') + (u.stun > 0 ? ' · Stunned' : '')
   }
   put('details', det)
 
@@ -1676,19 +1864,19 @@ function hud() {
   cache = key
 
   $('portrait').style.visibility = u ? 'visible' : 'hidden'
-  if (u) $('portrait').src = art[k].src
   put('heading', !u ? 'Commands' : !owned ? 'Enemy Intel' : u.transform ? 'Barge Fortification' : u.build ? 'Under Construction' : k === 0 ? 'Minas Tirith Citadel' : k === 10 ? 'Mordor War Camp' : k === 9 ? 'Fortify War Barge' : isEngineer(u) ? 'Build Structures' : k === 28 ? 'Mûmakil Transport' : isHero(u) ? 'Hero Powers & Orders' : !D[k][3] ? D[k][0] : 'Battle Orders')
 
   const box = $('actions'); box.replaceChildren()
   function btn(html, fn, title, cls = '', disabled = false) {
     const b = document.createElement('button'); b.innerHTML = html; b.title = title; b.className = cls; b.disabled = disabled
     b.onclick = () => { if (!paused && !disabled) { setBox(false); fn() } }; box.append(b)
+    bindUnitPreview(b)
   }
 
   if (owned) {
     // ---- MINAS TIRITH CITADEL (k=0) ----
     if (k === 0 && !u.build) {
-      btn('<img alt="" src="' + art[16].src + '">Gondor Mason<span>◉ ' + D[16][6] + '</span>', () => train(16, u, 'gondor'), 'Train Gondor Mason to build city structures in Minas Tirith & gather Iron', 'card')
+      btn('<img alt="" data-unit="16" src="' + art[16].src + '">Gondor Mason<span>◉ ' + D[16][6] + '</span>', () => train(16, u, 'gondor'), 'Train Gondor Mason to build city structures in Minas Tirith & gather Iron', 'card')
       btn('<img alt="" src="' + wagonArt.src + '">Supply Caravans<span>Earn gold</span>', openTrade, 'Commission Gondor & Rohan supply caravans for recurring gold', 'card')
       addUpgradeAndHeroCards(btn, u, 'gondor')
     }
@@ -1698,7 +1886,7 @@ function hud() {
         const locked = i === 38 && !hasGoodBuilding(6)
         const badge = GOOD_CITY_BUILDINGS.has(i) ? '<span class="badge">City</span>' : i === 37 ? '<span class="badge">Wall</span>' : i === 38 ? '<span class="badge">Bastion</span>' : i === 2 ? '<span class="badge">Wall/Field</span>' : i === 1 ? '<span class="badge">Shield</span>' : ''
         const shortName = i === 3 ? 'Barracks' : i === 4 ? 'Archery' : i === 5 ? 'Rohan Stables' : i === 6 ? 'Siege Works' : i === 7 ? "Eagles' Eyrie" : i === 37 ? 'City Wall' : i === 38 ? 'Trebuchet' : i === 2 ? 'Watchtower' : 'Great Gate'
-        btn(badge + '<img alt="" src="' + art[i].src + '">' + shortName + '<span>' + (locked ? 'Needs Siege Works' : '◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7]) + '</span>', () => {
+        btn(badge + '<img alt="" data-unit="' + i + '" src="' + art[i].src + '">' + shortName + '<span>' + (locked ? 'Needs Siege Works' : '◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7]) + '</span>', () => {
           mode = String(i)
           say(i === 37 ? 'Click any highlighted Level 1–3 Minas Tirith Wall arc to fortify' : i === 38 ? 'Click any glowing Wall Trebuchet Bastion Pad' : i === 2 ? 'Snap into any glowing Wall Tower socket on Levels 1–3 or place on clear ground!' : GOOD_CITY_BUILDINGS.has(i) ? 'Place inside Levels 1–3 of Minas Tirith' : 'Place near Minas Tirith or your Mason')
         }, UNIT_DESC[i] + ' · ' + D[i][8] + 's', 'card' + (mode == i ? ' active' : '') + (locked ? ' locked' : ''), locked)
@@ -1706,16 +1894,16 @@ function hud() {
     }
     // ---- GONDOR CITY PRODUCTION BUILDINGS (3, 4, 5, 6, 7) ----
     if (k === 3 && !u.build) {
-      for (const i of [17, 18]) btn('<img alt="" src="' + art[i].src + '">' + D[i][0].replace('Gondor ', '') + '<span>◉ ' + D[i][6] + (D[i][7] ? ' &nbsp; ◈ ' + D[i][7] : '') + '</span>', () => train(i, u, 'gondor'), UNIT_DESC[i], 'card')
+      for (const i of [17, 18]) btn('<img alt="" data-unit="' + i + '" src="' + art[i].src + '">' + D[i][0].replace('Gondor ', '') + '<span>◉ ' + D[i][6] + (D[i][7] ? ' &nbsp; ◈ ' + D[i][7] : '') + '</span>', () => train(i, u, 'gondor'), unitDescription(i), 'card')
     }
     if (k === 4 && !u.build) {
-      btn('<img alt="" src="' + art[19].src + '">Gondor Archer<span>◉ ' + D[19][6] + ' &nbsp; ◈ ' + D[19][7] + '</span>', () => train(19, u, 'gondor'), UNIT_DESC[19], 'card')
+      btn('<img alt="" data-unit="19" src="' + art[19].src + '">Gondor Archer<span>◉ ' + D[19][6] + ' &nbsp; ◈ ' + D[19][7] + '</span>', () => train(19, u, 'gondor'), UNIT_DESC[19], 'card')
     }
     if (k === 5 && !u.build) {
-      btn('<img alt="" src="' + art[20].src + '">Rider of Rohan<span>◉ ' + D[20][6] + ' &nbsp; ◈ ' + D[20][7] + '</span>', () => train(20, u, 'gondor'), UNIT_DESC[20], 'card')
+      btn('<img alt="" data-unit="20" src="' + art[20].src + '">Rider of Rohan<span>◉ ' + D[20][6] + ' &nbsp; ◈ ' + D[20][7] + '</span>', () => train(20, u, 'gondor'), UNIT_DESC[20], 'card')
     }
     if (k === 6 && !u.build) {
-      btn('<img alt="" src="' + art[21].src + '">Gondor Ballista<span>◉ ' + D[21][6] + ' &nbsp; ◈ ' + D[21][7] + '</span>', () => train(21, u, 'gondor'), UNIT_DESC[21], 'card')
+      btn('<img alt="" data-unit="21" src="' + art[21].src + '">Gondor Ballista<span>◉ ' + D[21][6] + ' &nbsp; ◈ ' + D[21][7] + '</span>', () => train(21, u, 'gondor'), UNIT_DESC[21], 'card')
       btn('<span class="badge">Wall Pad</span><img alt="" src="' + art[38].src + '">Wall Trebuchet<span>◉ ' + D[38][6] + ' &nbsp; ◈ ' + D[38][7] + '</span>', () => {
         mode = '38'; say('Click any glowing Wall Trebuchet Bastion Pad on Minas Tirith walls!')
       }, UNIT_DESC[38], 'card' + (mode === '38' ? ' active' : ''))
@@ -1724,8 +1912,8 @@ function hud() {
     if (k === 37 && !u.build) {
       const sl = wallSlotById(u.wallSlotId)
       const nArch = wallArchersOn(u).length, maxA = sl?.maxArchers || 4
-      btn('<span class="badge">[R] Man</span><img alt="" src="' + art[19].src + '">Mount Archers<span>' + nArch + '/' + maxA + ' on wall</span>', () => rallyArchersToWall(u), 'Summon nearby Gondor Archers (or Legolas) to climb onto this wall parapet [R]', 'card' + (nArch >= maxA ? ' locked' : ''), nArch >= maxA)
-      btn('<span class="badge">[E] Drop</span><img alt="" src="' + art[19].src + '">Dismount All<span>' + (nArch ? 'Drop ' + nArch : 'Empty') + '</span>', () => { dismountWallArchers(u, 0); say('Archers dismounted from ' + (sl?.label || 'wall')); cache = '' }, 'Order mounted Archers down from this wall [E]', 'card' + (!nArch ? ' locked' : ''), !nArch)
+      btn('<span class="badge">[R] Man</span><img alt="" data-unit="19" src="' + art[19].src + '">Mount Archers<span>' + nArch + '/' + maxA + ' on wall</span>', () => rallyArchersToWall(u), 'Summon nearby Gondor Archers (or Legolas) to climb onto this wall parapet [R]', 'card' + (nArch >= maxA ? ' locked' : ''), nArch >= maxA)
+      btn('<span class="badge">[E] Drop</span><img alt="" data-unit="19" src="' + art[19].src + '">Dismount All<span>' + (nArch ? 'Drop ' + nArch : 'Empty') + '</span>', () => { dismountWallArchers(u, 0); say('Archers dismounted from ' + (sl?.label || 'wall')); cache = '' }, 'Order mounted Archers down from this wall [E]', 'card' + (!nArch ? ' locked' : ''), !nArch)
       const openTower = sl && typeof adjacentOpenTowerSlot === 'function' ? adjacentOpenTowerSlot(sl.id) : null
       if (openTower) {
         btn('<span class="badge">Wall</span><img alt="" src="' + art[2].src + '">Wall Watchtower<span>◉ ' + D[2][6] + ' &nbsp; ◈ ' + D[2][7] + '</span>', () => {
@@ -1759,7 +1947,7 @@ function hud() {
       }
     }
     if (k === 7 && !u.build) {
-      btn('<img alt="" src="' + eagleArt.src + '">Great Eagles<span>◉ 240 &nbsp; ◈ 95</span>', choosePass, 'Summon Great Eagles strafing strike across Pelennor Fields (32s cooldown)', 'card' + (mode === 'strafe' ? ' active' : ''))
+      btn('<img alt="" data-unit="eagle" src="' + eagleArt.src + '">Great Eagles<span>◉ 240 &nbsp; ◈ 95</span>', choosePass, 'Summon Great Eagles strafing strike across Pelennor Fields (32s cooldown)', 'card' + (mode === 'strafe' ? ' active' : ''))
       btn('<img alt="" src="' + wagonArt.src + '">Supply Caravans<span>Earn gold</span>', openTrade, 'Commission supply routes', 'card')
     }
 
@@ -1774,7 +1962,7 @@ function hud() {
     }
     // ---- MORDOR WAR CAMP HQ (k=10) ----
     if (k === 10 && !u.build) {
-      btn('<img alt="" src="' + art[22].src + '">Orc Pioneer<span>◉ ' + D[22][6] + '</span>', () => train(22, u, 'mordor'), UNIT_DESC[22], 'card')
+      btn('<img alt="" data-unit="22" src="' + art[22].src + '">Orc Pioneer<span>◉ ' + D[22][6] + '</span>', () => train(22, u, 'mordor'), UNIT_DESC[22], 'card')
       const bCd = bargeCooldown()
       btn('<span class="badge">Lake</span><img alt="" src="' + art[9].src + '">Call War Barge<span>' + (bCd ? bCd + 's cooldown' : '◉ 140 &nbsp; ◈ 65') + '</span>', () => {
         if (bCd) return say('Next War Barge ready in ' + bCd + 's')
@@ -1786,20 +1974,20 @@ function hud() {
     }
     // ---- NAZGÛL AERIE (k=11) ----
     if (k === 11 && !u.build) {
-      btn('<img alt="" src="' + art[30].src + '">Nazgûl Fellbeast<span>◉ ' + D[30][6] + ' &nbsp; ◈ ' + D[30][7] + '</span>', () => train(30, u, 'mordor'), UNIT_DESC[30], 'card')
-      btn('<span class="badge">Air</span><img alt="" src="' + art[30].src + '">Fellbeast Raid<span>◉ 240 &nbsp; ◈ 95</span>', choosePass, 'Call winged Nazgûl terror strafing pass (32s cooldown)', 'card' + (mode === 'strafe' ? ' active' : ''))
+      btn('<img alt="" data-unit="30" src="' + art[30].src + '">Nazgûl Fellbeast<span>◉ ' + D[30][6] + ' &nbsp; ◈ ' + D[30][7] + '</span>', () => train(30, u, 'mordor'), UNIT_DESC[30], 'card')
+      btn('<span class="badge">Air</span><img alt="" data-unit="30" src="' + art[30].src + '">Fellbeast Raid<span>◉ 240 &nbsp; ◈ 95</span>', choosePass, 'Call winged Nazgûl terror strafing pass (32s cooldown)', 'card' + (mode === 'strafe' ? ' active' : ''))
       btn('<img alt="" src="' + corsairArt.src + '">Black Sails<span>Earn gold</span>', openTrade, 'Commission Corsair lake tribute routes', 'card')
     }
     // ---- ORC WAR PITS (k=12) ----
     if (k === 12 && !u.build) {
-      for (const i of [23, 24, 25]) btn('<img alt="" src="' + art[i].src + '">' + D[i][0].replace('Mordor ', '') + '<span>◉ ' + D[i][6] + (D[i][7] ? ' &nbsp; ◈ ' + D[i][7] : '') + '</span>', () => train(i, u, 'mordor'), UNIT_DESC[i], 'card')
+      for (const i of [23, 24, 25]) btn('<img alt="" data-unit="' + i + '" src="' + art[i].src + '">' + D[i][0].replace('Mordor ', '') + '<span>◉ ' + D[i][6] + (D[i][7] ? ' &nbsp; ◈ ' + D[i][7] : '') + '</span>', () => train(i, u, 'mordor'), unitDescription(i), 'card')
     }
     // ---- SIEGE & HARAD FOUNDRY (k=13) ----
     if (k === 13 && !u.build) {
       for (const i of [26, 27, 28, 29]) {
         const nm = i === 29 ? 'GROND Ram' : i === 28 ? 'Mûmakil' : i === 26 ? 'Battle Troll' : 'Ballista'
         const bdg = i === 28 ? '<span class="badge">Transport</span>' : i === 29 ? '<span class="badge">Siege 4.5x</span>' : ''
-        btn(bdg + '<img alt="" src="' + art[i].src + '">' + nm + '<span>◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7] + '</span>', () => train(i, u, 'mordor'), UNIT_DESC[i], 'card')
+        btn(bdg + '<img alt="" data-unit="' + i + '" src="' + art[i].src + '">' + nm + '<span>◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7] + '</span>', () => train(i, u, 'mordor'), UNIT_DESC[i], 'card')
       }
     }
     // ---- ORC PIONEER (k=22) ----
@@ -1807,14 +1995,14 @@ function hud() {
       const freeBarge = units.find(v => v.k === 9 && v.h > 0 && !v.transform)
       const nextK = nextBargeTarget()
       if (freeBarge && nextK) {
-        btn('<span class="badge">Barge</span><img alt="" src="' + art[nextK].src + '">Make ' + D[nextK][0].replace('Mordor ', '').replace(' & Harad', '') + '<span>Fortify</span>', () => {
+        btn('<span class="badge">Barge</span><img alt="" data-unit="' + nextK + '" src="' + art[nextK].src + '">Make ' + D[nextK][0].replace('Mordor ', '').replace(' & Harad', '') + '<span>Fortify</span>', () => {
           if (startTransform(freeBarge, nextK, u)) sel = [freeBarge]
         }, 'Send Orc Pioneers to fortify moored War Barge into ' + D[nextK][0], 'card active')
       }
       const hasCamp = !!mordorCamp()
       for (const i of [12, 13, 11, 14, 15]) {
         const locked = !hasCamp && [11, 12, 13].includes(i)
-        btn('<img alt="" src="' + art[i].src + '">' + D[i][0].replace('Mordor ', '').replace(' & Harad', '') + '<span>' + (locked ? 'Needs War Camp' : '◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7]) + '</span>', () => {
+        btn('<img alt="" data-unit="' + i + '" src="' + art[i].src + '">' + D[i][0].replace('Mordor ', '').replace(' & Harad', '') + '<span>' + (locked ? 'Needs War Camp' : '◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7]) + '</span>', () => {
           mode = String(i); say('Place Mordor structure on clear Pelennor ground')
         }, UNIT_DESC[i], 'card' + (mode == i ? ' active' : '') + (locked ? ' locked' : ''), locked)
       }
@@ -1822,18 +2010,18 @@ function hud() {
     // ---- WATCHTOWER RAPID VOLLEY [Q] (k=2, 14) ----
     if ((k === 2 || k === 14) && !u.build) {
       const active = u.rapidUntil > t, cd = Math.ceil(Math.max(0, (u.rapidCd || 0) - t))
-      btn('<span class="badge">[Q] Volley</span><img alt="" src="' + art[k].src + '">Flaming Volley<span>' + (active ? 'Firing!' : cd ? 'Ready ' + cd + 's' : 'READY · Q') + '</span>', () => triggerTowerVolley(u), 'Unleash 2.4x rapid flaming arrow barrage for 5s (18s cooldown)', 'card power' + (cd > 0 ? ' locked' : ''), cd > 0)
+      btn('<span class="badge">[Q] Volley</span><img alt="" data-unit="' + k + '" src="' + art[k].src + '">Flaming Volley<span>' + (active ? 'Firing!' : cd ? 'Ready ' + cd + 's' : 'READY · Q') + '</span>', () => triggerTowerVolley(u), 'Unleash 2.4x rapid flaming arrow barrage for 5s (18s cooldown)', 'card power' + (cd > 0 ? ' locked' : ''), cd > 0)
     }
     // ---- MÛMAKIL TROOP TRANSPORT CONTROLS (k=28) ----
     if (k === 28) {
       const count = u.cargo?.length || 0
-      btn('<span class="badge">[R] Load</span><img alt="" src="' + art[25].src + '">Board Nearby<span>' + count + '/' + MUMAKIL_CAP + ' aboard</span>', () => rallyNearbyIntoMumakil(u), 'Summon up to ' + (MUMAKIL_CAP - count) + ' nearby Mordor infantry (Orc Archers first!) to climb into the Mûmakil howdah', 'card' + (count >= MUMAKIL_CAP ? ' locked' : ''), count >= MUMAKIL_CAP)
-      btn('<span class="badge">[E] Unload</span><img alt="" src="' + art[23].src + '">Deploy Troops<span>' + (count ? 'Unload ' + count : 'Empty') + '</span>', () => deployMumakilCargo(u), 'Deploy all troops carried inside this Mûmakil howdah onto the battlefield [E]', 'card power' + (!count ? ' locked' : ''), !count)
+      btn('<span class="badge">[R] Load</span><img alt="" data-unit="25" src="' + art[25].src + '">Board Nearby<span>' + count + '/' + MUMAKIL_CAP + ' aboard</span>', () => rallyNearbyIntoMumakil(u), 'Summon up to ' + (MUMAKIL_CAP - count) + ' nearby Mordor infantry (Orc Archers first!) to climb into the Mûmakil howdah', 'card' + (count >= MUMAKIL_CAP ? ' locked' : ''), count >= MUMAKIL_CAP)
+      btn('<span class="badge">[E] Unload</span><img alt="" data-unit="23" src="' + art[23].src + '">Deploy Troops<span>' + (count ? 'Unload ' + count : 'Empty') + '</span>', () => deployMumakilCargo(u), 'Deploy all troops carried inside this Mûmakil howdah onto the battlefield [E]', 'card power' + (!count ? ' locked' : ''), !count)
     }
     // ---- HERO SPECIAL POWER CARD [Q] ----
     if (isHero(u) && typeof HERO_INFO !== 'undefined') {
       const info = HERO_INFO[k], cd = heroReady(u)
-      btn('<span class="badge">[Q] Power</span><img alt="" src="' + art[k].src + '">' + info.powerName + '<span>' + (cd ? 'Ready ' + cd + 's' : 'READY · Click / Q') + '</span>', () => triggerHeroPowerMode(u), info.powerDesc, 'card power' + (mode === 'power' ? ' active' : ''), cd > 0)
+      btn('<span class="badge">[Q] Power</span><img alt="" data-unit="' + k + '" src="' + art[k].src + '">' + info.powerName + '<span>' + (cd ? 'Ready ' + cd + 's' : 'READY · Click / Q') + '</span>', () => triggerHeroPowerMode(u), info.powerDesc, 'card power' + (mode === 'power' ? ' active' : ''), cd > 0)
     }
     // ---- ARCHER / LEGOLAS WALL MOUNT BUTTON [G] ----
     if (WALL_MOUNTABLE.has(k) && !u.enemy) {
@@ -1879,7 +2067,7 @@ function addUpgradeAndHeroCards(btn, hq, side) {
     const lockMsg = canTrainHero(side, hk)
     const unlocked = !lockMsg || !!alive
     const status = alive ? 'Active · Locate' : inQ ? 'Summoning...' : lockMsg ? (lvl < info.reqLevel ? 'Needs Lv ' + info.reqLevel : 'Needs ' + D[info.reqBuilding][0].replace('Gondor ', '')) : '◉ ' + D[hk][6] + ' &nbsp; ◈ ' + D[hk][7]
-    btn('<span class="badge">Hero Lv' + info.reqLevel + '</span><img alt="" src="' + art[hk].src + '">' + D[hk][0].replace(' of Angmar', '').replace(' the White', '') + '<span>' + status + '</span>', () => {
+    btn('<span class="badge">Hero Lv' + info.reqLevel + '</span><img alt="" data-unit="' + hk + '" src="' + art[hk].src + '">' + D[hk][0].replace(' of Angmar', '').replace(' the White', '') + '<span>' + status + '</span>', () => {
       if (alive) { cam = { x: alive.x, y: alive.y }; sel = [alive]; view() }
       else train(hk, hq, side)
     }, D[hk][0] + ' · ' + info.powerName + ' (' + info.passive + ')', 'card hero' + (!unlocked ? ' locked' : ''), !unlocked || inQ)
@@ -2232,8 +2420,23 @@ $('home').onclick = home
 $('in').onclick = () => scale(1.25); $('out').onclick = () => scale(.8)
 field.onwheel = e => { e.preventDefault(); scale(e.deltaY < 0 ? 1.12 : 1 / 1.12, e) }
 
+let cheatPrefix = ''
 onkeydown = e => {
   if ($('panel').open || (typeof board !== 'undefined' && board.open)) return
+  if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !end && !document.querySelector('dialog[open]') && !e.target?.closest?.('input, textarea, [contenteditable=true]')) {
+    const key = e.key.toLowerCase()
+    const nextPrefix = cheatPrefix + key
+    cheatPrefix = 'sauron'.startsWith(nextPrefix) ? nextPrefix : key === 's' ? 's' : ''
+    if (cheatPrefix === 'sauron') {
+      cheatPrefix = ''
+      const point = accessible(cam)
+      const lord = add(39, point.x, point.y)
+      if (activeSide === 'mordor') sel = [lord]
+      tour = null
+      say('Sauron has entered the battlefield!')
+      return
+    }
+  }
   keys[e.code] = true
   if (/^(Arrow|Key[WASD])/.test(e.code)) { tour = null; tracking = null }
   if (e.code === 'Tab' && matchMode === 'versus') { e.preventDefault(); if (!e.repeat) switchCommander(activeSide === 'mordor' ? 'gondor' : 'mordor') }

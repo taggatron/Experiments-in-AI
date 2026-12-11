@@ -180,15 +180,9 @@ function heroAttack(u, target, friends, enemies) {
   } else if (k === 32) {
     // Legolas: blazing rapid twin Galadhrim Elven arrows!
     u.cd = .68
-    dealDamage(u, target, dmg)
-    const fy = u.y + terrainOffset(u) - 28, ty = target.y + terrainOffset(target) - (isFlying(target) ? 74 : 14)
-    spawnProjectile({ kind: 'arrow', from: { x: u.x, y: fy }, to: { x: target.x, y: ty }, color: '#8ef5ff', flaming: false, dur: .26 })
+    looseArrow(u, target, dmg, '#8ef5ff', false, .26)
     const second = nearest(target, enemies.filter(e => e !== target && dist(u, e) <= D[32][4] + mtRangeBonus(u)), 140)
-    if (second) {
-      dealDamage(u, second, dmg * .65)
-      const ty2 = second.y + terrainOffset(second) - (isFlying(second) ? 74 : 14)
-      spawnProjectile({ kind: 'arrow', from: { x: u.x, y: fy + 2 }, to: { x: second.x, y: ty2 }, color: '#b4f9ff', flaming: false, dur: .30 })
-    }
+    if (second) looseArrow(u, second, dmg * .65, '#b4f9ff', false, .30)
     if (typeof SFX !== 'undefined') SFX.bow(u.x, u.y, false)
   } else {
     // Melee Heroes: Gimli (31), Aragorn (33), Gothmog (34), Witch-king (35) — heavy heroic cleave!

@@ -120,16 +120,30 @@ function tickTransports(dt, allies) {
       const foe = nearest(m, allies, 310)
       if (!foe) continue
       p.fireCd = 1.05 + (idx % 3) * .12
-      const ox = m.x + ((idx % 3) - 1) * 14
-      const oy = m.y - 108 - (idx % 2) * 12
-      dealDamage(m, foe, D[25][5] * 1.15)
-      spawnProjectile({
-        kind: 'arrow', from: { x: ox, y: oy }, to: { x: foe.x, y: foe.y - 12 },
+      const w = D[m.k][1], h = w * (art[m.k].naturalHeight || 1) / (art[m.k].naturalWidth || 1)
+      const seat = howdahSeat(m, idx, m.x, m.y + terrainOffset(m) - .74 * h, w, h)
+      const ox = seat.x + 3, oy = seat.y - 4
+      const damage = D[25][5] * 1.15
+      const shot = {
+        kind: 'arrow', from: { x: ox, y: oy },
+        to: { x: foe.x, y: foe.y + terrainOffset(foe) - (isFlying(foe) ? 74 : 12) },
         color: '#ff9640', flaming: true, dur: clamp(dist(m, foe) / 480, .25, .62)
-      })
+      }
+      if (foe.k === 17 && isHostile(m, foe)) shootGuardableArrow(m, foe, damage, shot)
+      else {
+        dealDamage(m, foe, damage)
+        spawnProjectile(shot)
+      }
       if (typeof SFX !== 'undefined') SFX.bow(ox, oy, true)
       if (foe.h <= 0 && typeof spawnDeathFall === 'function') spawnDeathFall(foe, m.x, m.y)
     }
+  }
+}
+
+function howdahSeat(u, i, cx, topY, w, h) {
+  return {
+    x: cx + ((i % 3) - 1) * w * .085,
+    y: topY + h * (.18 + Math.floor(i / 3) * .09) + Math.sin(t * 4.5 + i * 1.7 + u.id) * 1.4
   }
 }
 
@@ -139,9 +153,7 @@ function drawMumakilCargoVisuals(u, cx, topY, w, h) {
   const count = u.cargo.length
   // Draw tiny Orc helmet silhouettes & glowing ember arrow tips along the howdah parapet!
   for (let i = 0; i < count; i++) {
-    const col = (i % 3) - 1, row = Math.floor(i / 3)
-    const px = cx + col * (w * .085)
-    const py = topY + h * (.18 + row * .09) + Math.sin(t * 4.5 + i * 1.7 + u.id) * 1.4
+    const { x: px, y: py } = howdahSeat(u, i, cx, topY, w, h)
     c.fillStyle = '#1d1614'
     c.beginPath(); c.arc(px, py, 3.6, 0, Math.PI * 2); c.fill()
     c.strokeStyle = u.cargo[i].k === 25 ? '#ff9c38' : '#b8bec4'

@@ -19,6 +19,8 @@ const mtArt = {
   black: img('mt_stone_black.jpg'),
   pave: img('mt_pave.jpg'),
   gateOpen: img('gate_open.png'),
+  gateReturns: img('gate_returns.png'),
+  gateBastion: img('gate_bastion.png'),
   gateDoorL: img('gate_door_l.png'),
   gateDoorR: img('gate_door_r.png'),
   wtBlack: img('wt_wall_black.png'),
@@ -152,11 +154,12 @@ const MT_TOWER_SLOTS = [
 ].map(ts => {
   const tier = MT_WALLS[ts.wallIdx]
   // Seat tower flush into the outer fighting wall bastion line so base & parapet cornice fuse with the curved wall!
-  const r = tier.rOut - 10
+  const gateTurret = ts.id === 'wt1_gate_s' || ts.id === 'wt1_gate_n'
+  const r = gateTurret ? (tier.rIn + tier.rOut) / 2 + 14 : tier.rOut - 10
   const p = mtPt(r, ts.a)
   const workP = mtPt(tier.rIn - 28, ts.a)
   return {
-    ...ts,
+    ...ts, gateTurret,
     r, x: p.x, y: p.y,
     workX: workP.x, workY: workP.y,
     elevBase: tier.elevTop,
@@ -609,12 +612,16 @@ function tickGreatGates(dt) {
 function drawGreatGate(ctx, u) {
   const im = mtArt.gateOpen
   if (!im?.naturalWidth || typeof MT_GATE_META === 'undefined') return false
-  const w = 228, h = w * im.height / im.width
+  const stair = MT_STAIRS[0], tier = MT_WALLS[stair.wallIdx]
+  const centre = mtPt((tier.rIn + tier.rOut) / 2, stair.aCenter)
+  const mainGate = Math.hypot(u.x - centre.x, u.y - centre.y) < 42
+  const threshold = mainGate ? mtPt(tier.rOut + 5, stair.aCenter) : u
+  const w = mainGate ? 168 : 228, h = w * im.height / im.width
   // Anchor EXACT center of the arched doorway threshold (0.6811, 0.7119) cleanly on the Pelennor Causeway (u.x, u.y)!
   const archCx = (MT_GATE_META.archBottomL[0] + MT_GATE_META.archBottomR[0]) * 0.5
   const archCy = (MT_GATE_META.archBottomL[1] + MT_GATE_META.archBottomR[1]) * 0.5
-  const dx = u.x - archCx * w
-  const dy = u.y - archCy * h + 12
+  const dx = threshold.x - archCx * w
+  const dy = threshold.y - archCy * h + (mainGate ? 0 : 12)
 
   ctx.save()
   // Soft grounded isometric shadow along the 45-degree gatehouse wall footprint
@@ -628,6 +635,19 @@ function drawGreatGate(ctx, u) {
   }
 
   const paintGateBody = () => {
+    if (mainGate && mtArt.gateReturns.naturalWidth) {
+      ctx.drawImage(mtArt.gateReturns, MT.x + 490, MT.y + 45, 275, 395)
+    }
+    ctx.save()
+    if (mainGate) {
+      // Match the facade threshold to the local tangent; masonry verticals stay vertical.
+      const tangent = -MT.ry / Math.tan(stair.aCenter)
+      const paintedSlope = (MT_GATE_META.archBottomR[1] - MT_GATE_META.archBottomL[1]) * h /
+        ((MT_GATE_META.archBottomR[0] - MT_GATE_META.archBottomL[0]) * w)
+      ctx.translate(threshold.x, threshold.y)
+      ctx.transform(1, tangent - paintedSlope, 0, 1, 0, 0)
+      ctx.translate(-threshold.x, -threshold.y)
+    }
     ctx.drawImage(im, dx, dy, w, h)
     // Draw animated twin iron-bound oak doors clipped strictly inside the stone arch!
     const open = clamp(u.gateOpen || 0, 0, 1)
@@ -681,6 +701,7 @@ function drawGreatGate(ctx, u) {
 
       ctx.restore()
     }
+    ctx.restore()
   }
 
   if (u.build) {
@@ -715,7 +736,7 @@ function drawWallWatchtower(ctx, u) {
   const im = ts.dark ? mtArt.wtBlack : mtArt.wtWhite
   if (!im?.naturalWidth) return false
   // Scale so tower body is ~94px wide (184px sprite incl. 18px margins -> w=116, h=272px)!
-  const w = 116, h = w * im.height / im.width
+  const w = ts.gateTurret ? 80 : 116, h = w * im.height / im.width
   // Lock tower parapet cornice (0.620 * h from top) FLUSH to exact curved wall parapet height (ts.elevTop)!
   // On Level 1 (elevTop=110), lower 105px basalt bastion drops straight down to ground level 0!
   // On Levels 2 & 3, lower 105px limestone bastion fuses cleanly into the upper curved white wall!
@@ -728,16 +749,26 @@ function drawWallWatchtower(ctx, u) {
     ctx.strokeStyle = '#7ae2ff'; ctx.fillStyle = '#70d8ff1c'; ctx.lineWidth = 2.0
     ctx.beginPath(); ctx.ellipse(ts.x, dy + h * 0.96, 44, 21, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
   }
-  if (u.build) {
-    ctx.globalAlpha = 0.36; ctx.drawImage(im, dx, dy, w, h); ctx.globalAlpha = 1
+  function paintTower() {
     ctx.save()
-    const prog = 1 - u.build / D[2][8]
-    ctx.beginPath(); ctx.rect(dx - 2, dy + h * (1 - prog), w + 4, h + 4); ctx.clip()
+    if (ts.gateTurret && mtArt.gateBastion.naturalWidth) {
+      ctx.drawImage(mtArt.gateBastion, ts.x - 60, ts.y - 145, 120, 180)
+      // Seat the turret's projecting cornice on the top of the stone drum.
+      ctx.beginPath()
+      ctx.moveTo(dx, dy); ctx.lineTo(dx + w, dy)
+      ctx.lineTo(dx + w, dy + .558 * h); ctx.lineTo(dx + .5 * w, dy + .624 * h)
+      ctx.lineTo(dx, dy + .558 * h); ctx.closePath(); ctx.clip()
+    }
     ctx.drawImage(im, dx, dy, w, h)
     ctx.restore()
-  } else {
-    ctx.drawImage(im, dx, dy, w, h)
   }
+  if (u.build) {
+    ctx.globalAlpha = .36; paintTower(); ctx.globalAlpha = 1
+    const prog = 1 - u.build / D[2][8]
+    const bottom = ts.gateTurret ? ts.y + 35 : dy + h
+    ctx.beginPath(); ctx.rect(ts.x - 65, bottom - (bottom - dy) * prog, 130, (bottom - dy) * prog + 2); ctx.clip()
+  }
+  paintTower()
   ctx.restore()
 
   const mh = maxHp(u)

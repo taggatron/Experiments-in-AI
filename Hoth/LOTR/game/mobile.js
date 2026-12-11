@@ -1,286 +1,29 @@
-// Articulated Multi-Part Skeletal Cutout Animation Engine for ALL Orc Troops, Battle Trolls,
-// Gondor Soldiers, Cavalry, Siege Engines, Beasts, and Heroes!
-// Optimised for 60 FPS:
-// - Every limb & torso canvas is tight-cropped to its exact non-transparent bounding box (~12x fewer overdraw pixels!)
-// - Zero ctx.filter stalls (uses hardware-accelerated additive 'lighter' hit-flash instead of 128ms filter readback!)
-// - Zero per-frame createRadialGradient() allocations (reuses cached glow sprites!)
-const rigCache = new Map()
+// Distance-driven sprite poses shared by the battlefield, command cards and portrait.
 const motionMem = new WeakMap()
+const footStride = new Map([
+  [16,33], [17,26], [18,32], [19,31], [22,33], [23,31], [24,32],
+  [25,31], [26,52], [31,31], [32,29], [33,31], [34,35]
+])
 
-// Exact pixel-verified skeletal cutout definitions in a 400-wide reference coordinate frame!
-// Legs: [outlinePolygon, hipX, hipY, kneeX, kneeY, cyclePhase, isFront, neutralAngle]
-// Arms: [outlinePolygon, shoulderX, shoulderY, swingDir, isWeapon]
-const SKELETAL_RIGS = {
-  // ---- ARMIES OF SAURON: ORC TROOPS, BATTLE TROLL & GOTHMOG ----
-  22: {
-    period: 30, arc: .46, bend: .48, socket: 28, kneeR: 26, legsBehind: true,
-    legs: [
-      [[42, 355, 146, 355, 138, 489, 24, 489], 102, 366, 92, 422, .5, false, -.18],
-      [[206, 342, 316, 342, 326, 466, 232, 466], 246, 352, 268, 405, 0, true, .20]
-    ],
-    arms: [
-      [[0, 165, 92, 165, 96, 408, 0, 408], 72, 180, -1, false],
-      [[206, 150, 400, 150, 400, 305, 195, 305], 242, 178, 1, true]
-    ]
-  },
-  23: {
-    period: 28, arc: .54, bend: .56, socket: 28, kneeR: 26, legsBehind: true,
-    legs: [
-      [[46, 262, 146, 262, 138, 438, 38, 438], 112, 276, 98, 354, .5, false, -.26],
-      [[192, 266, 312, 266, 314, 438, 194, 438], 216, 278, 250, 348, 0, true, .24]
-    ],
-    arms: [
-      [[6, 138, 114, 138, 114, 302, 6, 302], 96, 168, -1, false],
-      [[242, 108, 400, 108, 400, 268, 242, 268], 256, 166, 1, true]
-    ]
-  },
-  24: {
-    period: 29, arc: .48, bend: .50, socket: 24, kneeR: 22, legsBehind: true,
-    legs: [
-      [[124, 206, 212, 206, 204, 339, 118, 339], 178, 216, 168, 276, .5, false, -.24],
-      [[234, 206, 332, 206, 332, 339, 232, 339], 256, 216, 280, 270, 0, true, .24]
-    ],
-    pikeLunging: true
-  },
-  25: {
-    period: 28, arc: .52, bend: .54, socket: 28, kneeR: 26, legsBehind: true,
-    legs: [
-      [[108, 316, 212, 316, 206, 491, 104, 491], 176, 328, 164, 408, .5, false, -.24],
-      [[276, 316, 400, 316, 400, 488, 276, 488], 304, 328, 344, 402, 0, true, .26]
-    ],
-    bowRecoil: true
-  },
-  26: {
-    period: 42, arc: .40, bend: .38, socket: 34, kneeR: 32, legsBehind: true,
-    legs: [
-      [[150, 262, 264, 262, 264, 412, 150, 412], 212, 274, 202, 342, .5, false, -.18],
-      [[264, 262, 376, 262, 376, 420, 264, 420], 304, 274, 314, 344, 0, true, .16]
-    ],
-    heavySmash: true
-  },
-  34: {
-    period: 32, arc: .42, bend: .42, socket: 28, kneeR: 26, legsBehind: true,
-    legs: [
-      [[112, 318, 212, 318, 208, 431, 112, 431], 174, 328, 166, 376, .5, false, -.16],
-      [[232, 318, 336, 318, 336, 431, 232, 431], 274, 328, 282, 376, 0, true, .16]
-    ],
-    arms: [
-      [[0, 112, 160, 112, 160, 294, 0, 294], 148, 168, 1, true]
-    ]
-  },
-
-  // ---- ARMIES OF GOOD: GONDOR TROOPS & FELLOWSHIP HEROES ----
-  16: {
-    period: 30, arc: .44, bend: .44, socket: 28, kneeR: 26, legsBehind: true,
-    legs: [
-      [[10, 396, 140, 396, 134, 510, 8, 510], 106, 405, 76, 456, .5, false, -.24],
-      [[192, 396, 294, 396, 296, 533, 188, 533], 228, 405, 240, 466, 0, true, .18]
-    ],
-    arms: [
-      [[260, 146, 400, 146, 400, 294, 260, 294], 274, 195, 1, true]
-    ]
-  },
-  17: {
-    period: 30, arc: .48, bend: .48, socket: 30, kneeR: 28, legsBehind: true,
-    legs: [
-      [[16, 540, 140, 540, 132, 725, 14, 725], 96, 556, 76, 634, .5, false, -.20],
-      [[240, 540, 390, 540, 392, 766, 240, 766], 284, 556, 304, 650, 0, true, .20]
-    ]
-  },
-  18: {
-    period: 29, arc: .48, bend: .48, socket: 26, kneeR: 24, legsBehind: true,
-    legs: [
-      [[48, 266, 140, 266, 134, 398, 44, 398], 108, 276, 86, 336, .5, false, -.24],
-      [[196, 266, 286, 266, 288, 398, 196, 398], 226, 276, 238, 338, 0, true, .22]
-    ],
-    pikeLunging: true
-  },
-  19: {
-    period: 28, arc: .48, bend: .50, socket: 28, kneeR: 26, legsBehind: true,
-    legs: [
-      [[4, 390, 118, 390, 114, 540, 4, 540], 84, 404, 64, 474, .5, false, -.22],
-      [[196, 390, 308, 390, 308, 569, 196, 569], 226, 404, 248, 480, 0, true, .24]
-    ],
-    bowRecoil: true
-  },
-  31: {
-    period: 28, arc: .44, bend: .44, socket: 26, kneeR: 24, legsBehind: true,
-    legs: [
-      [[60, 246, 162, 246, 160, 344, 58, 344], 122, 256, 108, 300, .5, false, -.20],
-      [[192, 246, 286, 246, 286, 352, 192, 352], 228, 256, 236, 302, 0, true, .20]
-    ]
-  },
-  32: {
-    period: 26, arc: .54, bend: .56, socket: 26, kneeR: 24, legsBehind: true,
-    legs: [
-      [[60, 310, 156, 310, 154, 434, 58, 434], 124, 322, 108, 378, .5, false, -.24],
-      [[224, 310, 314, 310, 314, 468, 224, 468], 254, 322, 266, 392, 0, true, .22]
-    ],
-    bowRecoil: true
-  },
-  33: {
-    period: 28, arc: .52, bend: .54, socket: 26, kneeR: 24, legsBehind: true,
-    legs: [
-      [[86, 326, 168, 326, 164, 438, 86, 438], 136, 336, 122, 386, .5, false, -.22],
-      [[232, 326, 334, 326, 334, 461, 232, 461], 266, 336, 284, 396, 0, true, .22]
-    ]
+function movementWeight(u, simT) {
+  const target = u.moving ? 1 : 0
+  let state = motionMem.get(u)
+  if (!state) {
+    state = { walk: target, lastT: simT }
+    motionMem.set(u, state)
   }
+  const dt = Math.max(0, simT - state.lastT)
+  state.walk += (target - state.walk) * (1 - Math.exp(-dt * 14))
+  state.lastT = simT
+  return state.walk
 }
 
-// Trim a full-size cutout canvas strictly to its opaque pixel bbox in 400-reference units!
-function trimRigLayer(canvas, S) {
-  const cw = canvas.width, ch = canvas.height
-  const data = canvas.getContext('2d').getImageData(0, 0, cw, ch).data
-  let x0 = cw, y0 = ch, x1 = -1, y1 = -1
-  for (let y = 0; y < ch; y++) {
-    const row = y * cw * 4
-    for (let x = 0; x < cw; x++) {
-      if (data[row + x * 4 + 3] > 3) {
-        if (x < x0) x0 = x
-        if (x > x1) x1 = x
-        if (y < y0) y0 = y
-        if (y > y1) y1 = y
-      }
-    }
-  }
-  if (x1 < x0) return null
-  x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1)
-  x1 = Math.min(cw - 1, x1 + 1); y1 = Math.min(ch - 1, y1 + 1)
-  const tw = x1 - x0 + 1, th = y1 - y0 + 1
-  const out = document.createElement('canvas')
-  out.width = tw; out.height = th
-  out.getContext('2d').drawImage(canvas, x0, y0, tw, th, 0, 0, tw, th)
-  return { img: out, ox: x0 / S, oy: y0 / S, rw: tw / S, rh: th / S }
-}
-
-function buildSkeletalRig(k, a) {
-  const spec = SKELETAL_RIGS[k]
-  if (!spec || !a?.naturalWidth) return null
-  const W = a.naturalWidth, H = a.naturalHeight, S = W / 400
-  const layer = () => { const b = document.createElement('canvas'); b.width = W; b.height = H; return b }
-  const body = layer(), g = body.getContext('2d')
-  g.drawImage(a, 0, 0)
-
-  function cut(outline) {
-    const b = layer(), f = b.getContext('2d'), path = new Path2D()
-    for (let j = 0; j < outline.length; j += 2) path.lineTo(outline[j] * S, outline[j + 1] * S)
-    path.closePath(); f.clip(path); f.drawImage(body, 0, 0)
-    g.globalCompositeOperation = 'destination-out'; g.fill(path)
-    return b
-  }
-
-  const legs = (spec.legs || []).map(([outline, hx, hy, kx, ky, phase, front, neutral = 0]) => {
-    const whole = cut(outline), top = layer(), bottom = layer()
-    const aCtx = top.getContext('2d'), bCtx = bottom.getContext('2d')
-    const kr = (spec.kneeR || 24) * S
-    aCtx.save(); aCtx.beginPath(); aCtx.rect(0, 0, W, (ky + 10) * S); aCtx.arc(kx * S, ky * S, kr, 0, Math.PI * 2); aCtx.clip(); aCtx.drawImage(whole, 0, 0); aCtx.restore()
-    bCtx.save(); bCtx.beginPath(); bCtx.rect(0, (ky - 10) * S, W, H); bCtx.arc(kx * S, ky * S, kr, 0, Math.PI * 2); bCtx.clip(); bCtx.drawImage(whole, 0, 0); bCtx.restore()
-    return { top: trimRigLayer(top, S), bottom: trimRigLayer(bottom, S), hx, hy, kx, ky, phase, front, neutral }
-  })
-
-  const arms = (spec.arms || []).map(([outline, hx, hy, dir, isWeapon]) => ({
-    part: trimRigLayer(cut(outline), S), hx, hy, dir, isWeapon
-  }))
-
-  // Seal hip & shoulder sockets cleanly so rotating limbs NEVER leave hairline cracks!
-  g.globalCompositeOperation = 'source-over'
-  const sockR = (spec.socket || 24) * S
-  for (const p of [...legs, ...arms]) {
-    g.save(); g.beginPath(); g.arc(p.hx * S, p.hy * S, sockR, 0, Math.PI * 2); g.clip(); g.drawImage(a, 0, 0); g.restore()
-  }
-  return { spec, body: trimRigLayer(body, S), legs, arms, refH: H / S }
-}
-
-function getRig(k, a) {
-  if (!SKELETAL_RIGS[k] || !a?.naturalWidth) return null
-  if (!rigCache.has(k)) rigCache.set(k, buildSkeletalRig(k, a))
-  return rigCache.get(k)
-}
-
-// Staggered background pre-warm of skeletal rig cutouts so first appearance of any unit type never hitches!
-window.addEventListener('load', () => {
-  const keys = Object.keys(SKELETAL_RIGS).map(Number)
-  let idx = 0
-  function warmNext() {
-    if (idx >= keys.length) return
-    const k = keys[idx++]
-    if (typeof art !== 'undefined' && art[k]?.naturalWidth && !rigCache.has(k)) getRig(k, art[k])
-    if (idx < keys.length) setTimeout(warmNext, 25)
-  }
-  setTimeout(warmNext, 120)
-})
-
-function drawArticulatedRig(ctx, u, rig, w, h, simT) {
-  const spec = rig.spec, refH = rig.refH
-  let st = motionMem.get(u)
-  if (!st) { st = { walk: 0, lastT: simT }; motionMem.set(u, st) }
-  const dt = clamp(simT - st.lastT, 0, .1); st.lastT = simT
-  const targetWalk = u.moving ? 1 : 0
-  st.walk += (targetWalk - st.walk) * (1 - Math.exp(-dt * 12))
-  const walk = st.walk
-
-  const cyc = ((u.stride || 0) / spec.period + u.id * .137) * Math.PI * 2
-  const swingAge = simT - (u.swingTime ?? -10)
-  const swingF = (swingAge >= 0 && swingAge < .44) ? Math.sin((swingAge / .44) * Math.PI) : 0
-  const working = isEngineer(u) && (u.workSite || collecting(u))
-  const hammerF = working ? Math.sin(simT * 9.5 + u.id) : 0
-
-  const bob = walk * (-Math.abs(Math.sin(cyc)) * 16 + 4) + (1 - walk) * Math.sin(simT * 2.8 + u.id) * 3.5
-  const lean = walk * (u.enemy ? -.085 : .085) + (spec.pikeLunging ? (u.enemy ? -swingF * .14 : swingF * .14) : 0) + (spec.heavySmash ? -swingF * .22 : 0)
-  const lungeX = spec.pikeLunging ? (u.enemy ? -swingF * 48 : swingF * 48) : (spec.bowRecoil ? (u.enemy ? swingF * 18 : -swingF * 18) : 0)
-  const rigPxScale = (typeof _paintScale !== 'undefined' ? _paintScale : 1) * (w / 400)
-
-  ctx.save()
-  ctx.scale(w / 400, h / refH)
-  ctx.translate(-200 + lungeX, -refH + bob)
-
-  function drawLeg(leg) {
-    const ph = cyc + leg.phase * Math.PI * 2
-    const hipAng = walk * (Math.sin(ph) * spec.arc - leg.neutral * .85)
-    const kneeLift = walk * Math.max(0, -Math.cos(ph)) * spec.bend
-    const kneeAng = (u.enemy ? 1 : -1) * kneeLift
-    ctx.save()
-    ctx.translate(leg.hx, leg.hy)
-    ctx.rotate(hipAng)
-    if (leg.top) paintSprite(ctx, leg.top.img, leg.top.ox - leg.hx, leg.top.oy - leg.hy, leg.top.rw, leg.top.rh, rigPxScale)
-    ctx.translate(leg.kx - leg.hx, leg.ky - leg.hy)
-    ctx.rotate(kneeAng)
-    if (leg.bottom) paintSprite(ctx, leg.bottom.img, leg.bottom.ox - leg.kx, leg.bottom.oy - leg.ky, leg.bottom.rw, leg.bottom.rh, rigPxScale)
-    ctx.restore()
-  }
-
-  function drawArm(arm) {
-    if (!arm.part) return
-    let ang = walk * Math.sin(cyc) * .28 * arm.dir
-    if (arm.isWeapon && swingF > 0) ang += (u.enemy ? -1 : 1) * swingF * .85 * arm.dir
-    if (arm.isWeapon && working) ang += (u.enemy ? -1 : 1) * hammerF * .72
-    ctx.save()
-    ctx.translate(arm.hx, arm.hy)
-    ctx.rotate(ang)
-    paintSprite(ctx, arm.part.img, arm.part.ox - arm.hx, arm.part.oy - arm.hy, arm.part.rw, arm.part.rh, rigPxScale)
-    ctx.restore()
-  }
-
-  for (let i = 0; i < rig.legs.length; i++) if (!rig.legs[i].front) drawLeg(rig.legs[i])
-  if (spec.legsBehind) for (let i = 0; i < rig.legs.length; i++) if (rig.legs[i].front) drawLeg(rig.legs[i])
-
-  ctx.save()
-  ctx.translate(200, refH * .58)
-  ctx.rotate(lean)
-  ctx.translate(-200, -refH * .58)
-  for (let i = 0; i < rig.arms.length; i++) if (!rig.arms[i].isWeapon) drawArm(rig.arms[i])
-  if (rig.body) paintSprite(ctx, rig.body.img, rig.body.ox, rig.body.oy, rig.body.rw, rig.body.rh, rigPxScale)
-  for (let i = 0; i < rig.arms.length; i++) if (rig.arms[i].isWeapon) drawArm(rig.arms[i])
-  // Fast hardware-accelerated additive hit flash (replaces 128ms ctx.filter stall!)
-  if (u.flash > .45 && rig.body) {
-    ctx.globalCompositeOperation = 'lighter'
-    ctx.globalAlpha = 0.34 * Math.min(1, u.flash)
-    paintSprite(ctx, rig.body.img, rig.body.ox, rig.body.oy, rig.body.rw, rig.body.rh, rigPxScale)
-  }
-  ctx.restore()
-
-  if (!spec.legsBehind) for (let i = 0; i < rig.legs.length; i++) if (rig.legs[i].front) drawLeg(rig.legs[i])
-  ctx.restore()
+// An impulse reaches full extension quickly, then the weight settles back more slowly.
+function actionImpulse(age, extension, recovery) {
+  if (age < 0 || age >= recovery) return 0
+  if (age < extension) return Math.sin(age / extension * Math.PI * .5)
+  const q = (age - extension) / (recovery - extension)
+  return 1 - q * q * (3 - 2 * q)
 }
 
 function drawHitFlashSprite(ctx, a, x, y, w, h, flash) {
@@ -291,6 +34,57 @@ function drawHitFlashSprite(ctx, a, x, y, w, h, flash) {
   paintSprite(ctx, a, x, y, w, h)
   ctx.restore()
 }
+
+const motionSheets = new Map()
+function motionArt(k) {
+  if (!motionSheets.has(k)) motionSheets.set(k, img('motion_' + k + '.webp'))
+  return motionSheets.get(k)
+}
+
+// The first 24 cells form a gait loop. Infantry sheets add 12 tool or combat poses.
+function paintMotionFrame(ctx, k, phase, x, y, w, h, action = false, silhouette = false) {
+  let sheet = motionArt(k)
+  if (!sheet?.naturalWidth) {
+    if (!silhouette) paintSprite(ctx, k === 'eagle' ? eagleArt : art[k], x, y, w, h)
+    return
+  }
+  const combat = weaponCycles.has(k)
+  const frame = action ? 24 + Math.round(clamp(phase, 0, 1) * (combat ? 23 : 11)) : Math.floor((phase - Math.floor(phase)) * 24)
+  if (silhouette) sheet = flightShadowSheet(k, sheet)
+  const sw = sheet.width / 6, sh = sheet.height / (combat ? 8 : footStride.has(k) ? 6 : 4)
+  const pad = k === 30 || k === 'eagle' || footStride.has(k) ? .30 : .125
+  const padX = combat ? .65 : pad
+  ctx.drawImage(sheet, frame % 6 * sw, Math.floor(frame / 6) * sh, sw, sh,
+    x - w * padX, y - h * pad, w * (1 + 2 * padX), h * (1 + 2 * pad))
+}
+
+const flightShadows = new Map()
+function flightShadowSheet(k, sheet) {
+  if (flightShadows.has(k)) return flightShadows.get(k)
+  const shadow = document.createElement('canvas')
+  shadow.width = 6 * Math.ceil(sheet.width / 12)
+  shadow.height = 4 * Math.ceil(sheet.height / 8)
+  const ctx = shadow.getContext('2d')
+  ctx.drawImage(sheet, 0, 0, shadow.width, shadow.height)
+  ctx.globalCompositeOperation = 'source-in'
+  ctx.fillStyle = '#151c12'
+  ctx.fillRect(0, 0, shadow.width, shadow.height)
+  flightShadows.set(k, shadow)
+  return shadow
+}
+
+function paintGroundGait(ctx, k, source, walk, phase, w, h) {
+  if (walk < .001) return paintSprite(ctx, source, -w / 2, -h, w, h)
+  if (walk > .999) return paintMotionFrame(ctx, k, phase, -w / 2, -h, w, h)
+  const alpha = ctx.globalAlpha
+  ctx.globalAlpha = alpha * (1 - walk)
+  paintSprite(ctx, source, -w / 2, -h, w, h)
+  ctx.globalAlpha = alpha * walk
+  paintMotionFrame(ctx, k, phase, -w / 2, -h, w, h)
+  ctx.globalAlpha = alpha
+}
+
+const sauronPoses = [art[39], img('sauron_lift.webp'), img('sauron_strike.webp'), img('sauron_follow.webp')]
 
 function drawMobile(ctx, u, x, y, w, h, simT) {
   const k = u.k, a = art[k]
@@ -306,32 +100,76 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
   ctx.translate(cx, baseY)
   if (flip) ctx.scale(-1, 1)
 
-  // 1. Full Articulated Skeletal Cutout Rig for ALL Orc Troops, Battle Trolls, Gondor Soldiers & Heroes!
-  const rig = getRig(k, a)
-  if (rig) {
-    drawArticulatedRig(ctx, u, rig, w, h, simT)
-    if (k === 33) {
-      const ap = .75 + .25 * Math.sin(simT * 8 + u.id)
-      drawCachedGlow(ctx, w * .36, -h * .72, 20 * ap, '#8ee8ff', '#ffffff')
+  if (k === 39) {
+    const pose = u.weaponPose
+    const beat = pose ? (simT - pose.start) / pose.duration : -1
+    const frame = beat < .12 || beat >= 1 ? 0 : beat < .56 ? 1 : beat < .72 ? 2 : 3
+    const stride = moving ? Math.sin((u.stride || 0) / 8) : 0
+    ctx.translate(0, -Math.abs(stride) * h * .019)
+    ctx.rotate(stride * .018)
+    const armor = sauronPoses[frame].naturalWidth ? sauronPoses[frame] : a
+    paintSprite(ctx, armor, -w / 2, -h, w, h)
+    drawHitFlashSprite(ctx, armor, -w / 2, -h, w, h, u.flash)
+    ctx.restore(); return
+  }
+  if (footStride.has(k)) {
+    const walk = movementWeight(u, simT)
+    const gait = (u.stride || 0) / footStride.get(k) + u.id * .137
+    const working = isEngineer(u) && !moving && (u.workSite || collecting(u))
+    const hammer = (simT * 1.25 + u.id * .137) % 1
+    const duration = k === 26 ? .65 : .42
+    const weapon = weaponCycles.get(k)
+    const normalPhase = weapon && u.weaponPose ? (simT - u.weaponPose.start) / u.weaponPose.duration : -1
+    const swordsman = k === 17 || k === 23
+    const clipPhase = swordsman ? swordDisplayPhase(u, simT, normalPhase) : normalPhase
+    const action = working || (weapon ? clipPhase >= 0 && clipPhase < 1 : swingAge >= 0 && swingAge < duration)
+    const lift = swordsman ? shieldLift(u, simT) : 0
+    const guarding = swordsman && (lift > 0 || shieldIsBraced(u, simT))
+    if (swordsman) ctx.translate((u.enemy ? -1 : 1) * w * swordReactionOffset(u, simT), 0)
+    let step = null
+    if (k === 17 && !guarding && !action) {
+      const motion = motionMem.get(u)
+      if (moving || motion.lastStride !== u.stride || motion.lastStepAt == null) {
+        motion.lastStride = u.stride; motion.lastStepAt = simT
+      }
+      step = moving ? gait : Math.min(Math.ceil(gait * 2) / 2, gait + (simT - motion.lastStepAt) * 2)
     }
-    const working = isEngineer(u) && (u.workSite || collecting(u))
-    if (working && Math.sin(simT * 10 + u.id) > .62) {
-      const sx = u.enemy ? -w * .34 : w * .34, sy = -h * .52
-      drawCachedGlow(ctx, sx, sy, 15, '#ffaa38', '#fff6cc')
+    // Keep idle breathing anchored at the feet.
+    ctx.scale(1, 1 + .006 * (1 - walk) * Math.sin(simT * 2.2 + u.id))
+    const drawPose = () => {
+      if (guarding) paintGuardFrame(ctx, k, lift, w, h)
+      else if (action) paintMotionFrame(ctx, k, working ? hammer : weapon ? clipPhase : swingAge / duration, -w/2, -h, w, h, true)
+      else if (step != null) paintMotionFrame(ctx, k, step, -w / 2, -h, w, h)
+      else paintGroundGait(ctx, k, a, walk, gait, w, h)
     }
-    ctx.restore()
-    return
+    drawPose()
+    if (u.flash > .45) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= .34 * u.flash
+      drawPose(); ctx.restore()
+    }
+    if (u.shieldArrows?.length) {
+      const shieldGait = k === 23 && !guarding && !action ? gait : step
+      drawEmbeddedArrows(ctx, u, w, h, lift, simT, shieldGait, walk, action && !guarding ? clipPhase : -1)
+    }
+    if (k === 33 && !action) drawCachedGlow(ctx, w * .36, -h * .72, 13 + 2 * Math.sin(simT * 5 + u.id), '#8ee8ff', '#ffffff')
+    if (working && Math.abs(hammer - .77) < .032) {
+      drawCachedGlow(ctx, w * .42, -h * .62, 12, '#ffaa38', '#fff6cc')
+    }
+    ctx.restore(); return
   }
 
   // 2. Specialized Beast, Siege, Cavalry, Flying & Ringwraith Animations
   if (k === 30) {
-    const beat = Math.sin(simT * 7.2 + u.id * 1.7)
-    const bank = moving ? Math.sin(simT * 2.8 + u.id) * .09 : .03 * Math.sin(simT * 2.1 + u.id)
-    ctx.translate(0, -h * .5 + beat * 5.5 + swingF * 14)
-    ctx.rotate(bank - swingF * .24)
-    ctx.scale(1 + beat * .055, 1 - beat * .11)
-    paintSprite(ctx, a, -w / 2, -h / 2, w, h)
-    drawHitFlashSprite(ctx, a, -w / 2, -h / 2, w, h, u.flash)
+    const flight = simT * .91 + u.id * .173
+    const lift = Math.cos(flight * Math.PI * 2 - .35)
+    ctx.translate(0, -h * .5 + lift * h * .022 + swingF * 6)
+    ctx.rotate(Math.sin(simT * 1.75 + u.id) * .032 - swingF * .10)
+    paintMotionFrame(ctx, k, flight, -w / 2, -h / 2, w, h)
+    if (u.flash > .45) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= .34 * u.flash
+      paintMotionFrame(ctx, k, flight, -w / 2, -h / 2, w, h)
+      ctx.restore()
+    }
     ctx.globalAlpha = .34 + .18 * Math.sin(simT * 9 + u.id)
     drawCachedGlow(ctx, 0, -h * .1, w * .34, '#9b4aff', '#d8a6ff')
     ctx.restore(); return
@@ -342,67 +180,129 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
     const ramCycle = ramAge >= 0 && ramAge < .72 ? ramAge / .72 : -1
     let ramX = 0, ramTilt = 0
     if (ramCycle >= 0) {
-      ramX = ramCycle < .35 ? (ramCycle / .35) * 14 : (1 - (ramCycle - .35) / .65) * -22
-      ramTilt = ramCycle < .35 ? .04 : -.06 * (1 - ramCycle)
+      ramX = 4 * actionImpulse(ramCycle, .24, .48) - 6 * actionImpulse(ramCycle - .24, .14, .76)
+      ramTilt = ramX * .002
     }
     ctx.translate(ramX, moving ? Math.sin(phase * 1.9) * 1.8 : 0)
     ctx.rotate(ramTilt)
-    paintSprite(ctx, a, -w / 2, -h, w, h)
+    paintMotionFrame(ctx, k, (u.stride || 0) / (w * .56), -w / 2, -h, w, h)
     drawHitFlashSprite(ctx, a, -w / 2, -h, w, h, u.flash)
     const firePulse = .78 + .22 * Math.sin(simT * 14 + u.id) + (ramCycle >= 0 ? .5 : 0)
     drawCachedGlow(ctx, -w * .34, -h * .47, w * .26 * firePulse, '#ff7b1a', '#fff7cc')
     ctx.restore(); return
   }
 
-  if (k === 28) {
-    const sway = moving ? Math.sin(phase * .62) * .055 : Math.sin(simT * 1.4 + u.id) * .014
-    const bob = moving ? Math.abs(Math.sin(phase * .62)) * -4.2 : Math.sin(simT * 1.4 + u.id) * 1.1
-    ctx.translate(swingF * -10, bob); ctx.rotate(sway - swingF * .07)
-    paintSprite(ctx, a, -w / 2, -h, w, h)
-    drawHitFlashSprite(ctx, a, -w / 2, -h, w, h, u.flash)
-    ctx.restore(); return
-  }
-
-  if (k === 20) {
-    const gallop = moving ? Math.sin(phase * 1.55) : Math.sin(simT * 2.6 + u.id) * .15
-    ctx.translate(swingF * 11, moving ? -Math.abs(gallop) * 6.0 : Math.sin(simT * 2.6 + u.id))
-    ctx.rotate((moving ? gallop * .09 + .05 : 0) + swingF * .12)
-    paintSprite(ctx, a, -w / 2, -h, w, h)
-    drawHitFlashSprite(ctx, a, -w / 2, -h, w, h, u.flash)
-    if (u.chargeReady && moving) {
-      ctx.globalAlpha = .45
-      drawCachedGlow(ctx, w * .36, -h * .42, 18, '#ffce52', '#fff7cc')
+  if (k === 20 || k === 28 || k === 35 || k === 36) {
+    const horse = k === 20, elephant = k === 28
+    const strideLength = horse ? 54 : elephant ? 76 : 34
+    const gait = (u.stride || 0) / strideLength + u.id * .137
+    const walk = movementWeight(u, simT)
+    const radians = gait * Math.PI * 2
+    const lift = horse ? (1 - Math.cos(radians)) * .022 : (1 - Math.cos(2 * radians)) * .006
+    const dir = u.enemy ? -1 : 1
+    ctx.translate(dir * swingF * w * .035, -walk * h * lift)
+    ctx.rotate(walk * Math.sin(radians) * (horse ? .024 : .009) - dir * swingF * .035)
+    ctx.scale(1, 1 + (1 - walk) * Math.sin(simT * 1.9 + u.id) * .006)
+    const paintPose = () => paintGroundGait(ctx, k, a, walk, gait, w, h)
+    paintPose()
+    if (u.flash > .45) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= .34 * u.flash
+      paintPose(); ctx.restore()
     }
+    if (horse && u.chargeReady && moving) drawCachedGlow(ctx, w * .36, -h * .42, 13, '#ffce52', '#fff7cc')
+    if (k === 36) drawCachedGlow(ctx, -w * .082, -h * .909, 17 + 3 * Math.sin(simT * 4 + u.id), '#fff0b2', '#ffffff')
+    if (k === 35) drawCachedGlow(ctx, -w * .36, -h * .68, 17 + 3 * Math.sin(simT * 7 + u.id), '#ff731e', '#fff9d6')
     ctx.restore(); return
   }
 
   if (k === 21 || k === 27) {
-    ctx.translate(swingF * (u.enemy ? 8 : -8), moving ? Math.sin(phase * 2.1) * 1.4 : 0)
-    paintSprite(ctx, a, -w / 2, -h, w, h)
+    ctx.translate(actionImpulse(swingAge, .035, .42) * (u.enemy ? 4 : -4), moving ? Math.sin(phase * 2.1) * .65 : 0)
+    paintMotionFrame(ctx, k, (u.stride || 0) / (w * .56), -w / 2, -h, w, h)
     drawHitFlashSprite(ctx, a, -w / 2, -h, w, h, u.flash)
     ctx.restore(); return
   }
 
-  if (k === 36) {
-    const walkBob = moving ? -Math.abs(Math.sin(phase * 1.2)) * 4.0 : Math.sin(simT * 2.5 + u.id) * 1.0
-    const lean = moving ? .06 : 0
-    ctx.translate(swingF * 7, walkBob)
-    ctx.rotate(lean + swingF * .10)
-    paintSprite(ctx, a, -w / 2, -h, w, h)
-    drawHitFlashSprite(ctx, a, -w / 2, -h, w, h, u.flash)
-    const lp = .78 + .22 * Math.sin(simT * 11 + u.id) + swingF * .45
-    drawCachedGlow(ctx, -w * .082, -h * .909, 24 * lp, '#fff0b2', '#ffffff')
-    ctx.restore(); return
-  }
-
-  const hover = Math.sin(simT * 3.2 + u.id) * 2.6 - (moving ? 3.5 : 0)
-  ctx.translate(-swingF * 8, hover)
-  ctx.rotate((moving ? -.06 : 0) - swingF * .16)
   paintSprite(ctx, a, -w / 2, -h, w, h)
-  drawHitFlashSprite(ctx, a, -w / 2, -h, w, h, u.flash)
-  if (k === 35) {
-    const fp = .75 + .25 * Math.sin(simT * 17 + u.id)
-    drawCachedGlow(ctx, -w * .36, -h * .68, 26 * fp, '#ff731e', '#fff9d6')
-  }
   ctx.restore()
+}
+
+const portraitCanvas = $('portrait')
+const reducedIconMotion = matchMedia('(prefers-reduced-motion: reduce)')
+let previewCard = null
+let portraitSource = null
+
+function renderUnitIcon(canvas, u, source) {
+  if (!source?.naturalWidth) return
+  const ctx = canvas.getContext('2d')
+  const k = u?.k
+  const extent = k === 30 || k === 'eagle' ? .73 : .90
+  const fit = extent * Math.min(canvas.width / source.naturalWidth, canvas.height / source.naturalHeight)
+  const w = fit * source.naturalWidth, h = fit * source.naturalHeight
+  const x = (canvas.width - w) / 2, y = (canvas.height - h) / 2
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+  if (!u || reducedIconMotion.matches) {
+    ctx.drawImage(source, x, y, w, h)
+  } else if (k === 'eagle') {
+    paintMotionFrame(ctx, k, t * .82, x, y, w, h)
+  } else {
+    // Draw in world units so glows and tool movement keep their in-game proportions.
+    const scale = w / D[k][1], previousScale = _paintScale
+    ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale)
+    _paintScale = scale
+    drawMobile(ctx, u, 0, 0, w / scale, h / scale, t)
+    _paintScale = previousScale
+    ctx.restore()
+  }
+}
+
+function drawUnitIcons() {
+  const unit = sel[0]
+  if (unit && portraitCanvas.offsetWidth) {
+    const source = art[unit.k]
+    const animate = D[unit.k][3] && !reducedIconMotion.matches
+    if (source.naturalWidth && (animate || portraitSource !== source)) {
+      renderUnitIcon(portraitCanvas, animate ? unit : null, source)
+      portraitSource = animate ? null : source
+    }
+  }
+  if (!previewCard) return
+  if (!previewCard.canvas.isConnected) { previewCard = null; return }
+  const {canvas, sample, source} = previewCard
+  const weapon = weaponCycles.get(sample.k)
+  if (weapon) {
+    const elapsed = (t - previewCard.start) % 2.8
+    sample.moving = elapsed < 1.3
+    sample.stride = Math.min(elapsed, 1.3) * D[sample.k][3]
+    sample.weaponPose = elapsed >= 1.3 ? { start: t - elapsed + 1.3, duration: weapon.duration } : null
+  } else sample.stride = t * (D[sample.k]?.[3] || 60)
+  renderUnitIcon(canvas, sample, source)
+}
+
+// Only the card under the pointer or keyboard focus runs a preview.
+function bindUnitPreview(button) {
+  const icon = button.querySelector('img[data-unit]')
+  if (!icon) return
+  const k = icon.dataset.unit === 'eagle' ? 'eagle' : Number(icon.dataset.unit)
+  if (k !== 'eagle' && !D[k]?.[3]) return
+  const source = k === 'eagle' ? eagleArt : art[k]
+  function show() {
+    if (reducedIconMotion.matches || !source.naturalWidth || previewCard?.button === button) return
+    previewCard?.hide()
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, icon.clientWidth) * 2
+    canvas.height = Math.max(1, icon.clientHeight) * 2
+    canvas.setAttribute('aria-hidden', 'true')
+    icon.replaceWith(canvas)
+    const enemy = MORDOR_TYPES.has(k)
+    const sample = { k, id: 1, enemy, facing: enemy ? Math.PI : 0, moving: true, stride: 0, flash: 0 }
+    previewCard = { button, canvas, source, sample, start: t, hide() { canvas.replaceWith(icon); previewCard = null } }
+    drawUnitIcons()
+  }
+  function leave() {
+    if (previewCard?.button === button && !button.matches(':hover, :focus-visible')) previewCard.hide()
+  }
+  button.addEventListener('pointerenter', show)
+  button.addEventListener('focus', show)
+  button.addEventListener('pointerleave', leave)
+  button.addEventListener('blur', leave)
 }
