@@ -140,7 +140,7 @@ def build_sauron_segments(base: Image.Image):
     # Near/Left Leg (viewer's right — closer to camera in isometric 3/4 view!)
     near_thigh_poly = [(63.5, 52.0), (76.5, 52.5), (80.2, 67.5), (79.0, 75.5), (69.5, 74.0), (65.0, 65.0)]
     near_shin_poly  = [(69.2, 70.5), (77.5, 68.5), (82.5, 72.5), (83.2, 78.5), (85.2, 89.2), (77.2, 89.6), (74.8, 81.0), (70.0, 75.2)]
-    near_boot_poly  = [(76.5, 86.8), (85.6, 86.2), (87.2, 94.6), (82.4, 99.4), (78.2, 95.6), (77.2, 90.0)]
+    near_boot_poly  = [(76.8, 84.8), (85.6, 84.5), (87.2, 94.6), (82.4, 99.4), (78.2, 95.6), (76.8, 89.2)]
 
     # Left/Off-hand Armored Forearm & Clawed One-Ring Gauntlet (clean contralateral arm swing during march!)
     left_arm_poly = [(78.0, 41.0), (90.5, 40.5), (92.0, 57.5), (85.5, 63.8), (76.2, 61.8), (75.8, 51.0)]
@@ -361,11 +361,17 @@ def render_walk_pose(segs, phase: float, pad_xy=(0, 0)):
     canvas.alpha_composite(affine_place(segs['far_boot'], j['far_ankle'], f_ankle, f_pitch, (cw, ch)))
 
     # 3. Near/Left Armored Leg (passes naturally IN FRONT of far leg in isometric depth!)
+    # Draw turning armored sabaton UNDER the overlapping fluted greave cuff so the ankle pivot is 100% seamless!
+    np_cyc = (phase + 0.5) % 1.0
+    # Animate back/near toe angle smoothly into Sauron's forward-left travel direction (+deg turns toe LEFT!)
+    near_boot_yaw = smooth_keys(
+        np_cyc,
+        [0.00, 0.14, 0.44, 0.60, 0.78, 0.94, 1.00],
+        [34.0, 29.0, 26.0, 17.0, 25.0, 33.0, 34.0],
+    )
     canvas.alpha_composite(bone_place(segs['near_thigh'], j['near_hip'], j['near_knee'], n_hip, n_knee, (cw, ch)))
+    canvas.alpha_composite(affine_place(segs['near_boot'], j['near_ankle'], n_ankle, near_boot_yaw, (cw, ch), (1.04, 0.94)))
     canvas.alpha_composite(bone_place(segs['near_shin'], j['near_knee'], j['near_ankle'], n_knee, n_ankle, (cw, ch)))
-    # Near boot naturally points slightly toward forward-left direction of march on forward stride!
-    near_boot_pitch = 3.0 + n_pitch * 0.78
-    canvas.alpha_composite(affine_place(segs['near_boot'], j['near_ankle'], n_ankle, near_boot_pitch, (cw, ch)))
 
     # 4. Upper Armored Body (crown helm, cuirass, overlapping steel tassets & chainmail skirt over hip sockets!)
     canvas.alpha_composite(affine_place(segs['torso_walk'], hip_mid_src, hip_mid_dst, torso_lean, (cw, ch)))
