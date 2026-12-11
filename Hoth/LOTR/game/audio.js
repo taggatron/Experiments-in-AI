@@ -224,6 +224,12 @@
       tone(88, .44, 'triangle', .32 * a, 26)
       noiseBurst(.52, 480, .9, .3 * a, 'lowpass')
     },
+    ragdollHit(x, y, intensity = 1) {
+      if (!gate('rag', 75)) return
+      const a = atten(x, y) * clamp(intensity * .28, .08, .38)
+      tone(74 + Math.random() * 26, .11, 'triangle', a, 32)
+      noiseBurst(.12, 540, 1.2, a * .75, 'lowpass')
+    },
     footstep(u, x, y) {
       if (!gate('step' + u.k, 160)) return
       const a = atten(x, y) * (u.k === 28 || u.k === 29 ? .9 : .38)

@@ -327,6 +327,7 @@ function setupBattlefield(newMode = 'mordor') {
   if (typeof explosions !== 'undefined') explosions.length = 0
   if (typeof craters !== 'undefined') craters.length = 0
   if (typeof deathFalls !== 'undefined') deathFalls.length = 0
+  if (typeof resetRagdolls === 'function') resetRagdolls()
   if (typeof resetTrade === 'function') resetTrade()
   if (typeof resetAI === 'function') resetAI()
 
@@ -695,6 +696,7 @@ function tick(dt) {
   if (typeof tickHeroFX === 'function') tickHeroFX(dt)
   if (typeof tickProjectiles === 'function') tickProjectiles(dt)
   if (typeof tickExplosions === 'function') tickExplosions(dt)
+  if (typeof tickRagdolls === 'function') tickRagdolls(dt)
 
   // Single-pass partition + O(1) hero/structure aura cache for this tick!
   const allies = [], foes = [], cachedGates = [], nazgulList = []
@@ -839,7 +841,7 @@ function tick(dt) {
   const mobileList = []
   for (let i = 0; i < units.length; i++) {
     const a = units[i]
-    if (!D[a.k][3] || a.h <= 0 || a.mountedWallId) continue
+    if (!D[a.k][3] || a.h <= 0 || a.mountedWallId || a.ragdoll) continue
     mobileList.push(a)
     _sepInsert(a)
   }
@@ -896,9 +898,13 @@ function tick(dt) {
         }
       }
       recordUnitDestroyed(u)
-      if (typeof spawnDeathFall === 'function') {
-        const src = u._lastHit
-        spawnDeathFall(u, src?.x ?? u.x, src?.y ?? u.y)
+      if (!u._ragdolled) {
+        if (u.ragdoll && typeof spawnRagdollFromUnit === 'function') {
+          spawnRagdollFromUnit(u)
+        } else if (typeof spawnDeathFall === 'function') {
+          const src = u._lastHit
+          spawnDeathFall(u, src?.x ?? u.x, src?.y ?? u.y)
+        }
       }
       if (!D[u.k][3] || u.k === 28 || u.k === 29 || u.k === 26 || u.k === 21 || u.k === 27) {
         spawnExplosion(u.x, u.y + terrainOffset(u), clamp(D[u.k][1] * .55, 36, 130), u.k === 29 || u.enemy)
@@ -1043,17 +1049,20 @@ function performUnitAttack(u, target, friends, enemies) {
         else spawnExplosion(impWx, impVisY, 64, true)
         const impPt = { x: impWx, y: impWy }
         const directHit = target && target.h > 0 && dist(target, impPt) <= 130
-        if (directHit) dealDamage(u, target, dmg)
+        if (directHit) {
+          dealDamage(u, target, dmg)
+          if (typeof launchUnitRagdoll === 'function') {
+            launchUnitRagdoll(target, { kind: 'boulder', srcX: impWx, srcY: impWy, direct: true, dist: dist(target, impPt), radius: 112 })
+          }
+        }
         for (let ei = 0; ei < units.length; ei++) {
           const e = units[ei]
           if (e.h <= 0 || !isHostile(u, e) || (directHit && e === target)) continue
-          if (dist(e, impPt) <= 104) {
+          const dImp = dist(e, impPt)
+          if (dImp <= 110) {
             dealDamage(u, e, dmg * (directHit ? .54 : .78))
-            if (D[e.k][3] && e.k !== 28 && e.k !== 29 && !isFlying(e)) {
-              const ang = Math.atan2(e.y - impWy, e.x - impWx)
-              const qx = clamp(e.x + Math.cos(ang) * 30, 30, MW - 30)
-              const qy = clamp(e.y + Math.sin(ang) * 30, 30, MH - 30)
-              if (openGround[tileXY(qx, qy)]) { e.x = qx; e.y = qy }
+            if (typeof launchUnitRagdoll === 'function') {
+              launchUnitRagdoll(e, { kind: 'boulder', srcX: impWx, srcY: impWy, direct: false, dist: dImp, radius: 112 })
             }
           }
         }
@@ -1061,16 +1070,24 @@ function performUnitAttack(u, target, friends, enemies) {
     })
     if (typeof SFX !== 'undefined') SFX.trebuchet(u.x, u.y)
   } else if (k === 21 || k === 27) {
-    // Gondor & Mordor Siege Ballistas: giant piercing siege bolt with splash impact!
+    // Gondor & Mordor Siege Ballistas: giant piercing siege bolt with splash impact & lethal knockback tumble!
     u.cd = 2.15
     dealDamage(u, target, dmg)
+    if (target.h <= 0 && typeof launchUnitRagdoll === 'function') {
+      launchUnitRagdoll(target, { kind: 'bolt', srcX: u.x, srcY: u.y, direct: true })
+    }
     spawnProjectile({
       kind: 'bolt', from: { x: u.x, y: u.y + terrainOffset(u) - 28 }, to: { x: target.x, y: target.y + terrainOffset(target) - 12 },
       color: u.enemy ? '#ff5c24' : '#d8e6f5', flaming: true,
       dur: clamp(dist(u, target) / 560, .28, .72)
     })
     for (const e of enemies) {
-      if (e !== target && e.h > 0 && dist(e, target) <= 44) dealDamage(u, e, dmg * .42)
+      if (e !== target && e.h > 0 && dist(e, target) <= 44) {
+        dealDamage(u, e, dmg * .42)
+        if (e.h <= 0 && typeof launchUnitRagdoll === 'function') {
+          launchUnitRagdoll(e, { kind: 'bolt', srcX: u.x, srcY: u.y, direct: false })
+        }
+      }
     }
     if (typeof SFX !== 'undefined') SFX.ballista(u.x, u.y)
   } else if (k === 29) {
@@ -1096,24 +1113,25 @@ function performUnitAttack(u, target, friends, enemies) {
     }
     if (typeof SFX !== 'undefined') SFX.mumakil('stomp', u.x, u.y)
   } else if (k === 39) {
-    // SAURON: crushing Last Alliance Great Mace cleave — hurls Gondor infantry flying in a fiery shockwave!
+    // SAURON: crushing Last Alliance Great Mace cleave — sends troops flying in 3D articulated ragdoll arcs!
     u.cd = 1.85
-    dealDamage(u, target, dmg)
     const impY = target.y + terrainOffset(target)
+    const sweepDir = Math.cos(u.facing || 0) < 0 ? -1 : 1
+    // Snapshot affected enemies before damage so lethal AND surviving troops all launch smoothly along the mace arc!
+    const victims = []
+    if (target && target.h > 0) victims.push({ foe: target, fd: 0, direct: true })
     for (const foe of enemies) {
-      if (foe.h <= 0 || isFlying(foe)) continue
+      if (foe === target || foe.h <= 0 || isFlying(foe)) continue
       const fd = dist(foe, target)
-      if (foe !== target && fd > 125) continue
-      if (foe !== target) dealDamage(u, foe, dmg * .55)
+      if (fd <= 130) victims.push({ foe, fd, direct: false })
+    }
+    for (const v of victims) {
+      const { foe, fd, direct } = v
+      dealDamage(u, foe, direct ? dmg : dmg * .55)
       if (D[foe.k][3]) {
-        foe.stun = Math.max(foe.stun || 0, foe === target ? .95 : .72)
-        // Hurl infantry & cavalry backward away from Sauron's colossal mace sweep!
-        if (foe.k !== 28 && foe.k !== 29 && !foe.mountedWallId) {
-          const ang = Math.atan2(foe.y - u.y, foe.x - u.x) + (Math.random() - .5) * .28
-          const push = (foe === target ? 68 : 54) * (1 - clamp(fd / 160, 0, .55))
-          const qx = clamp(foe.x + Math.cos(ang) * push, 30, MW - 30)
-          const qy = clamp(foe.y + Math.sin(ang) * push, 30, MH - 30)
-          if (openGround[tileXY(qx, qy)]) { foe.x = qx; foe.y = qy }
+        if (foe.h > 0) foe.stun = Math.max(foe.stun || 0, direct ? .95 : .72)
+        if (typeof launchUnitRagdoll === 'function') {
+          launchUnitRagdoll(foe, { kind: 'mace', srcX: u.x, srcY: u.y, impX: target.x, impY: target.y, sweepDir, direct, dist: fd })
         }
       }
     }
@@ -1290,6 +1308,7 @@ function ellipse(x, y, a, b, color, stroke) {
 
 const shadows = []
 function shadow(u) {
+  if (u.ragdoll && typeof drawRagdollShadow === 'function') { drawRagdollShadow(c, u.ragdoll, 1); return }
   const k = u.k, a = art[k], w = D[k][1]; if (!a?.naturalWidth || k === 37 || k === 38 || k === 1 || (k === 2 && u.wallTowerSlotId)) return
   if (!isFlying(u) && !shadows[k]) {
     const b = document.createElement('canvas'); b.width = a.width; b.height = a.height
@@ -1340,6 +1359,20 @@ function sprite(u) {
   // Seamlessly Wall-Integrated Gondor Watchtowers (Levels 1–3 White Limestone)!
   if (k === 2 && u.wallTowerSlotId && typeof drawWallWatchtower === 'function' && drawWallWatchtower(c, u)) return
   const flyLift = isFlying(u) ? 72 + Math.sin(t * 3.4 + u.id) * 10 : 0
+  if (u.ragdoll && typeof drawArticulatedRagdoll === 'function') {
+    const ragZ = Math.max(0, u.ragdoll.z)
+    drawArticulatedRagdoll(c, u.ragdoll, 1)
+    const mhR = maxHp(u)
+    if (k !== 8 && (sel.includes(u) || u.h < mhR || isHero(u))) {
+      const l = clamp(w * .62, isHero(u) ? 40 : 28, 120)
+      const barY = u.y + h * .24 + terrainOffset(u) - h - ragZ - 11
+      c.fillStyle = '#12171e'; c.fillRect(u.x - l / 2 - 1, barY - 1, l + 2, isHero(u) ? 9 : 6)
+      if (isHero(u)) { c.strokeStyle = '#f5cf6e'; c.lineWidth = 1 / Math.max(1, s); c.strokeRect(u.x - l / 2 - 1, barY - 1, l + 2, 9) }
+      c.fillStyle = u.enemy ? '#f05838' : '#59e2a4'
+      c.fillRect(u.x - l / 2, barY, l * clamp(u.h / mhR, 0, 1), 4)
+    }
+    return
+  }
   const y = u.y + h * .26 + terrainOffset(u) - flyLift
   if (!isFlying(u)) ellipse(u.x, u.y + h * .22 + terrainOffset(u), w * .4, w * .12, 'rgba(18,22,12,.22)')
   if (k === 2 && u.wallTowerSlotId && typeof drawWallTowerPlinth === 'function') drawWallTowerPlinth(c, u)
@@ -1499,10 +1532,11 @@ function draw(forceUI = true) {
   const gateCentre = mtPt(746, MT_STAIRS[0].aCenter)
   const mainGate = visible.find(u => u.k === 1 && Math.hypot(u.x - gateCentre.x, u.y - gateCentre.y) < 42)
   const hasMtLvl = typeof mtLevelAt === 'function'
-  const lowerItems = [], summitItems = [], flyingVisible = []
+  const lowerItems = [], summitItems = [], flyingVisible = [], airborneRagUnits = []
   for (let i = 0; i < visible.length; i++) {
     const u = visible[i]
     if (isFlying(u)) { shadow(u); flyingVisible.push(u); continue }
+    if (u.ragdoll && u.ragdoll.z >= 10) { shadow(u); airborneRagUnits.push(u); continue }
     const lvl4 = hasMtLvl && mtLevelAt(u) === 4
     if (lvl4) { summitItems.push(u); continue }
     shadow(u)
@@ -1534,6 +1568,7 @@ function draw(forceUI = true) {
     lowerItems.push(u)
   }
   if (typeof drawDeathFalls === 'function') drawDeathFalls()
+  if (typeof drawRagdollsGround === 'function') drawRagdollsGround()
 
   for (const route of activeRoutesAll()) {
     const p = tradePosition(route)
@@ -1576,6 +1611,8 @@ function draw(forceUI = true) {
 
   drawSalvage()
   if (typeof drawProjectiles === 'function') drawProjectiles()
+  if (typeof drawRagdollsAir === 'function') drawRagdollsAir()
+  for (let i = 0; i < airborneRagUnits.length; i++) sprite(airborneRagUnits[i])
   if (typeof drawExplosions === 'function') drawExplosions()
   for (const o of flyingVisible) { if (o.route) drawTrader(o.route, o); else sprite(o) }
   if (typeof drawHeroFX === 'function') drawHeroFX()
