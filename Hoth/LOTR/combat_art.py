@@ -126,12 +126,34 @@ def ink_layer(source, mask):
 
 
 def joint_transform(start, end, new_start, new_end):
+    """Strictly rigid 2D rotation aligning (start -> end) to (new_start -> new_end).
+    Determinant == +1.000: ZERO axial limb stretching or squishing!"""
     axis = end - start
-    length = np.linalg.norm(axis)
-    unit = axis / length
     dst = new_end - new_start
     turn = atan2(dst[1], dst[0]) - atan2(axis[1], axis[0])
-    return rotation(turn) @ (np.eye(2) + (np.linalg.norm(dst)/length-1)*np.outer(unit,unit))
+    return rotation(turn)
+
+
+def solve_rigid_ik(root, target, l1, l2, hint_mid):
+    """Constant-length analytical 2-link IK: guarantees |mid-root|==l1 and |end-mid|==l2."""
+    v = target - root
+    d = float(np.linalg.norm(v))
+    max_r = (l1 + l2) * 0.994
+    min_r = abs(l1 - l2) + 0.5
+    if d < 1e-5:
+        u = np.array([0.0, 1.0])
+        dc = min_r
+    else:
+        u = v / d
+        dc = float(np.clip(d, min_r, max_r))
+    end = root + u * dc
+    cos_a = float(np.clip((l1 * l1 + dc * dc - l2 * l2) / max(1e-6, 2.0 * l1 * dc), -1.0, 1.0))
+    sin_a = float(np.sqrt(max(0.0, 1.0 - cos_a * cos_a)))
+    perp = np.array([-u[1], u[0]])
+    c1 = root + u * (l1 * cos_a) + perp * (l1 * sin_a)
+    c2 = root + u * (l1 * cos_a) - perp * (l1 * sin_a)
+    mid = c1 if np.linalg.norm(c1 - hint_mid) <= np.linalg.norm(c2 - hint_mid) else c2
+    return mid, end
 
 
 def smooth_keys(phase, times, poses):
@@ -301,14 +323,17 @@ class CombatPainting:
         raised = centre + lift*self.unit*(17.5,-18)
         turn = np.diag([1+.75*lift, 1-.05*lift])
         new_wrist = raised + turn@(wrist-centre)
-        # His elbow stays below the grip as his wrist folds across his chest.
-        new_elbow = elbow + lift*np.array([2,-4]) + np.sin(pi*lift)*np.array([-5,1])
+        # Solve strict constant-length 2-link IK so the Orc's shield arm never squishes or stretches!
+        hint_elbow = elbow + lift*np.array([2,-4]) + np.sin(pi*lift)*np.array([-5,1])
+        l1 = float(np.linalg.norm(elbow - shoulder))
+        l2 = float(np.linalg.norm(wrist - elbow))
+        new_elbow, new_wrist_ik = solve_rigid_ik(shoulder, new_wrist, l1, l2, hint_elbow)
         origin = np.zeros(2)
         out = place(layer['clear'],origin,origin,np.eye(2))
         out.alpha_composite(place(layer['upper'],shoulder,shoulder,
                                   joint_transform(shoulder,elbow,shoulder,new_elbow)))
         out.alpha_composite(place(layer['fore'],elbow,new_elbow,
-                                  joint_transform(elbow,wrist,new_elbow,new_wrist)))
+                                  joint_transform(elbow,wrist,new_elbow,new_wrist_ik)))
         out.alpha_composite(place(layer['face'],centre,raised,turn))
         return out
 
@@ -320,22 +345,28 @@ class CombatPainting:
         pivot = self.unit * (50,69)
         if guard is not None:
             ex,ey,hx,hy,bearing,shift = np.array(rig['keys'][0])+guard*np.array([5,-3,12,-8,3,-2])
-        shear = np.array([[1,-shift/(pivot[1]-shoulder[1])],[0,1]])
-        shoulder_now = shoulder + [shift,0]
-        new_elbow,new_hand = np.array([ex,ey]), np.array([hx,hy])
+        # Pure rigid torso pivot rotation instead of horizontal shear (zero skewed helmet/shoulders!)
+        lean_ang = atan2(shift, max(12.0, pivot[1] - shoulder[1]))
+        R_torso = rotation(lean_ang)
+        shoulder_now = pivot + R_torso @ (shoulder - pivot)
+        # Strict constant-length 2-link IK guarantees zero forearm squishing or upper-arm stretching!
+        l1 = float(np.linalg.norm(elbow - shoulder))
+        l2 = float(np.linalg.norm(hand - elbow))
+        new_elbow, new_hand = solve_rigid_ik(shoulder_now, np.array([hx, hy]), l1, l2, np.array([ex, ey]))
         out = canvas()
         if k == '17':
             # Reuse a double-support frame so the settling march and sword stance
             # share a baseline instead of jumping back to the airborne painted boot.
             self.marching_legs(out,0,place)
-        out.alpha_composite(place(self.body,pivot,pivot,shear))
+        out.alpha_composite(place(self.body,pivot,pivot,R_torso))
         if k=='17':
             guard_amt = 0 if guard is None else guard
             shield_centre = self.unit*(91,50)
             dest = shield_centre + self.unit*np.array([-6,-16])*guard_amt
             # Turn the painted outer face toward the archer and lift it in front of the chest.
-            shield_matrix = np.diag([1+1.12*guard_amt,1-.045*guard_amt])
-            out.alpha_composite(place(self.shield,shield_centre,dest,shield_matrix))
+            shield_matrix = np.diag([1+1.12*guard_amt,1-.045*guard_amt]) if guard_amt > 0 else R_torso
+            shield_dest = dest if guard_amt > 0 else pivot + R_torso @ (shield_centre - pivot)
+            out.alpha_composite(place(self.shield,shield_centre,shield_dest,shield_matrix))
         top = joint_transform(shoulder,elbow,shoulder_now,new_elbow)
         fore = joint_transform(elbow,hand,new_elbow,new_hand)
         out.alpha_composite(place(self.arm_upper,shoulder,shoulder_now,top))
@@ -358,37 +389,52 @@ class CombatPainting:
             return m
         left=[(0,80),(14,74),(23,72),(24,78),(18,84),(22,100),(0,100)]
         right=[(65,74),(75,78),(80,81),(79,89),(95,95),(96,100),(62,100),(65,89)]
+        # Extend thigh layer slightly up under the surcoat so rigid 2-link IK never reveals a hip gap!
+        right_full=[(56,66),(75,68),(82,81),(81,89),(96,95),(97,100),(60,100),(62,86),(55,74)]
         right_mask=polygon(right)
-        self.leg=self.art.copy()
-        self.leg.putalpha(Image.fromarray(np.minimum(np.asarray(self.art.getchannel('A')),np.asarray(right_mask))))
+        self.leg=ink_layer(self.art, polygon(right_full))
+        # Pre-split rigid thigh, shin (with smooth circular knee-cap overlap), and boot!
+        h=self.size[1]; w=self.size[0]
+        kx, ky = 71.0 * self.unit[0], 81.5 * self.unit[1]
+        ax, ay = 74.5 * self.unit[0], 92.0 * self.unit[1]
+        kr, ar = 11.5, 9.5
+        def seg_mask(y_lo, y_hi, cap_pt=None, cap_r=0):
+            m = Image.new('L', (w, h), 0)
+            dm = ImageDraw.Draw(m)
+            dm.rectangle((0, int(round(y_lo)), w, int(round(y_hi))), fill=255)
+            if cap_pt is not None:
+                cx, cy = cap_pt
+                dm.ellipse((cx - cap_r, cy - cap_r, cx + cap_r, cy + cap_r), fill=255)
+            return m
+        self.leg_thigh = ink_layer(self.leg, seg_mask(0, ky + 3, (kx, ky), kr))
+        self.leg_shin  = ink_layer(self.leg, seg_mask(ky - 3, ay + 2, (kx, ky), kr))
+        self.leg_boot  = ink_layer(self.leg, seg_mask(ay - 3, h, (ax, ay), ar))
         self.coat=self.art.copy()
         self.coat.putalpha(Image.fromarray(np.where((np.asarray(polygon(left))|np.asarray(right_mask))>0,0,
                                                    np.asarray(self.art.getchannel('A'))).astype('uint8')))
 
     def articulated(self,targets,lean,place):
         base=np.array([50,91])*self.unit
-        shear=np.array([[1.,-lean*self.size[0]/self.size[1]],[0.,1.]])
-        out=place(self.body,base,base,shear)
+        # Pure rigid torso lean rotation instead of horizontal shear (zero skewed helmet/shoulders!)
+        R_torso=rotation(lean)
+        out=place(self.body,base,base,R_torso)
         for (joints,layers),target in zip(self.arms,targets):
             s,e,h=joints
-            shoulder=base+shear@(s-base)
+            shoulder=base+R_torso@(s-base)
             dest=np.array(target)*self.unit
+            upper,lower=float(np.linalg.norm(e-s)),float(np.linalg.norm(h-e))
+            # Strict constant-length 2-link IK: ZERO Elastigirl arm stretching at full reach!
             axis=dest-shoulder
-            dist=max(1,np.linalg.norm(axis));axis/=dist
-            upper,lower=np.linalg.norm(e-s),np.linalg.norm(h-e)
-            # At full extension excess reach is distributed between both links.
-            stretch=max(1,dist/(upper+lower))
-            a,b=upper*stretch,lower*stretch
-            d=np.clip(dist,abs(a-b)+.001,a+b-.001)
-            along=(d*d+a*a-b*b)/(2*d)
+            dist=max(1.0,float(np.linalg.norm(axis))); axis/=dist
+            d=float(np.clip(dist,abs(upper-lower)+0.5,(upper+lower)*0.994))
+            dest_clamped=shoulder+axis*d
+            along=(d*d+upper*upper-lower*lower)/(2.0*d)
             side=1 if (h[0]-s[0])*(e[1]-s[1])-(h[1]-s[1])*(e[0]-s[0])>0 else -1
-            elbow=shoulder+axis*along+np.array([-axis[1],axis[0]])*side*np.sqrt(max(0,a*a-along*along))
-            for layer,p0,p1,q0,q1 in zip(layers,[s,e],[e,h],[shoulder,elbow],[elbow,dest]):
+            elbow=shoulder+axis*along+np.array([-axis[1],axis[0]])*side*np.sqrt(max(0.0,upper*upper-along*along))
+            for layer,p0,p1,q0,q1 in zip(layers,[s,e],[e,h],[shoulder,elbow],[elbow,dest_clamped]):
                 src=p1-p0; dst=q1-q0
                 rot=rotation(atan2(dst[1],dst[0])-atan2(src[1],src[0]))
-                unit=src/np.linalg.norm(src)
-                transform=rot@(np.eye(2)+(np.linalg.norm(dst)/np.linalg.norm(src)-1)*np.outer(unit,unit))
-                out.alpha_composite(place(layer,p0,q0,transform))
+                out.alpha_composite(place(layer,p0,q0,rot))
         return out
 
     def pose(self,phase,walk,place,point,canvas):
@@ -475,30 +521,32 @@ class CombatPainting:
         return patch
 
     def marching_legs(self,out,phase,place):
-        # Both boots pass beneath the hips. The stance foot moves backwards at ground speed.
-        for off,centre,ground in [(0.5,43,89),(0,53,92)]:
+        # Strictly rigid 2-link IK legs (constant thigh & shin lengths — ZERO 50% shin squishing!).
+        hip_rest=np.array([64.0,69.5])*self.unit
+        knee_rest=np.array([71.0,81.5])*self.unit
+        ank_rest=np.array([74.5,92.0])*self.unit
+        l1=float(np.linalg.norm(knee_rest-hip_rest))
+        l2=float(np.linalg.norm(ank_rest-knee_rest))
+        for off,centre,ground in [(0.5,42.0,90.5),(0.0,53.0,92.5)]:
             p=(phase+off)%1
             if p<.60:
-                trail=1-2*p/.60; lift=0
-                pitch=smooth_keys(p,[0,.14,.48,.60],[-.13,0,0,.20])
+                trail=1-2*p/.60; lift=0.0
+                pitch=smooth_keys(p,[0,.14,.48,.60],[-.13,0,0,.18])
             else:
                 q=(p-.60)/.40
-                trail=-cos(pi*q);lift=5.3*sin(pi*q)**2
-                pitch=smooth_keys(q,[0,.36,.78,1],[.20,.15,-.14,-.13])
-            dest=np.array([centre+trail*22,ground-lift])
-            ankle=(73,92)
-            # A separate shin follows the boot into the skirt without bending the steel toe.
-            pivot=np.array(ankle)*self.unit
-            anchor=np.array([centre-3,70])*self.unit
-            src=np.array([69,75])*self.unit-pivot
-            dst=anchor-dest*self.unit
-            rot=rotation(atan2(dst[1],dst[0])-atan2(src[1],src[0]))
-            shin=self.leg.copy();ImageDraw.Draw(shin).rectangle((0,round(self.size[1]*.92),self.size[0],self.size[1]),fill=0)
-            unit=src/np.linalg.norm(src)
-            matrix=rot@(np.eye(2)+(np.linalg.norm(dst)/np.linalg.norm(src)-1)*np.outer(unit,unit))
-            out.alpha_composite(place(shin,pivot,dest*self.unit,matrix))
-            boot=self.leg.copy();ImageDraw.Draw(boot).rectangle((0,0,self.size[0],round(self.size[1]*.892)),fill=0)
-            out.alpha_composite(place(boot,pivot,dest*self.unit,rotation(pitch)))
+                trail=-cos(pi*q); lift=4.6*sin(pi*q)**2
+                pitch=smooth_keys(q,[0,.36,.78,1],[.18,.13,-.13,-.13])
+            hip_now=np.array([centre-1.5,69.5])*self.unit
+            dy=ground*self.unit[1]-hip_now[1]
+            max_x=float(np.sqrt(max(9.0,((l1+l2)*0.965)**2-dy*dy)))
+            stride_x=min(18.0*self.unit[0], max_x*0.92)
+            dest=np.array([hip_now[0]+trail*stride_x, (ground-lift)*self.unit[1]])
+            # Hint knee forward (rightward, +x) so Gondor soldier's knee bends naturally forward!
+            hint_knee=0.5*(hip_now+dest)+np.array([16.0,0.0])
+            knee_now,ank_now=solve_rigid_ik(hip_now,dest,l1,l2,hint_knee)
+            out.alpha_composite(place(self.leg_thigh,hip_rest,hip_now,joint_transform(hip_rest,knee_rest,hip_now,knee_now)))
+            out.alpha_composite(place(self.leg_shin,knee_rest,knee_now,joint_transform(knee_rest,ank_rest,knee_now,ank_now)))
+            out.alpha_composite(place(self.leg_boot,ank_rest,ank_now,rotation(pitch)))
 
     def march(self,phase,rigid,place,canvas):
         out=canvas()

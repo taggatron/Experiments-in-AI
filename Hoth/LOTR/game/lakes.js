@@ -396,12 +396,18 @@ function drawWaterWake(x, y, dirX, dirY, speedFactor) {
     const phase = (t * 1.25 + i * .142) % 1
     const distBack = 56 + phase * 195 * speedFactor
     const spread = 18 + phase * 70
-    c.globalAlpha = (1 - phase) * (1 - phase) * .44 * speedFactor
-    c.strokeStyle = '#d4f1f5'; c.lineWidth = Math.max(1, 3.6 - phase * 2.6)
+    c.globalAlpha = (1 - phase) * (1 - phase) * .42 * speedFactor
+    c.strokeStyle = '#d4f1f5'; c.lineWidth = Math.max(.8, 3.2 - phase * 2.3)
+    c.lineCap = 'round'
     c.beginPath(); c.moveTo(distBack - 14, -spread * .36); c.quadraticCurveTo(distBack + 6, 0, distBack - 14, spread * .36); c.stroke()
-    c.globalAlpha = (1 - phase) * .24 * speedFactor
-    ellipse(distBack + 8, -spread * .52, 12 + phase * 12, 3, '#b8e6ee')
-    ellipse(distBack + 8, spread * .52, 12 + phase * 12, 3, '#b8e6ee')
+    // Delicate feathered Kelvin-wave side foam ribbons (replacing crude solid ovals)
+    c.globalAlpha = (1 - phase) * (1 - phase) * .28 * speedFactor
+    c.strokeStyle = '#bce8f0'; c.lineWidth = Math.max(.7, 2.2 - phase * 1.4)
+    const wLen = 14 + phase * 16
+    c.beginPath()
+    c.moveTo(distBack - wLen * .4, -spread * .44); c.quadraticCurveTo(distBack + 4, -spread * .56, distBack + wLen, -spread * .62)
+    c.moveTo(distBack - wLen * .4,  spread * .44); c.quadraticCurveTo(distBack + 4,  spread * .56, distBack + wLen,  spread * .62)
+    c.stroke()
   }
   c.restore()
 }
@@ -447,28 +453,328 @@ function drawLandingOne(L) {
   }
 }
 
-// Animated sunlit current glints drifting downstream along the River Anduin!
-const RIVER_SPARKLES = Array.from({ length: 85 }, (_, i) => {
-  const s1 = Math.sin(i * 91.7) * 43758.5453, rx = s1 - Math.floor(s1)
-  const s2 = Math.sin(i * 157.3) * 28471.1371, ry = s2 - Math.floor(s2)
-  return { u: rx, v: ry, phase: i * 1.43 }
-})
-function drawLakeSparkles() {
-  const rx = W / (2 * s) + 120, ry = (H - T - B) / (2 * s) + 120
-  c.save()
-  for (const sp of RIVER_SPARKLES) {
-    // Drift steadily downstream (NE -> SSW) following River Anduin current!
-    const y = ((sp.v * MH + t * 28) % MH + MH) % MH
-    const x = riverCenterXAt(y) + (sp.u - .5) * 440
-    if (Math.abs(x - cam.x) > rx || Math.abs(y - cam.y) > ry) continue
-    if (!isWaterAt({ x, y })) continue
-    const p = .5 + .5 * Math.sin(t * 2.4 + sp.phase)
-    if (p < .32) continue
-    c.globalAlpha = (p - .32) * .42
-    c.fillStyle = '#d4f2f8'
-    c.save(); c.translate(x, y); c.rotate(1.98) // aligned diagonally with River Anduin flow!
-    c.beginPath(); c.ellipse(0, 0, 15 * p, 2.0, 0, 0, Math.PI * 2); c.fill()
-    c.restore()
+// Live multi-layer photorealistic flowing River Anduin water engine!
+// Replaces static crude sparkle ovals with dual counter-phased scrolling real water textures,
+// slower lapping shallow shoals, macro depth lighting, and real wave-crest specular glints,
+// strictly masked to the pixel-accurate ragged River Anduin shoreline from ground_coverage.png.
+const _waterState = {
+  ready: false,
+  deepMips: [],       // 4 contrast-compensated mip canvases (768 -> 384 -> 192 -> 96) of river_deep
+  shoalMips: [],      // 4 contrast-compensated mip canvases of river_shoals
+  specMips: [],       // 4 organic wave-crest specular highlight mip canvases extracted from river_deep
+  deepPats: [],       // CanvasPatterns bound to _waterBufCtx
+  shoalPats: [],      // CanvasPatterns bound to _shoalBufCtx
+  specPats: [],       // CanvasPatterns bound to _waterBufCtx
+  totalMask: null,    // 900x500 exact ragged river total alpha mask (shoals + deep)
+  shoalMask: null,    // 900x500 exact shallow fraction mask (shoals / (shoals + deep))
+  buf: null,          // reusable offscreen water composite buffer
+  ctx: null,
+  sbuf: null,         // reusable offscreen shallow-shoals buffer
+  sctx: null,
+}
+const _WATER_MIP_SCALES = [1, 2, 4, 8]
+// River Anduin NE -> SSW unit flow vector (matches riverCenterXAt: dx=-1520, dy=+4000)
+const _FLOW_X = -0.3552, _FLOW_Y = 0.9348
+const _PERP_X = 0.9348, _PERP_Y = 0.3552
+
+function _buildWaterMipsFromAtlas(idx, contrastBoost) {
+  const cols = typeof GROUND_ATLAS_COLS !== 'undefined' ? GROUND_ATLAS_COLS : 5
+  const rows = typeof GROUND_ATLAS_ROWS !== 'undefined' ? GROUND_ATLAS_ROWS : 2
+  const w = (groundMaterials.naturalWidth / cols) | 0
+  const h = (groundMaterials.naturalHeight / rows) | 0
+  const col = idx % cols, row = (idx / cols) | 0
+
+  const base = document.createElement('canvas')
+  base.width = w; base.height = h
+  const bg = base.getContext('2d', { willReadFrequently: true })
+  bg.drawImage(groundMaterials, col * w, row * h, w, h, 0, 0, w, h)
+
+  // Contrast-compensate around exact tile mean so dual counter-phased blending preserves
+  // 100% of the lush crinkled 3D ripple relief while keeping exact mean RGB for groundMacro!
+  const img = bg.getImageData(0, 0, w, h)
+  const d = img.data, n = w * h
+  let mr = 0, mg = 0, mb = 0
+  for (let p = 0; p < d.length; p += 4) { mr += d[p]; mg += d[p + 1]; mb += d[p + 2] }
+  mr /= n; mg /= n; mb /= n
+  for (let p = 0; p < d.length; p += 4) {
+    d[p]     = clamp(Math.round(mr + (d[p]     - mr) * contrastBoost), 0, 255)
+    d[p + 1] = clamp(Math.round(mg + (d[p + 1] - mg) * contrastBoost), 0, 255)
+    d[p + 2] = clamp(Math.round(mb + (d[p + 2] - mb) * contrastBoost), 0, 255)
   }
+  bg.putImageData(img, 0, 0)
+
+  const mips = [base]
+  let prev = base
+  for (let m = 1; m < _WATER_MIP_SCALES.length; m++) {
+    const next = document.createElement('canvas')
+    next.width = Math.max(32, prev.width >> 1)
+    next.height = Math.max(32, prev.height >> 1)
+    const ng = next.getContext('2d')
+    ng.imageSmoothingEnabled = true; ng.imageSmoothingQuality = 'high'
+    ng.drawImage(prev, 0, 0, prev.width, prev.height, 0, 0, next.width, next.height)
+    mips.push(next)
+    prev = next
+  }
+  return mips
+}
+
+function _buildWaterSpecularMips(deepBaseCanvas) {
+  // Extract ONLY true organic 3D wave-ridge crests from the photorealistic river_deep tile (zero ovals!)
+  const w = deepBaseCanvas.width, h = deepBaseCanvas.height
+  const src = deepBaseCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data
+  const n = w * h
+  const lums = new Float32Array(n)
+  let sum = 0
+  for (let i = 0; i < n; i++) {
+    const p = i * 4
+    const L = 0.299 * src[p] + 0.587 * src[p + 1] + 0.114 * src[p + 2]
+    lums[i] = L; sum += L
+  }
+  const mean = sum / n
+  let vsum = 0
+  for (let i = 0; i < n; i++) { const dl = lums[i] - mean; vsum += dl * dl }
+  const std = Math.max(4, Math.sqrt(vsum / n))
+  const lo = mean + std * 0.55, span = std * 2.15
+
+  const base = document.createElement('canvas')
+  base.width = w; base.height = h
+  const sg = base.getContext('2d')
+  const out = sg.createImageData(w, h)
+  const od = out.data
+  for (let i = 0; i < n; i++) {
+    const k = clamp((lums[i] - lo) / span, 0, 1)
+    const a = k > 0 ? Math.round(Math.pow(k, 1.65) * 255) : 0
+    const p = i * 4
+    od[p] = 198; od[p + 1] = 240; od[p + 2] = 244; od[p + 3] = a
+  }
+  sg.putImageData(out, 0, 0)
+
+  const mips = [base]
+  let prev = base
+  for (let m = 1; m < _WATER_MIP_SCALES.length; m++) {
+    const next = document.createElement('canvas')
+    next.width = Math.max(32, prev.width >> 1)
+    next.height = Math.max(32, prev.height >> 1)
+    const ng = next.getContext('2d')
+    ng.imageSmoothingEnabled = true; ng.imageSmoothingQuality = 'high'
+    ng.drawImage(prev, 0, 0, prev.width, prev.height, 0, 0, next.width, next.height)
+    mips.push(next)
+    prev = next
+  }
+  return mips
+}
+
+function _prepareAnimatedWater() {
+  if (_waterState.ready) return true
+  if (typeof groundAssetsReady !== 'function' || !groundAssetsReady()) return false
+
+  _waterState.buf = document.createElement('canvas')
+  _waterState.buf.width = 512; _waterState.buf.height = 512
+  _waterState.ctx = _waterState.buf.getContext('2d')
+  _waterState.sbuf = document.createElement('canvas')
+  _waterState.sbuf.width = 512; _waterState.sbuf.height = 512
+  _waterState.sctx = _waterState.sbuf.getContext('2d')
+
+  // Build contrast-compensated mip pyramids for river_shoals (idx 8) & river_deep (idx 9)
+  _waterState.shoalMips = _buildWaterMipsFromAtlas(8, 1.36)
+  _waterState.deepMips  = _buildWaterMipsFromAtlas(9, 1.48)
+  _waterState.specMips  = _buildWaterSpecularMips(_waterState.deepMips[0])
+
+  _waterState.deepPats  = _waterState.deepMips.map(cv => _waterState.ctx.createPattern(cv, 'repeat'))
+  _waterState.specPats  = _waterState.specMips.map(cv => _waterState.ctx.createPattern(cv, 'repeat'))
+  _waterState.shoalPats = _waterState.shoalMips.map(cv => _waterState.sctx.createPattern(cv, 'repeat'))
+
+  // Extract pixel-exact 900x500 ragged River Anduin masks ONCE from ground_coverage.png (biomes 8 & 9)
+  const cols = typeof GROUND_ATLAS_COLS !== 'undefined' ? GROUND_ATLAS_COLS : 5
+  const rows = typeof GROUND_ATLAS_ROWS !== 'undefined' ? GROUND_ATLAS_ROWS : 2
+  const mw = (groundCoverage.naturalWidth / cols) | 0
+  const mh = (groundCoverage.naturalHeight / rows) | 0
+
+  const tmp = document.createElement('canvas'); tmp.width = mw; tmp.height = mh
+  const tg = tmp.getContext('2d', { willReadFrequently: true })
+  tg.clearRect(0, 0, mw, mh)
+  tg.drawImage(groundCoverage, 3 * mw, 1 * mh, mw, mh, 0, 0, mw, mh)
+  const a8 = tg.getImageData(0, 0, mw, mh).data
+  tg.clearRect(0, 0, mw, mh)
+  tg.drawImage(groundCoverage, 4 * mw, 1 * mh, mw, mh, 0, 0, mw, mh)
+  const a9 = tg.getImageData(0, 0, mw, mh).data
+
+  const totCv = document.createElement('canvas'); totCv.width = mw; totCv.height = mh
+  const totG = totCv.getContext('2d')
+  const totImg = totG.createImageData(mw, mh), td = totImg.data
+
+  const shCv = document.createElement('canvas'); shCv.width = mw; shCv.height = mh
+  const shG = shCv.getContext('2d')
+  const shImg = shG.createImageData(mw, mh), sd = shImg.data
+
+  for (let p = 0; p < td.length; p += 4) {
+    const sA = a8[p + 3], dA = a9[p + 3]
+    const tot = Math.min(255, sA + dA)
+    td[p] = td[p + 1] = td[p + 2] = 255
+    td[p + 3] = tot
+    sd[p] = sd[p + 1] = sd[p + 2] = 255
+    sd[p + 3] = tot > 2 ? Math.round((sA / tot) * 255) : 0
+  }
+  totG.putImageData(totImg, 0, 0)
+  shG.putImageData(shImg, 0, 0)
+  _waterState.totalMask = totCv
+  _waterState.shoalMask = shCv
+  _waterState.ready = true
+  return true
+}
+
+function drawLakeSparkles() {
+  if (!_prepareAnimatedWater()) return
+  if (typeof viewRect === 'undefined') return
+
+  // Instant 0.00ms early-out whenever River Anduin is off-screen (e.g. Minas Tirith defence!)
+  const ry0 = clamp(viewRect.y0, 0, MH), ry1 = clamp(viewRect.y1, 0, MH)
+  if (ry1 <= ry0) return
+  let rMinX = MW, rMaxX = 0
+  for (let k = 0; k <= 4; k++) {
+    const sy = ry0 + (ry1 - ry0) * (k * 0.25)
+    const cx = riverCenterXAt(sy), hw = riverHalfWidthAt(sy) + 185
+    if (cx - hw < rMinX) rMinX = cx - hw
+    if (cx + hw > rMaxX) rMaxX = cx + hw
+  }
+  const rx0 = clamp(Math.max(viewRect.x0, rMinX), 0, MW)
+  const rx1 = clamp(Math.min(viewRect.x1, rMaxX), 0, MW)
+  if (rx1 <= rx0 + 1) return
+
+  const rw = rx1 - rx0, rh = ry1 - ry0
+  // Balance razor-sharp close-up detail with locked 60 FPS across Retina & wide views (~<= 0.75 MP cap)
+  const pScale = typeof _paintScale !== 'undefined' && _paintScale > 0 ? _paintScale : s
+  const wScale = Math.min(pScale, s * 1.35)
+  let bw = Math.max(8, Math.ceil(rw * wScale))
+  let bh = Math.max(8, Math.ceil(rh * wScale))
+  const maxDim = 1120, maxPix = 740000
+  if (bw > maxDim || bh > maxDim) {
+    const k = maxDim / Math.max(bw, bh)
+    bw = Math.max(8, Math.round(bw * k))
+    bh = Math.max(8, Math.round(bh * k))
+  }
+  if (bw * bh > maxPix) {
+    const k = Math.sqrt(maxPix / (bw * bh))
+    bw = Math.max(8, Math.round(bw * k))
+    bh = Math.max(8, Math.round(bh * k))
+  }
+  if (_waterState.buf.width < bw || _waterState.buf.height < bh) {
+    const nw = Math.max(_waterState.buf.width, bw), nh = Math.max(_waterState.buf.height, bh)
+    _waterState.buf.width = nw; _waterState.buf.height = nh
+    _waterState.sbuf.width = nw; _waterState.sbuf.height = nh
+  }
+
+  const effScale = bw / rw
+  const mIdx = effScale < 0.45 ? 3 : effScale < 0.90 ? 2 : effScale < 1.65 ? 1 : 0
+  const mul = _WATER_MIP_SCALES[mIdx]
+  const [dsx, dsy] = GROUND_BIOME_SCALES[9]
+  const [ssx, ssy] = GROUND_BIOME_SCALES[8]
+  const pxX = bw / rw, pxY = bh / rh
+
+  const wg = _waterState.ctx
+  const sg = _waterState.sctx
+  const wt = t
+
+  // ---- 1. DUAL COUNTER-PHASED FLOWING DEEP RIVER WATER (organic 3D wave interference!) ----
+  wg.save()
+  wg.setTransform(1, 0, 0, 1, 0, 0)
+  wg.globalCompositeOperation = 'source-over'
+  wg.globalAlpha = 1
+  wg.clearRect(0, 0, bw, bh)
+  wg.beginPath(); wg.rect(0, 0, bw, bh); wg.clip()
+  wg.imageSmoothingEnabled = true; wg.imageSmoothingQuality = 'low'
+  wg.setTransform(pxX, 0, 0, pxY, -rx0 * pxX, -ry0 * pxY)
+
+  // Primary downstream current (~14.5 world px/s along River Anduin NE->SSW) + subtle lateral breath
+  const swayA = Math.sin(wt * 0.44) * 3.5
+  const dOxA = _FLOW_X * wt * 14.5 + _PERP_X * swayA
+  const dOyA = _FLOW_Y * wt * 14.5 + _PERP_Y * swayA
+  const deepPat = _waterState.deepPats[mIdx]
+  deepPat.setTransform(new DOMMatrix().translate(dOxA, dOyA).scale(dsx * mul, dsy * mul))
+  wg.fillStyle = deepPat
+  wg.fillRect(rx0, ry0, rw, rh)
+
+  // Secondary cross-current wave interference (+13.5 deg, non-harmonic scale 0.84x0.92, slower 8.2 px/s)
+  const swayB = Math.sin(wt * 0.63 + 1.35) * -5.2
+  const dOxB = _FLOW_X * wt * 8.2 + _PERP_X * swayB
+  const dOyB = _FLOW_Y * wt * 8.2 + _PERP_Y * swayB
+  deepPat.setTransform(new DOMMatrix().translate(dOxB, dOyB).rotate(13.5).scale(dsx * mul * 0.84, dsy * mul * 0.92))
+  wg.globalAlpha = 0.45
+  wg.fillRect(rx0, ry0, rw, rh)
+
+  // ---- 2. SLOWER LAPPING SHALLOW SHOALS ALONG THE RAGGED BANKS (boundary-layer flow shear!) ----
+  sg.save()
+  sg.setTransform(1, 0, 0, 1, 0, 0)
+  sg.globalCompositeOperation = 'source-over'
+  sg.globalAlpha = 1
+  sg.clearRect(0, 0, bw, bh)
+  sg.beginPath(); sg.rect(0, 0, bw, bh); sg.clip()
+  sg.imageSmoothingEnabled = true; sg.imageSmoothingQuality = 'low'
+  sg.setTransform(pxX, 0, 0, pxY, -rx0 * pxX, -ry0 * pxY)
+
+  const lapA = Math.sin(wt * 1.35) * 4.2
+  const sOxA = _FLOW_X * wt * 8.0 + _PERP_X * lapA
+  const sOyA = _FLOW_Y * wt * 8.0 + _PERP_Y * lapA
+  const shoalPat = _waterState.shoalPats[mIdx]
+  shoalPat.setTransform(new DOMMatrix().translate(sOxA, sOyA).scale(ssx * mul, ssy * mul))
+  sg.fillStyle = shoalPat
+  sg.fillRect(rx0, ry0, rw, rh)
+
+  const lapB = Math.cos(wt * 1.05 + 0.8) * 3.6
+  const sOxB = _FLOW_X * wt * 4.8 + _PERP_X * lapB
+  const sOyB = _FLOW_Y * wt * 4.8 + _PERP_Y * lapB
+  shoalPat.setTransform(new DOMMatrix().translate(sOxB, sOyB).rotate(-11.5).scale(ssx * mul * 0.87, ssy * mul * 0.93))
+  sg.globalAlpha = 0.44
+  sg.fillRect(rx0, ry0, rw, rh)
+
+  // Mask shallow shoals cleanly by exact shallow-fraction mask
+  sg.setTransform(1, 0, 0, 1, 0, 0)
+  sg.globalAlpha = 1
+  sg.globalCompositeOperation = 'destination-in'
+  const smw = _waterState.shoalMask.width, smh = _waterState.shoalMask.height
+  sg.drawImage(_waterState.shoalMask, (rx0 / MW) * smw, (ry0 / MH) * smh, (rw / MW) * smw, (rh / MH) * smh, 0, 0, bw, bh)
+  sg.restore()
+
+  // Composite animated shallow shoals onto flowing deep channel
+  wg.setTransform(1, 0, 0, 1, 0, 0)
+  wg.globalAlpha = 1
+  wg.globalCompositeOperation = 'source-over'
+  wg.drawImage(_waterState.sbuf, 0, 0, bw, bh, 0, 0, bw, bh)
+
+  // ---- 3. ORGANIC WAVE-CREST SUNLIGHT SHIMMER (pure texture wave ridges, zero ovals!) ----
+  // Applied right before groundMacro multiply so Osgiliath bridge shadows naturally dim glints!
+  const specBoost = clamp((effScale - 0.15) / 0.75, 0.35, 1.0)
+  wg.setTransform(pxX, 0, 0, pxY, -rx0 * pxX, -ry0 * pxY)
+  wg.globalCompositeOperation = 'screen'
+  const specPat = _waterState.specPats[mIdx]
+  specPat.setTransform(new DOMMatrix().translate(_FLOW_X * wt * 21.5 + _PERP_X * Math.sin(wt * 0.9) * 3, _FLOW_Y * wt * 21.5 + _PERP_Y * Math.sin(wt * 0.9) * 3).scale(dsx * mul, dsy * mul))
+  wg.fillStyle = specPat
+  wg.globalAlpha = 0.28 * specBoost
+  wg.fillRect(rx0, ry0, rw, rh)
+
+  specPat.setTransform(new DOMMatrix().translate(_FLOW_X * wt * 13.0 - _PERP_X * Math.cos(wt * 0.72) * 4, _FLOW_Y * wt * 13.0 - _PERP_Y * Math.cos(wt * 0.72) * 4).rotate(-16.5).scale(dsx * mul * 0.79, dsy * mul * 0.88))
+  wg.globalAlpha = (0.16 + 0.06 * Math.sin(wt * 1.8)) * specBoost
+  wg.fillRect(rx0, ry0, rw, rh)
+
+  // ---- 4. MULTIPLY BY 1800x1000 MACRO DEPTH, BRIDGE SHADOWS & SUNLIT BANK LIGHTING ----
+  wg.setTransform(1, 0, 0, 1, 0, 0)
+  wg.globalAlpha = 1
+  const macW = groundMacro.naturalWidth, macH = groundMacro.naturalHeight
+  wg.globalCompositeOperation = 'multiply'
+  wg.drawImage(groundMacro, (rx0 / MW) * macW, (ry0 / MH) * macH, (rw / MW) * macW, (rh / MH) * macH, 0, 0, bw, bh)
+
+  // ---- 5. MASK STRICTLY TO PIXEL-ACCURATE RAGGED RIVER ANDUIN SHORELINE ----
+  wg.setTransform(1, 0, 0, 1, 0, 0)
+  wg.globalAlpha = 1
+  wg.globalCompositeOperation = 'destination-in'
+  const tmw = _waterState.totalMask.width, tmh = _waterState.totalMask.height
+  wg.drawImage(_waterState.totalMask, (rx0 / MW) * tmw, (ry0 / MH) * tmh, (rw / MW) * tmw, (rh / MH) * tmh, 0, 0, bw, bh)
+  wg.restore()
+
+  // ---- 6. BLIT WORLD-LOCKED ANIMATED RIVER ONTO MAIN CANVAS (under bridges, barges & wakes!) ----
+  c.save()
+  c.globalCompositeOperation = 'source-over'
+  c.globalAlpha = 1
+  c.drawImage(_waterState.buf, 0, 0, bw, bh, rx0, ry0, rw, rh)
   c.restore()
 }

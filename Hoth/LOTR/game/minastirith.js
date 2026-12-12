@@ -153,15 +153,17 @@ const MT_TOWER_SLOTS = [
   { id: 'wt3_se',     lvl: 3, wallIdx: 2, a:  1.04, wallIds: ['w3_se'],          startSauron: false, startGondor: false, label: 'Level 3 Citadel South Wall Tower' }
 ].map(ts => {
   const tier = MT_WALLS[ts.wallIdx]
-  // Seat tower flush into the outer fighting wall bastion line so base & parapet cornice fuse with the curved wall!
+  // Seat every round watchtower drum flush on the outer bastion line (matching MT_TREB_SLOTS!)
   const gateTurret = ts.id === 'wt1_gate_s' || ts.id === 'wt1_gate_n'
-  const r = gateTurret ? (tier.rIn + tier.rOut) / 2 + 14 : tier.rOut - 10
+  const r = (tier.rIn + tier.rOut) / 2 + 14
   const p = mtPt(r, ts.a)
   const workP = mtPt(tier.rIn - 28, ts.a)
+  const eBot = [0, 46, 126][ts.wallIdx] ?? 0
   return {
     ...ts, gateTurret,
     r, x: p.x, y: p.y,
     workX: workP.x, workY: workP.y,
+    eBot,
     elevBase: tier.elevTop,
     elevTop: tier.wallTop,
     dark: tier.dark
@@ -729,50 +731,87 @@ function drawGreatGate(ctx, u) {
   return true
 }
 
-// ---- SEAMLESSLY WALL-INTEGRATED GONDOR WATCHTOWER RENDERER (LEVEL 1 BLACK BASALT & LEVEL 2/3 WHITE LIMESTONE!) ----
+// ---- SEAMLESSLY WALL-INTEGRATED ROUND GONDOR WATCHTOWER RENDERER (ALL 3 TIERS, ZERO FLOATING DRUMS!) ----
 function drawWallWatchtower(ctx, u) {
   if (!u || !u.wallTowerSlotId) return false
   const ts = towerSlotById(u.wallTowerSlotId); if (!ts) return false
   const im = ts.dark ? mtArt.wtBlack : mtArt.wtWhite
   if (!im?.naturalWidth) return false
-  // Scale so tower body is ~94px wide (184px sprite incl. 18px margins -> w=116, h=272px)!
-  const w = ts.gateTurret ? 80 : 116, h = w * im.height / im.width
-  // Lock tower parapet cornice (0.620 * h from top) FLUSH to exact curved wall parapet height (ts.elevTop)!
-  // On Level 1 (elevTop=110), lower 105px basalt bastion drops straight down to ground level 0!
-  // On Levels 2 & 3, lower 105px limestone bastion fuses cleanly into the upper curved white wall!
-  const corniceY = ts.y - ts.elevTop + 14
+  const tier = MT_WALLS[ts.wallIdx]
+  // wt_wall_white.png is 240x584 (2.0 sprite px / world px -> drawn at w=120 world px):
+  //   srcY   0..272 (136 world px): round watchtower spire, parapet, hoarding & upper shaft
+  //   srcY 272..442 ( 85 world px): circular bastion drum top rim, machicolations & 3 arrow slits
+  //   srcY 442..508 ( 33 world px): plain lower ashlar plinth band (9-slice adaptive height!)
+  //   srcY 508..584 ( 38 world px): curved elliptical drum foot (ry = 26.8 world px)
+  const w = 120
+  const sY = im.naturalHeight / 584
+  const yTopPx = 272 * sY, yMidPx = 442 * sY, yBotPx = 508 * sY, imH = im.naturalHeight, imW = im.naturalWidth
+
+  // Lock circular bastion drum top rim FLUSH to exact curved wall parapet height (ts.elevTop)!
+  const corniceY = ts.y - ts.elevTop
   const dx = ts.x - w * 0.5
-  const dy = corniceY - 0.620 * h
+  const dy = corniceY - 136
+
+  // Ground the cylindrical drum base ALL THE WAY DOWN to the wall's exact ground/terrace foot curve!
+  const isOuter = Math.sin(ts.a) >= -0.20
+  let footCenterY
+  if (isOuter) {
+    const da = 38 / tier.rOut
+    const ywLo = mtPt(tier.rOut, ts.a + da).y - ts.eBot
+    const ywHi = mtPt(tier.rOut, ts.a - da).y - ts.eBot
+    const yFront = mtPt(tier.rOut + 8, ts.a).y - ts.eBot
+    footCenterY = Math.max(yFront, Math.max(ywLo, ywHi) - 2)
+  } else {
+    // Inner north-facing walls rest cleanly on the paved inner city terrace deck (elevBase)
+    footCenterY = ts.y - ts.elevBase + 4
+  }
+  const drumH = Math.max(54, footCenterY - corniceY)
+  const totalBottom = footCenterY + 38
 
   ctx.save()
   if (sel.includes(u)) {
     ctx.strokeStyle = '#7ae2ff'; ctx.fillStyle = '#70d8ff1c'; ctx.lineWidth = 2.0
-    ctx.beginPath(); ctx.ellipse(ts.x, dy + h * 0.96, 44, 21, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+    ctx.beginPath(); ctx.ellipse(ts.x, footCenterY + 8, 46, 23, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
   }
+
   function paintTower() {
     ctx.save()
-    if (ts.gateTurret && mtArt.gateBastion.naturalWidth) {
-      ctx.drawImage(mtArt.gateBastion, ts.x - 60, ts.y - 145, 120, 180)
-      // Seat the turret's projecting cornice on the top of the stone drum.
-      ctx.beginPath()
-      ctx.moveTo(dx, dy); ctx.lineTo(dx + w, dy)
-      ctx.lineTo(dx + w, dy + .558 * h); ctx.lineTo(dx + .5 * w, dy + .624 * h)
-      ctx.lineTo(dx, dy + .558 * h); ctx.closePath(); ctx.clip()
+    // 1. Grounded elliptical contact shadow seated ONLY on the ground/terrace beneath the drum foot!
+    const shGrad = ctx.createRadialGradient(ts.x - 6, footCenterY + 10, 12, ts.x - 6, footCenterY + 10, 52)
+    shGrad.addColorStop(0, 'rgba(18, 22, 28, 0.36)')
+    shGrad.addColorStop(0.68, 'rgba(18, 22, 28, 0.16)')
+    shGrad.addColorStop(1, 'rgba(18, 22, 28, 0)')
+    ctx.fillStyle = shGrad
+    ctx.beginPath(); ctx.ellipse(ts.x - 6, footCenterY + 10, 52, 26, 0, 0, Math.PI * 2); ctx.fill()
+
+    // 2. Seamless 9-slice vertical draw of our unified round watchtower + grounded circular bastion drum!
+    if (drumH >= 96) {
+      const midH = drumH - 85
+      // Upper round watchtower + drum rim + machicolations + 3 arrow slits (100% unstretched!)
+      ctx.drawImage(im, 0, 0, imW, yMidPx, dx, dy, w, 221)
+      // Lower plain ashlar plinth courses cleanly filling to exact wall ground level!
+      ctx.drawImage(im, 0, yMidPx, imW, yBotPx - yMidPx, dx, corniceY + 85 - 0.5, w, midH + 1.0)
+      // Curved elliptical stone drum foot seated flush at footCenterY!
+      ctx.drawImage(im, 0, yBotPx, imW, imH - yBotPx, dx, footCenterY - 0.5, w, 38.5)
+    } else {
+      // Compact inner north-terrace bastion (rests cleanly on terrace flagstones)
+      ctx.drawImage(im, 0, 0, imW, yTopPx, dx, dy, w, 136)
+      ctx.drawImage(im, 0, yTopPx, imW, yBotPx - yTopPx, dx, corniceY - 0.5, w, drumH + 1.0)
+      ctx.drawImage(im, 0, yBotPx, imW, imH - yBotPx, dx, footCenterY - 0.5, w, 38.5)
     }
-    ctx.drawImage(im, dx, dy, w, h)
     ctx.restore()
   }
+
   if (u.build) {
     ctx.globalAlpha = .36; paintTower(); ctx.globalAlpha = 1
     const prog = 1 - u.build / D[2][8]
-    const bottom = ts.gateTurret ? ts.y + 35 : dy + h
-    ctx.beginPath(); ctx.rect(ts.x - 65, bottom - (bottom - dy) * prog, 130, (bottom - dy) * prog + 2); ctx.clip()
+    ctx.beginPath(); ctx.rect(ts.x - 66, totalBottom - (totalBottom - dy) * prog, 132, (totalBottom - dy) * prog + 2); ctx.clip()
   }
   paintTower()
   ctx.restore()
 
   const mh = maxHp(u)
-  if (u.h < mh * 0.45 && typeof smoke === 'function') smoke(ts.x, dy + h * 0.42, u.id)
+  if (u.h < mh * 0.45 && typeof smoke === 'function') smoke(ts.x, dy + 110, u.id)
   if (sel.includes(u) || u.h < mh || u.build) {
     const l = 58, barY = dy - 8
     ctx.fillStyle = '#12171e'; ctx.fillRect(ts.x - l / 2 - 1, barY - 1, l + 2, 6)

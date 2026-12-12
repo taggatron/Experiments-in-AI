@@ -53,8 +53,7 @@ function arrowShieldEndpoint(u, slot) {
   // A missed catch passes the shield rim and ends on the exposed soldier.
   const a = slot ? shieldAnchor(u.k, w, h, slot, 1)
     : u.k === 23 ? {x: -.14 * w, y: -.84 * h} : {x: .075 * w, y: -.81 * h}
-  const breath = 1 + .006 * Math.sin(t * 2.2 + u.id)
-  return { x: u.x + shieldMirror(u) * a.x, y: u.y + terrainOffset(u) + h * .26 + a.y * breath }
+  return { x: u.x + shieldMirror(u) * a.x, y: u.y + terrainOffset(u) + h * .26 + a.y }
 }
 
 function shootGuardableArrow(attacker, target, damage, shot) {

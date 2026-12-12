@@ -840,42 +840,54 @@ def render_crenellated_parapet_arc(arr, r_outer, a0, a1, e_deck, mat_wall, mat_c
         a_m = (sa0 + sa1) * 0.5
         ca, sa = math.cos(a_m), math.sin(a_m)
         tx, ty = -sa, ca
-        sub_n = max(2, int(round((sa1 - sa0) * 48)))
+        sub_n = 10 if is_merlon else max(2, int(round((sa1 - sa0) * 48)))
 
-        def arc_pts(r, el, rev=False):
+        def merlon_el(t_u):
+            if not is_merlon:
+                return et
+            # Smooth rounded Gondorian arched-cap merlon profile (zero sharp 90-deg box corners!)
+            e_sh = eb + (et - eb) * 0.44
+            e_pk = et + 1.35
+            dome = math.sqrt(max(0.0, 1.0 - (2.0 * t_u - 1.0) ** 2))
+            return e_sh + (e_pk - e_sh) * dome
+
+        def arc_pts(r, el, rev=False, curved_top=False):
             rng_i = range(sub_n, -1, -1) if rev else range(sub_n + 1)
-            return [pt(r, sa0 + (sa1 - sa0) * (k / sub_n), el) for k in rng_i]
+            pts = []
+            for k in rng_i:
+                t_u = k / sub_n
+                e_k = merlon_el(t_u) if curved_top else el
+                pts.append(pt(r, sa0 + (sa1 - sa0) * t_u, e_k))
+            return pts
 
         # Inner / outer vertical face depending on which side faces the camera!
         if back_side:
-            # Camera sees INNER face of north-side parapet (facing south/inward: normal = (-ca, -sa, 0))
-            v_face = arc_pts(r_i, et, False) + arc_pts(r_i, eb, True)
-            n_v = (-ca, -sa, 0.04)
+            v_face = arc_pts(r_i, et, False, curved_top=is_merlon) + arc_pts(r_i, eb, True, curved_top=False)
+            n_v = (-ca, -sa, 0.06)
             u_off = (a_m + math.pi) * r_i * 4.5
         else:
-            # Camera sees OUTER face of south-side parapet (facing outward: normal = (ca, sa, 0))
-            v_face = arc_pts(r_o, et, False) + arc_pts(r_o, eb, True)
-            n_v = (ca, sa, 0.04)
+            v_face = arc_pts(r_o, et, False, curved_top=is_merlon) + arc_pts(r_o, eb, True, curved_top=False)
+            n_v = (ca, sa, 0.06)
             u_off = (a_m + math.pi) * r_o * 4.5
 
-        # Visible side-jamb reveal inside crenel gaps (only for raised merlons!)
+        # Visible side-jamb reveal inside crenel gaps (up to rounded shoulder height!)
         if is_merlon:
-            # Check both start endcap (normal = -T) and end endcap (normal = +T) for camera visibility (ny > 0)
-            p_ti0, p_to0 = pt(r_i, sa0, et), pt(r_o, sa0, et)
+            e_sh = eb + (et - eb) * 0.44
+            p_ti0, p_to0 = pt(r_i, sa0, e_sh), pt(r_o, sa0, e_sh)
             p_bi0, p_bo0 = pt(r_i, sa0, eb), pt(r_o, sa0, eb)
-            if -ty > 0.04:  # start jamb visible to camera!
+            if -ty > 0.04:
                 composite_pbr_poly(
                     arr, [p_ti0, p_to0, p_bo0, p_bi0], mat_wall,
-                    N_geom=(-tx, -ty, 0.05), T_u=(ca, sa, 0.0), T_v=(0.0, 0.0, -1.0),
+                    N_geom=(-tx, -ty, 0.06), T_u=(ca, sa, 0.0), T_v=(0.0, 0.0, -1.0),
                     uv_fn=lambda xx, yy, u0=u_off: (xx / sc * 4.5 + u0, yy / sc * 5.0),
                     ao_mul=0.88, aa_blur=0.25
                 )
-            p_ti1, p_to1 = pt(r_i, sa1, et), pt(r_o, sa1, et)
+            p_ti1, p_to1 = pt(r_i, sa1, e_sh), pt(r_o, sa1, e_sh)
             p_bi1, p_bo1 = pt(r_i, sa1, eb), pt(r_o, sa1, eb)
-            if ty > 0.04:  # end jamb visible to camera!
+            if ty > 0.04:
                 composite_pbr_poly(
                     arr, [p_ti1, p_to1, p_bo1, p_bi1], mat_wall,
-                    N_geom=(tx, ty, 0.05), T_u=(ca, sa, 0.0), T_v=(0.0, 0.0, -1.0),
+                    N_geom=(tx, ty, 0.06), T_u=(ca, sa, 0.0), T_v=(0.0, 0.0, -1.0),
                     uv_fn=lambda xx, yy, u0=u_off + 90: (xx / sc * 4.5 + u0, yy / sc * 5.0),
                     ao_mul=0.88, aa_blur=0.25
                 )
@@ -886,13 +898,13 @@ def render_crenellated_parapet_arc(arr, r_outer, a0, a1, e_deck, mat_wall, mat_c
             arr, v_face, mat_wall,
             N_geom=n_v, T_u=(tx, ty, 0.0), T_v=(0.0, 0.0, -1.0),
             uv_fn=lambda xx, yy, u0=u_off, yt=y_top_f: (xx / sc * 4.5 + u0, (yy - yt) / sc * 5.0 + 40.0),
-            shadow_fn=(lambda xx, yy, yt=y_top_f: 1.0 - 0.34 * np.exp(-(((yy - yt) / max(1.0, 3.0 * sc)) ** 2))) if is_merlon else None,
-            ao_mul=0.96, aa_blur=0.25
+            shadow_fn=(lambda xx, yy, yt=y_top_f: 1.0 - 0.28 * np.exp(-(((yy - yt) / max(1.0, 3.4 * sc)) ** 2))) if is_merlon else None,
+            ao_mul=0.96, aa_blur=0.28
         )
 
-        # Subtle vertical arrow-slit notch (meurtriere) carved into the center of sunlit front merlons (like 2.png!)
+        # Subtle vertical arrow-slit notch (meurtriere) carved into the center of sunlit front merlons
         if is_merlon and not back_side and merlon_h >= 9.5:
-            p_mt = pt(r_o + 0.3, a_m, et - 2.2)
+            p_mt = pt(r_o + 0.3, a_m, et - 2.0)
             p_mb = pt(r_o + 0.3, a_m, eb + 2.0)
             im_n = Image.fromarray(np.uint8(np.clip(arr, 0, 255)), 'RGBA')
             dr_n = ImageDraw.Draw(im_n)
@@ -901,21 +913,39 @@ def render_crenellated_parapet_arc(arr, r_outer, a0, a1, e_deck, mat_wall, mat_c
                       fill=(235, 228, 214, 140) if not is_black else (142, 150, 162, 130), width=max(1, int(round(0.8 * sc))))
             arr[:, :, :] = np.asarray(im_n, dtype=np.float32)
 
-        # Thick overhanging beveled stone coping slab on top!
-        ov = 0.9 if is_merlon else 0.4
-        top_poly = arc_pts(r_o + ov, et, False) + arc_pts(r_i - ov, et, True)
-        # Beveled top catches warm bright sky + sun light!
-        composite_pbr_poly(
-            arr, top_poly, mat_cap,
-            N_geom=(ca * 0.14, sa * 0.14, 0.99), T_u=(tx, ty, 0.0), T_v=(ca, sa, 0.0),
-            uv_fn=lambda xx, yy, u0=u_off: (xx / sc * 3.8 + u0, yy / sc * 3.8),
-            ao_mul=1.06 if not is_black else 1.12, aa_blur=0.22
-        )
+        # Smooth rounded arched stone coping cap wrapping softly over the merlon crown!
+        ov = 0.85 if is_merlon else 0.4
+        if is_merlon:
+            # Render the rounded arched coping in smooth curved facets so sunlight rolls over the domed cap!
+            for k in range(sub_n):
+                t0, t1 = k / sub_n, (k + 1) / sub_n
+                tm = 0.5 * (t0 + t1)
+                a_k0, a_k1 = sa0 + (sa1 - sa0) * t0, sa0 + (sa1 - sa0) * t1
+                e_k0, e_k1 = merlon_el(t0), merlon_el(t1)
+                quad = [pt(r_o + ov, a_k0, e_k0), pt(r_o + ov, a_k1, e_k1),
+                        pt(r_i - ov, a_k1, e_k1), pt(r_i - ov, a_k0, e_k0)]
+                # Curved dome normal tilts gently toward -T on left shoulder and +T on right shoulder
+                slope_t = (2.0 * tm - 1.0) * 0.58
+                n_cap = (ca * 0.14 + tx * slope_t, sa * 0.14 + ty * slope_t, max(0.55, math.sqrt(max(0.1, 1.0 - slope_t * slope_t))))
+                composite_pbr_poly(
+                    arr, quad, mat_cap,
+                    N_geom=n_cap, T_u=(tx, ty, 0.0), T_v=(ca, sa, 0.0),
+                    uv_fn=lambda xx, yy, u0=u_off: (xx / sc * 3.8 + u0, yy / sc * 3.8),
+                    ao_mul=1.06 if not is_black else 1.12, aa_blur=0.22
+                )
+        else:
+            top_poly = arc_pts(r_o + ov, et, False, curved_top=False) + arc_pts(r_i - ov, et, True, curved_top=False)
+            composite_pbr_poly(
+                arr, top_poly, mat_cap,
+                N_geom=(ca * 0.14, sa * 0.14, 0.99), T_u=(tx, ty, 0.0), T_v=(ca, sa, 0.0),
+                uv_fn=lambda xx, yy, u0=u_off: (xx / sc * 3.8 + u0, yy / sc * 3.8),
+                ao_mul=1.06 if not is_black else 1.12, aa_blur=0.22
+            )
 
-        # Crisp sunlit bevel highlight along top leading coping ridge!
+        # Crisp sunlit bevel highlight rolling along the smooth curved coping ridge!
         im_h = Image.fromarray(np.uint8(np.clip(arr, 0, 255)), 'RGBA')
         dr_h = ImageDraw.Draw(im_h)
-        ridge = arc_pts(r_o + ov * 0.6, et, False)
+        ridge = arc_pts(r_o + ov * 0.55, et, False, curved_top=is_merlon)
         hi_col = (250, 244, 232, 185) if not is_black else (172, 182, 196, 175)
         dr_h.line(ridge, fill=hi_col, width=max(1, int(round(1.1 * sc))))
         arr[:, :, :] = np.asarray(im_h, dtype=np.float32)
@@ -1880,56 +1910,14 @@ def build_mt_base(mat_white, mat_black, mat_pave, mat_marble, macro_noise):
     draw_tier(376, 188, E_L3, E_L2, is_black=False, wall_idx=2)
     draw_tier(204, 0,   E_L4, E_L3, is_black=False, wall_idx=3)
 
-    # 7. PALATIAL SCULPTED COURT OF THE FOUNTAIN ON LEVEL 4 SUMMIT!
+    # 7. Clean circular marble Citadel plinth ring at Level 4 center (Court of the Fountain now sits
+    # prominently right in front of the Citadel gate at the base of the Prow triangle extension!)
     cx_f, cy_f = lp(0, 0, E_L4)
-    rx_g, ry_g = 74.0 * SC, 74.0 * RY * SC
-    # Rich textured emerald White-Tree lawn inside circular beveled white-marble garden curb
-    lawn_m = Image.new('L', (BW, BH), 0)
-    ImageDraw.Draw(lawn_m).ellipse((cx_f - rx_g, cy_f - ry_g, cx_f + rx_g, cy_f + ry_g), fill=255)
-    lm = np.asarray(lawn_m, dtype=np.float32) / 255.0
-    ys_l, xs_l = np.where(lm > 0.01)
-    if len(ys_l):
-        dx_l = (xs_l - cx_f) / SC
-        dy_l = (ys_l - cy_f) / (RY * SC)
-        r_l = np.hypot(dx_l, dy_l)
-        n_l = sample_noise_bilinear(macro_noise, dx_l * 4.5, dy_l * 4.5)
-        n_l2 = sample_noise_bilinear(macro_noise, dx_l * 14.0, dy_l * 14.0)
-        sun_l = 0.84 + 0.28 * np.clip((dx_l / 74.0) * 0.5 + 0.5, 0.0, 1.0)
-        curb_ao = 1.0 - 0.34 * smoothstep(60.0, 74.0, r_l)
-        g_col = np.stack([
-            (72.0 + n_l * 12.0 + n_l2 * 7.0) * sun_l * curb_ao,
-            (104.0 + n_l * 14.0 + n_l2 * 9.0) * sun_l * curb_ao,
-            (58.0 + n_l * 8.0 + n_l2 * 5.0) * sun_l * curb_ao,
-        ], axis=-1)
-        arr[ys_l, xs_l] = alpha_over_arr(arr[ys_l, xs_l], np.clip(g_col, 0, 255), lm[ys_l, xs_l, None] * 0.94)
-
-    # Marble cross-walkways, sculpted beveled garden curb & turquoise fountain basin
-    for walk_pts in [
-        [(cx_f - rx_g, cy_f - 5.5 * SC), (cx_f + rx_g, cy_f - 5.5 * SC), (cx_f + rx_g, cy_f + 5.5 * SC), (cx_f - rx_g, cy_f + 5.5 * SC)],
-        [(cx_f - 6.5 * SC, cy_f - ry_g), (cx_f + 6.5 * SC, cy_f - ry_g), (cx_f + 6.5 * SC, cy_f + ry_g), (cx_f - 6.5 * SC, cy_f + ry_g)],
-    ]:
-        composite_pbr_poly(
-            arr, walk_pts, mat_marble, N_geom=(0.06, 0.03, 0.99), T_u=(1.0, 0.0, 0.0), T_v=(0.0, 1.0, 0.0),
-            uv_fn=lambda xx, yy: (xx / SC * 3.8, yy / SC * 3.8), ao_mul=1.06, aa_blur=0.25
-        )
     im_f = Image.fromarray(np.uint8(np.clip(arr, 0, 255)), 'RGBA')
     dr_f = ImageDraw.Draw(im_f)
-    # Beveled garden rim & fountain coping
-    dr_f.ellipse((cx_f - rx_g - 2 * SC, cy_f - ry_g - 1.5 * SC, cx_f + rx_g + 2 * SC, cy_f + ry_g + 1.5 * SC),
-                 outline=(118, 120, 118, 225), width=max(3, int(4.5 * SC)))
-    dr_f.ellipse((cx_f - rx_g, cy_f - ry_g - 1.0 * SC, cx_f + rx_g, cy_f + ry_g - 1.0 * SC),
-                 outline=(246, 240, 226, 240), width=max(2, int(2.6 * SC)))
-    # Fountain outer stone step + carved marble basin + deep shimmering azure water
-    dr_f.ellipse((cx_f - 28 * SC, cy_f - 20.5 * SC, cx_f + 28 * SC, cy_f + 20.5 * SC),
-                 fill=(218, 212, 200, 255), outline=(104, 106, 108, 235), width=max(2, int(2.2 * SC)))
-    dr_f.ellipse((cx_f - 22 * SC, cy_f - 16 * SC, cx_f + 22 * SC, cy_f + 16 * SC),
-                 fill=(238, 232, 218, 255), outline=(132, 134, 132, 235), width=max(2, int(2.0 * SC)))
-    dr_f.ellipse((cx_f - 17 * SC, cy_f - 12.2 * SC, cx_f + 17 * SC, cy_f + 12.2 * SC),
-                 fill=(58, 128, 152, 252), outline=(42, 68, 84, 210), width=max(1, int(1.5 * SC)))
-    dr_f.ellipse((cx_f - 10 * SC, cy_f - 7.5 * SC, cx_f + 12 * SC, cy_f + 6.5 * SC),
-                 fill=(102, 178, 198, 170))
-    dr_f.ellipse((cx_f - 3.5 * SC, cy_f - 3.0 * SC, cx_f + 4.5 * SC, cy_f + 2.5 * SC),
-                 fill=(215, 244, 252, 210))
+    rx_p, ry_p = 94.0 * SC, 94.0 * RY * SC
+    dr_f.ellipse((cx_f - rx_p, cy_f - ry_p, cx_f + rx_p, cy_f + ry_p),
+                 outline=(152, 150, 142, 170), width=max(2, int(2.6 * SC)))
     arr = np.asarray(im_f, dtype=np.float32)
 
     # 8. MONUMENTAL 2X-SUPERSAMPLED 3D GONDORIAN GRAND STAIRWAYS (sorted back-to-front in world Y!)
@@ -2375,6 +2363,73 @@ def build_mt_prow_stepped(mat_white, mat_pave, mat_marble, mat_granite, macro_no
         uv_fn=lambda xx, yy: (xx / sc_hi * 4.0, yy / sc_hi * 4.0), ao_mul=1.06, aa_blur=0.3
     )
 
+    # ---- PALATIAL COURT OF THE FOUNTAIN AT THE BASE OF THE PROW (TRIANGLE EXTENSION)! ----
+    # Positioned cleanly at al=166 directly in front of the Citadel's arched doorway (unobstructed!)
+    # with emerald grass lawn, Prow-aligned marble cross-walkways (+), circular marble curb & turquoise fountain!
+    cf_al = 166.0
+    cf_el = E_L4 + ((cf_al - prow_base) / 480.0) * 5.0
+    cx_f, cy_f = prow_pt(cf_al, 0.0, cf_el)
+    r_garden_w = 34.0
+    rx_g, ry_g = r_garden_w * sc_hi, r_garden_w * RY * sc_hi
+    lawn_m = Image.new('L', (cw_hi, ch_hi), 0)
+    ImageDraw.Draw(lawn_m).ellipse((cx_f - rx_g, cy_f - ry_g, cx_f + rx_g, cy_f + ry_g), fill=255)
+    lawn_m = lawn_m.filter(ImageFilter.GaussianBlur(radius=0.6))
+    lm = np.asarray(lawn_m, dtype=np.float32) / 255.0
+    ys_l, xs_l = np.where(lm > 0.01)
+    if len(ys_l):
+        dx_l = (xs_l - cx_f) / sc_hi
+        dy_l = (ys_l - cy_f) / (RY * sc_hi)
+        r_l = np.hypot(dx_l, dy_l)
+        n_l = sample_noise_bilinear(macro_noise, dx_l * 6.5, dy_l * 6.5)
+        n_l2 = sample_noise_bilinear(macro_noise, dx_l * 18.0, dy_l * 18.0)
+        sun_l = 0.85 + 0.28 * np.clip((dx_l / r_garden_w) * 0.5 + 0.5, 0.0, 1.0)
+        curb_ao = 1.0 - 0.34 * smoothstep(r_garden_w * 0.80, r_garden_w, r_l)
+        g_col = np.stack([
+            (74.0 + n_l * 13.0 + n_l2 * 8.0) * sun_l * curb_ao,
+            (110.0 + n_l * 15.0 + n_l2 * 10.0) * sun_l * curb_ao,
+            (60.0 + n_l * 9.0 + n_l2 * 5.0) * sun_l * curb_ao,
+        ], axis=-1)
+        arr[ys_l, xs_l] = alpha_over_arr(arr[ys_l, xs_l], np.clip(g_col, 0, 255), lm[ys_l, xs_l, None] * 0.96)
+
+    # Prow-aligned marble cross-walkways (+) connecting Citadel gate cleanly through the garden!
+    w_hw = 4.2
+    cross_along = [
+        prow_pt(cf_al - r_garden_w, -w_hw, cf_el),
+        prow_pt(cf_al + r_garden_w, -w_hw, cf_el),
+        prow_pt(cf_al + r_garden_w,  w_hw, cf_el),
+        prow_pt(cf_al - r_garden_w,  w_hw, cf_el),
+    ]
+    cross_perp = [
+        prow_pt(cf_al - w_hw, -r_garden_w, cf_el),
+        prow_pt(cf_al + w_hw, -r_garden_w, cf_el),
+        prow_pt(cf_al + w_hw,  r_garden_w, cf_el),
+        prow_pt(cf_al - w_hw,  r_garden_w, cf_el),
+    ]
+    for walk_pts in (cross_along, cross_perp):
+        composite_pbr_poly(
+            arr, walk_pts, mat_marble, N_geom=(0.06, 0.03, 0.99), T_u=(cos_a, sin_a, 0.0), T_v=(nx_v, ny_v, 0.0),
+            uv_fn=lambda xx, yy: (xx / sc_hi * 3.8, yy / sc_hi * 3.8), ao_mul=1.08, aa_blur=0.3
+        )
+    im_cf = Image.fromarray(np.uint8(np.clip(arr, 0, 255)), 'RGBA')
+    dr_cf = ImageDraw.Draw(im_cf)
+    # Beveled white-marble circular garden curb
+    dr_cf.ellipse((cx_f - rx_g - 1.8 * sc_hi, cy_f - ry_g - 1.3 * sc_hi, cx_f + rx_g + 1.8 * sc_hi, cy_f + ry_g + 1.3 * sc_hi),
+                  outline=(118, 120, 118, 230), width=max(2, int(3.2 * sc_hi)))
+    dr_cf.ellipse((cx_f - rx_g, cy_f - ry_g - 0.8 * sc_hi, cx_f + rx_g, cy_f + ry_g - 0.8 * sc_hi),
+                  outline=(248, 242, 228, 245), width=max(2, int(2.0 * sc_hi)))
+    # Sculpted circular marble fountain basin & shimmering azure water right at cross center!
+    dr_cf.ellipse((cx_f - 14.5 * sc_hi, cy_f - 10.2 * sc_hi, cx_f + 14.5 * sc_hi, cy_f + 10.2 * sc_hi),
+                  fill=(220, 214, 202, 255), outline=(104, 106, 108, 235), width=max(2, int(1.8 * sc_hi)))
+    dr_cf.ellipse((cx_f - 11.4 * sc_hi, cy_f - 8.0 * sc_hi, cx_f + 11.4 * sc_hi, cy_f + 8.0 * sc_hi),
+                  fill=(242, 236, 222, 255), outline=(136, 138, 136, 235), width=max(1, int(1.5 * sc_hi)))
+    dr_cf.ellipse((cx_f - 8.8 * sc_hi, cy_f - 6.2 * sc_hi, cx_f + 8.8 * sc_hi, cy_f + 6.2 * sc_hi),
+                  fill=(56, 132, 158, 252), outline=(40, 68, 86, 210), width=max(1, int(1.2 * sc_hi)))
+    dr_cf.ellipse((cx_f - 5.2 * sc_hi, cy_f - 3.8 * sc_hi, cx_f + 6.0 * sc_hi, cy_f + 3.4 * sc_hi),
+                  fill=(108, 186, 206, 175))
+    dr_cf.ellipse((cx_f - 2.0 * sc_hi, cy_f - 1.6 * sc_hi, cx_f + 2.4 * sc_hi, cy_f + 1.4 * sc_hi),
+                  fill=(224, 248, 255, 225))
+    arr = np.asarray(im_cf, dtype=np.float32)
+
     prow_par_start = prow_base + 54.0
     def draw_prow_parapet(side_sgn):
         thick = 6.8
@@ -2393,25 +2448,48 @@ def build_mt_prow_stepped(mat_white, mat_pave, mat_marble, mat_granite, macro_no
                            uv_fn=lambda xx, yy: (xx / sc_hi * 4.0, yy / sc_hi * 4.0), ao_mul=1.06, aa_blur=0.22)
 
         step_al = 22.0
+        sub_m = 10
         for al in np.arange(prow_par_start + 8.0, prow_tip - 8.0, step_al):
-            al0, al1 = float(al), float(al + 12.5)
-            f0 = (al0 - prow_base) / 480.0
-            f1 = (al1 - prow_base) / 480.0
-            el0, el1 = E_L4 + f0 * 5.0, E_L4 + f1 * 5.0
-            hw0, hw1 = prow_hw_scalar(al0), prow_hw_scalar(al1)
-            q_bo0, q_bo1 = prow_pt(al0, side_sgn * hw0, el0 + sill_h), prow_pt(al1, side_sgn * hw1, el1 + sill_h)
-            q_to0, q_to1 = prow_pt(al0, side_sgn * hw0, el0 + sill_h + mer_h), prow_pt(al1, side_sgn * hw1, el1 + sill_h + mer_h)
-            q_ti0, q_ti1 = prow_pt(al0, side_sgn * (hw0 - thick), el0 + sill_h + mer_h), prow_pt(al1, side_sgn * (hw1 - thick), el1 + sill_h + mer_h)
-            q_bi0, q_bi1 = prow_pt(al0, side_sgn * (hw0 - thick), el0 + sill_h), prow_pt(al1, side_sgn * (hw1 - thick), el1 + sill_h)
-            composite_pbr_poly(arr, [q_ti1, q_to1, q_bo1, q_bi1], mat_white, N_geom=(cos_a, sin_a, 0.04), T_u=(nx_v, ny_v, 0.0), T_v=(0.0, 0.0, -1.0),
-                               uv_fn=lambda xx, yy: (xx / sc_hi * 4.5, yy / sc_hi * 5.0), ao_mul=0.92, aa_blur=0.20)
-            f_face = [q_to0, q_to1, q_bo1, q_bo0] if side_sgn > 0 else [q_ti0, q_ti1, q_bi1, q_bi0]
-            composite_pbr_poly(arr, f_face, mat_white, N_geom=n_face_p if side_sgn > 0 else (-n_face_p[0], -n_face_p[1], 0.04),
+            al0, al1 = float(al), float(al + 12.8)
+            def prow_mer_pt(t_u, is_inner=False, is_base=False):
+                ak = al0 + (al1 - al0) * t_u
+                fk = (ak - prow_base) / 480.0
+                ek = E_L4 + fk * 5.0 + sill_h
+                if not is_base:
+                    dome = math.sqrt(max(0.0, 1.0 - (2.0 * t_u - 1.0) ** 2))
+                    ek += mer_h * 0.44 + (mer_h * 0.56 + 1.1) * dome
+                hwk = prow_hw_scalar(ak) - (thick if is_inner else 0.0)
+                return prow_pt(ak, side_sgn * hwk, ek)
+
+            # Side end-jamb up to rounded shoulder
+            e_sh1 = E_L4 + ((al1 - prow_base) / 480.0) * 5.0 + sill_h + mer_h * 0.44
+            hw1 = prow_hw_scalar(al1)
+            q_bo1 = prow_pt(al1, side_sgn * hw1, E_L4 + ((al1 - prow_base) / 480.0) * 5.0 + sill_h)
+            q_bi1 = prow_pt(al1, side_sgn * (hw1 - thick), E_L4 + ((al1 - prow_base) / 480.0) * 5.0 + sill_h)
+            q_so1 = prow_pt(al1, side_sgn * hw1, e_sh1)
+            q_si1 = prow_pt(al1, side_sgn * (hw1 - thick), e_sh1)
+            composite_pbr_poly(arr, [q_si1, q_so1, q_bo1, q_bi1], mat_white, N_geom=(cos_a, sin_a, 0.05), T_u=(nx_v, ny_v, 0.0), T_v=(0.0, 0.0, -1.0),
+                               uv_fn=lambda xx, yy: (xx / sc_hi * 4.5, yy / sc_hi * 5.0), ao_mul=0.92, aa_blur=0.22)
+
+            # Smooth rounded-arch front masonry face
+            top_f = [prow_mer_pt(k / sub_m, is_inner=(side_sgn < 0), is_base=False) for k in range(sub_m + 1)]
+            bot_f = [prow_mer_pt(k / sub_m, is_inner=(side_sgn < 0), is_base=True) for k in range(sub_m, -1, -1)]
+            composite_pbr_poly(arr, top_f + bot_f, mat_white,
+                               N_geom=n_face_p if side_sgn > 0 else (-n_face_p[0], -n_face_p[1], 0.06),
                                T_u=(cos_a, sin_a, 0.0), T_v=(0.0, 0.0, -1.0),
-                               uv_fn=lambda xx, yy: (xx / sc_hi * 4.5, yy / sc_hi * 5.0), ao_mul=0.96, aa_blur=0.20)
-            composite_pbr_poly(arr, [q_to0, q_to1, q_ti1, q_ti0], mat_marble, N_geom=(0.06, 0.03, 0.99),
-                               T_u=(cos_a, sin_a, 0.0), T_v=(nx_v, ny_v, 0.0),
-                               uv_fn=lambda xx, yy: (xx / sc_hi * 4.0, yy / sc_hi * 4.0), ao_mul=1.08, aa_blur=0.20)
+                               uv_fn=lambda xx, yy: (xx / sc_hi * 4.5, yy / sc_hi * 5.0), ao_mul=0.96, aa_blur=0.24)
+
+            # Curved domed marble coping cap wrapping over the rounded merlon crown!
+            for k in range(sub_m):
+                t0, t1 = k / sub_m, (k + 1) / sub_m
+                tm = 0.5 * (t0 + t1)
+                quad = [prow_mer_pt(t0, False, False), prow_mer_pt(t1, False, False),
+                        prow_mer_pt(t1, True, False), prow_mer_pt(t0, True, False)]
+                sl_t = (2.0 * tm - 1.0) * 0.55
+                n_cap = (0.06 + cos_a * sl_t, 0.03 + sin_a * sl_t, max(0.58, math.sqrt(max(0.1, 1.0 - sl_t * sl_t))))
+                composite_pbr_poly(arr, quad, mat_marble, N_geom=n_cap,
+                                   T_u=(cos_a, sin_a, 0.0), T_v=(nx_v, ny_v, 0.0),
+                                   uv_fn=lambda xx, yy: (xx / sc_hi * 4.0, yy / sc_hi * 4.0), ao_mul=1.08, aa_blur=0.20)
 
     draw_prow_parapet(-1)
     draw_prow_parapet(+1)

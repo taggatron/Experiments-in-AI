@@ -12,7 +12,7 @@ const D = [
   // Good Buildings (0..7) — sized crisply to fit Levels 1, 2, 3 & 4 Summit of Multi-Level Minas Tirith!
   ['Minas Tirith Citadel', 238, 2600, 0, 0, 0, 0, 0, 0],           // 0 (Level 4 Summit + Tower of Ecthelion!)
   ['The Great Gate',       218, 1450, 0, 210, 18, 160, 100, 12],   // 1 (Outer Black Wall Breach)
-  ['Gondor Watchtower',     76,  520, 0, 320, 26, 95, 60, 7],      // 2
+  ['Gondor Watchtower',     84,  520, 0, 320, 26, 95, 60, 7],      // 2
   ['Gondor Barracks',      138,  950, 0, 0, 0, 120, 60, 10],       // 3
   ['Archery Range',        134,  850, 0, 0, 0, 115, 55, 9],        // 4
   ['Stables of Rohan',     144,  950, 0, 0, 0, 150, 80, 11],       // 5
@@ -1263,8 +1263,8 @@ function makeGroundTile(col, row, density) {
   const tile = document.createElement('canvas'), side = groundLayer.width
   tile.width = tile.height = side
   const g = tile.getContext('2d'), sw = side / density
-  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'
-  groundCtx.imageSmoothingEnabled = true; groundCtx.imageSmoothingQuality = 'high'
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'low'
+  groundCtx.imageSmoothingEnabled = true; groundCtx.imageSmoothingQuality = 'low'
   const pats = density <= 0.5 ? groundPatternMips[3] : density <= 1 ? groundPatternMips[2] : density <= 2 ? groundPatternMips[1] : groundPatternMips[0]
   const x = (col * groundTilePixels - groundBorder) / density, y = (row * groundTilePixels - groundBorder) / density
   const mw = groundCoverage.naturalWidth / cols
@@ -1335,7 +1335,7 @@ function makeGroundTile(col, row, density) {
     for (let pi = 0; pi < GROUND_PROPS.length; pi++) {
       const pr = GROUND_PROPS[pi]
       const px = pr[0], py = pr[1], kind = pr[2], sz = pr[3], flip = pr[4]
-      const hr = sz * 0.75
+      const hr = sz * 1.15
       if (px + hr < x || px - hr > x + sw || py + hr < y || py - hr > y + sw) continue
       // Grounded isometric soft contact shadow cast slightly WNW matching Pelennor sunlight!
       g.fillStyle = 'rgba(20, 24, 14, 0.28)'
@@ -1422,6 +1422,13 @@ const shadows = []
 function shadow(u) {
   if (u.ragdoll && typeof drawRagdollShadow === 'function') { drawRagdollShadow(c, u.ragdoll, 1); return }
   const k = u.k, a = art[k], w = D[k][1]; if (!a?.naturalWidth || k === 37 || k === 38 || k === 1 || (k === 2 && u.wallTowerSlotId)) return
+  if (k === 0) {
+    // Grounded elliptical contact shadow directly beneath Minas Tirith Citadel (never smears over the Prow garden!)
+    c.save()
+    c.fillStyle = 'rgba(20, 24, 28, 0.26)'
+    c.beginPath(); c.ellipse(u.x - 10, u.y + terrainOffset(u) + 12, w * .44, w * .27, 0, 0, Math.PI * 2); c.fill()
+    c.restore(); return
+  }
   if (!isFlying(u) && !shadows[k]) {
     const b = document.createElement('canvas'); b.width = a.width; b.height = a.height
     const g = b.getContext('2d'); g.drawImage(a, 0, 0)

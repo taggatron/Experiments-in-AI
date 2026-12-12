@@ -207,9 +207,7 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
     const swinging = beat >= 0 && beat < 1
     const loco = stepSauronLocomotion(u, simT, swinging)
     const hasMotion = !!motionArt(39)?.naturalWidth
-    const breathWeight = loco.mode === 'idle' ? 1 : loco.mode === 'start' ? Math.max(0, 1 - loco.p * 2.5) : loco.mode === 'stop' ? clamp((loco.p - .55) / .45, 0, 1) : 0
-    // Slow menacing armored breathing anchored firmly at his steel sabatons when idle / settling
-    if (!swinging && breathWeight > .001) ctx.scale(1, 1 + .005 * breathWeight * Math.sin(simT * 1.9 + u.id))
+    // Keep Sauron completely rigid (zero vertical scale squishing!)
     const drawSauron = () => {
       if (hasMotion) {
         if (swinging) paintMotionFrame(ctx, 39, beat, -w / 2, -h, w, h, true)
@@ -266,8 +264,7 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
       }
       step = moving ? gait : Math.min(Math.ceil(gait * 2) / 2, gait + (simT - motion.lastStepAt) * 2)
     }
-    // Keep idle breathing anchored at the feet.
-    ctx.scale(1, 1 + .006 * (1 - walk) * Math.sin(simT * 2.2 + u.id))
+    // Keep idle soldiers strictly rigid (zero vertical scale squishing!)
     const drawPose = () => {
       if (guarding) paintGuardFrame(ctx, k, lift, w, h)
       else if (action) paintMotionFrame(ctx, k, working ? hammer : weapon ? clipPhase : swingAge / duration, -w/2, -h, w, h, true)
@@ -334,7 +331,6 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
     const dir = u.enemy ? -1 : 1
     ctx.translate(dir * swingF * w * .035, -walk * h * lift)
     ctx.rotate(walk * Math.sin(radians) * (horse ? .024 : .009) - dir * swingF * .035)
-    ctx.scale(1, 1 + (1 - walk) * Math.sin(simT * 1.9 + u.id) * .006)
     const paintPose = () => paintGroundGait(ctx, k, a, walk, gait, w, h)
     paintPose()
     if (u.flash > .45) {

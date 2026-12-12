@@ -445,6 +445,13 @@ def build_props_and_placements(weights):
     sheet = Image.new("RGBA", (cell * 4, cell), (0, 0, 0, 0))
     for i, (qim, is_plant) in enumerate(quads):
         keyed = chroma_key_prop(qim, keep_olive_plants=is_plant)
+        # Warm-grade stone props slightly so they sit naturally in Pelennor golden sunlight!
+        if not is_plant:
+            ka = np.asarray(keyed, dtype=np.float32)
+            ka[:, :, 0] = np.clip(ka[:, :, 0] * 1.04, 0, 255)
+            ka[:, :, 1] = np.clip(ka[:, :, 1] * 1.00, 0, 255)
+            ka[:, :, 2] = np.clip(ka[:, :, 2] * 0.89, 0, 255)
+            keyed = Image.fromarray(np.uint8(ka), "RGBA")
         a = np.asarray(keyed)[:, :, 3]
         ys, xs = np.where(a > 16)
         x0, y0, x1, y1 = max(0, int(xs.min()) - 4), max(0, int(ys.min()) - 4), min(keyed.width, int(xs.max()) + 5), min(keyed.height, int(ys.max()) + 5)
@@ -467,12 +474,13 @@ def build_props_and_placements(weights):
     # Avoids Minas Tirith city amphitheatre, River Anduin water, roads & spawn points!
     cells = load_terrain_cells()
     w_road = weights[3]
+    w_scorch = weights[4]
     w_pave = weights[6]
     w_shingle = weights[7]
     rng = np.random.default_rng(4096)
     props = []
 
-    def is_clear(x, y, min_dist=180):
+    def is_clear(x, y, min_dist=200):
         if x < 140 or x > MW - 140 or y < 140 or y > MH - 140:
             return False
         if np.hypot((x - 2000) / 1.05, (y - 1070) / 0.78) < 920:
@@ -483,7 +491,7 @@ def build_props_and_placements(weights):
             return False
         mx = int(np.clip(x / MW * COV_W, 0, COV_W - 1))
         my = int(np.clip(y / MH * COV_H, 0, COV_H - 1))
-        if w_road[my, mx] > 0.35:
+        if w_road[my, mx] > 0.30 or w_scorch[my, mx] > 0.12:
             return False
         for px, py, _, _, _ in props:
             if np.hypot(x - px, y - py) < min_dist:
@@ -514,11 +522,11 @@ def build_props_and_placements(weights):
 
     # 3. Natural Pelennor scrub bushes & reed tufts along hillsides, trenches & Mordor east bank!
     for _ in range(240):
-        if len(props) >= 92:
+        if len(props) >= 54:
             break
         x = float(rng.uniform(180, MW - 180))
         y = float(rng.uniform(180, MH - 180))
-        if not is_clear(x, y, 255):
+        if not is_clear(x, y, 340):
             continue
         mx = int(np.clip(x / MW * COV_W, 0, COV_W - 1))
         my = int(np.clip(y / MH * COV_H, 0, COV_H - 1))
