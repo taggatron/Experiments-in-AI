@@ -2965,8 +2965,8 @@ def main():
     print('Rendering 2x-supersampled AAA curved wall atlas & Trebuchet bastions (mt_walls.png)...')
     atlas_im, meta = build_wall_atlas(mat_white, mat_black, mat_pave, mat_marble, macro_noise, prow_meta=prow_meta)
 
-    # Composite live preview DIRECTLY onto world.jpg at MT=(2000, 1070)!
-    world_im = Image.open(GAME_DIR / 'world.jpg').convert('RGBA')
+    # Composite live preview DIRECTLY onto terrain backdrop at MT=(2000, 1070)!
+    world_im = Image.open(RAW_DIR / 'world_painted_backup.jpg' if (RAW_DIR / 'world_painted_backup.jpg').exists() else GAME_DIR / 'world.jpg').convert('RGBA')
     mt_wx, mt_wy = 2000.0, 1070.0
     crop_w0 = (int(mt_wx - 1150), int(mt_wy - 900), int(mt_wx + 1150), int(mt_wy + 820))
     bg_world = world_im.crop(crop_w0)

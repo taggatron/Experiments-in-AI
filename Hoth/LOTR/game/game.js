@@ -3,7 +3,6 @@ const MW = 7200, MH = 4000, mx = 420 / MW, my = 240 / MH
 const $ = id => document.getElementById(id)
 const field = $('field'), c = field.getContext('2d', { alpha: false }), m = $('map').getContext('2d', { alpha: false })
 const img = src => Object.assign(new Image(), { src: typeof embeddedArt === 'undefined' ? src : embeddedArt[src] })
-const land = img('world.jpg')
 const art = Array.from({ length: 40 }, (_, i) => img(i + '.png'))
 const eagleArt = img('eagle.png'), wagonArt = img('wagon.png'), corsairArt = img('corsair.png'), ironIconArt = img('iron-ingot.png')
 
@@ -1186,69 +1185,92 @@ function performUnitAttack(u, target, friends, enemies) {
   }
 }
 
-// Static camera-space terrain backdrop cache (world.jpg + mt_base.png) for single-blit 60+ FPS rendering!
+// Static camera-space terrain backdrop cache (10-biome tile splat + Mount Mindolluin + mt_base.png — ZERO world.jpg!)
 const bgCache = document.createElement('canvas')
 const bgCtx = bgCache.getContext('2d', { alpha: false })
 const groundMaterials = img('ground_materials.webp'), groundCoverage = img('ground_coverage.png')
+const groundMacro = img('ground_macro.webp'), groundMini = img('ground_mini.webp')
+const mindolluinArt = img('mt_mindolluin.webp'), groundPropsArt = img('ground_props.webp')
 const groundLayer = document.createElement('canvas'), groundCtx = groundLayer.getContext('2d')
-const groundPatterns = [], groundTiles = new Map()
-const groundTilePixels = 384, groundBorder = 2, groundTileLimit = 128
-const GROUND_ATLAS_COLS = 4, GROUND_ATLAS_ROWS = 2
-const GROUND_BIOME_SCALES = [
-  [.21, .15], [.24, .17], [.19, .125], [.20, .14],
-  [.24, .17], [.20, .14], [.17, .12],  [.28, .19]
-]
+const groundPatternMips = [], groundTiles = new Map()
+const groundTilePixels = 384, groundBorder = 2, groundTileLimit = 192
 const GROUND_MASK_W = 72, GROUND_MASK_H = 40
 let groundBiomeBits = null
 
 function groundAssetsReady() {
-  return land.complete && land.naturalWidth > 0 && groundMaterials.complete && groundMaterials.naturalWidth > 0 &&
-    groundCoverage.complete && groundCoverage.naturalWidth > 0
+  return groundMaterials.complete && groundMaterials.naturalWidth > 0 &&
+    groundCoverage.complete && groundCoverage.naturalWidth > 0 &&
+    groundMacro.complete && groundMacro.naturalWidth > 0 &&
+    groundPropsArt.complete && groundPropsArt.naturalWidth > 0
 }
 
 function prepareGroundPatterns() {
-  if (groundPatterns.length) return
-  const w = groundMaterials.naturalWidth / GROUND_ATLAS_COLS
-  const h = groundMaterials.naturalHeight / GROUND_ATLAS_ROWS
-  const nBiomes = GROUND_ATLAS_COLS * GROUND_ATLAS_ROWS
+  if (groundPatternMips.length) return
+  const cols = typeof GROUND_ATLAS_COLS !== 'undefined' ? GROUND_ATLAS_COLS : 5
+  const rows = typeof GROUND_ATLAS_ROWS !== 'undefined' ? GROUND_ATLAS_ROWS : 2
+  const w = groundMaterials.naturalWidth / cols
+  const h = groundMaterials.naturalHeight / rows
+  const nBiomes = cols * rows
+  // Pre-filter 4 power-of-two mip tiers (768 -> 384 -> 192 -> 96) per biome with exact scale
+  // compensation (x1, x2, x4, x8) so world UVs stay locked while eliminating Canvas2D pattern aliasing!
+  const mipScales = [1, 2, 4, 8]
+  for (let m = 0; m < mipScales.length; m++) groundPatternMips.push([])
   for (let i = 0; i < nBiomes; i++) {
-    const col = i % GROUND_ATLAS_COLS, row = (i / GROUND_ATLAS_COLS) | 0
-    const tile = document.createElement('canvas')
-    tile.width = w; tile.height = h
-    tile.getContext('2d').drawImage(groundMaterials, col * w, row * h, w, h, 0, 0, w, h)
-    const pattern = groundCtx.createPattern(tile, 'repeat')
+    const col = i % cols, row = (i / cols) | 0
     const [sx, sy] = GROUND_BIOME_SCALES[i]
-    pattern.setTransform(new DOMMatrix().scale(sx, sy))
-    groundPatterns.push(pattern)
+    let src = document.createElement('canvas')
+    src.width = w; src.height = h
+    src.getContext('2d').drawImage(groundMaterials, col * w, row * h, w, h, 0, 0, w, h)
+    for (let m = 0; m < mipScales.length; m++) {
+      if (m > 0) {
+        const next = document.createElement('canvas')
+        next.width = Math.max(32, src.width >> 1)
+        next.height = Math.max(32, src.height >> 1)
+        const ng = next.getContext('2d')
+        ng.imageSmoothingEnabled = true
+        ng.imageSmoothingQuality = 'high'
+        ng.drawImage(src, 0, 0, src.width, src.height, 0, 0, next.width, next.height)
+        src = next
+      }
+      const pattern = groundCtx.createPattern(src, 'repeat')
+      const mul = mipScales[m]
+      pattern.setTransform(new DOMMatrix().scale(sx * mul, sy * mul))
+      groundPatternMips[m].push(pattern)
+    }
   }
-  // Build fast 72x40 active-biome bitmask ONCE so makeGroundTile skips empty biomes in O(1)!
+  // Build fast 72x40 active-biome 16-bit bitmask ONCE so makeGroundTile skips empty biomes in O(1)!
   const probe = document.createElement('canvas')
   probe.width = GROUND_MASK_W; probe.height = GROUND_MASK_H
   const pg = probe.getContext('2d', { willReadFrequently: true })
-  const mw = groundCoverage.naturalWidth / GROUND_ATLAS_COLS
-  const mh = groundCoverage.naturalHeight / GROUND_ATLAS_ROWS
-  groundBiomeBits = new Uint8Array(GROUND_MASK_W * GROUND_MASK_H)
+  const mw = groundCoverage.naturalWidth / cols
+  const mh = groundCoverage.naturalHeight / rows
+  groundBiomeBits = new Uint16Array(GROUND_MASK_W * GROUND_MASK_H)
   for (let i = 0; i < nBiomes; i++) {
-    const col = i % GROUND_ATLAS_COLS, row = (i / GROUND_ATLAS_COLS) | 0
+    const col = i % cols, row = (i / cols) | 0
     pg.clearRect(0, 0, GROUND_MASK_W, GROUND_MASK_H)
     pg.drawImage(groundCoverage, col * mw, row * mh, mw, mh, 0, 0, GROUND_MASK_W, GROUND_MASK_H)
     const data = pg.getImageData(0, 0, GROUND_MASK_W, GROUND_MASK_H).data
     const bit = 1 << i
     for (let p = 0; p < groundBiomeBits.length; p++) {
-      if (data[p * 4 + 3] > 6) groundBiomeBits[p] |= bit
+      if (data[p * 4 + 3] > 5) groundBiomeBits[p] |= bit
     }
   }
   groundLayer.width = groundLayer.height = groundTilePixels + 2 * groundBorder
 }
 
 function makeGroundTile(col, row, density) {
+  const cols = GROUND_ATLAS_COLS, rows = GROUND_ATLAS_ROWS
   const tile = document.createElement('canvas'), side = groundLayer.width
   tile.width = tile.height = side
   const g = tile.getContext('2d'), sw = side / density
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'
+  groundCtx.imageSmoothingEnabled = true; groundCtx.imageSmoothingQuality = 'high'
+  const pats = density <= 0.5 ? groundPatternMips[3] : density <= 1 ? groundPatternMips[2] : density <= 2 ? groundPatternMips[1] : groundPatternMips[0]
   const x = (col * groundTilePixels - groundBorder) / density, y = (row * groundTilePixels - groundBorder) / density
-  const mw = groundCoverage.naturalWidth / GROUND_ATLAS_COLS
-  const mh = groundCoverage.naturalHeight / GROUND_ATLAS_ROWS
-  // Compute active biome bitmask across this tile's world footprint (typically only 2-3 of 8 biomes!)
+  const mw = groundCoverage.naturalWidth / cols
+  const mh = groundCoverage.naturalHeight / rows
+
+  // 1. Lookup active biome bitmask across this tile's world footprint (typically only 2-4 of 10 biomes!)
   let activeBits = 0
   if (groundBiomeBits) {
     const gx0 = clamp(Math.floor(x / MW * GROUND_MASK_W) - 1, 0, GROUND_MASK_W - 1)
@@ -1259,14 +1281,16 @@ function makeGroundTile(col, row, density) {
       const off = gy * GROUND_MASK_W
       for (let gx = gx0; gx <= gx1; gx++) activeBits |= groundBiomeBits[off + gx]
     }
-  } else activeBits = 255
+  } else activeBits = (1 << pats.length) - 1
+
+  const cx0 = clamp(x, 0, MW), cy0 = clamp(y, 0, MH)
+  const cx1 = clamp(x + sw, 0, MW), cy1 = clamp(y + sw, 0, MH)
+  const dx0 = (cx0 - x) / sw * side, dy0 = (cy0 - y) / sw * side
+  const dw = (cx1 - cx0) / sw * side, dh = (cy1 - cy0) / sw * side
+
   function mask(i) {
-    const bc = i % GROUND_ATLAS_COLS, br = (i / GROUND_ATLAS_COLS) | 0
-    const cx0 = clamp(x, 0, MW), cy0 = clamp(y, 0, MH)
-    const cx1 = clamp(x + sw, 0, MW), cy1 = clamp(y + sw, 0, MH)
     if (cx1 <= cx0 || cy1 <= cy0) return
-    const dx0 = (cx0 - x) / sw * side, dy0 = (cy0 - y) / sw * side
-    const dw = (cx1 - cx0) / sw * side, dh = (cy1 - cy0) / sw * side
+    const bc = i % cols, br = (i / cols) | 0
     groundCtx.drawImage(
       groundCoverage,
       bc * mw + (cx0 / MW) * mw, br * mh + (cy0 / MH) * mh,
@@ -1278,43 +1302,78 @@ function makeGroundTile(col, row, density) {
     groundCtx.resetTransform(); groundCtx.clearRect(0, 0, side, side)
     groundCtx.globalCompositeOperation = 'source-over'
   }
-  g.drawImage(land, x, y, sw, sw, 0, 0, side, side)
-  // world.jpg carries pixel-aligned 50% 8-biome base relief; composite crisp high-DPI active biome tiles on top!
-  g.globalCompositeOperation = 'overlay'; g.globalAlpha = .46
-  for (let i = 0; i < groundPatterns.length; i++) {
+
+  // 2. Exact linear multi-biome full-color splat sum via premultiplied 'lighter' (sum(w_i) === 1.000 everywhere!)
+  g.globalCompositeOperation = 'lighter'
+  for (let i = 0; i < pats.length; i++) {
     if (!(activeBits & (1 << i))) continue
     clearLayer()
     groundCtx.setTransform(density, 0, 0, density, -x * density, -y * density)
-    groundCtx.fillStyle = groundPatterns[i]; groundCtx.fillRect(x, y, sw, sw)
+    groundCtx.fillStyle = pats[i]; groundCtx.fillRect(x, y, sw, sw)
     groundCtx.resetTransform(); groundCtx.globalCompositeOperation = 'destination-in'; mask(i)
     g.drawImage(groundLayer, 0, 0)
   }
-  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'
+
+  // 3. Multiply by crisp 1800x1000 macro sunlight, valley shadow, road-rut, crater & river-depth lightmap!
+  if (cx1 > cx0 && cy1 > cy0) {
+    const macW = groundMacro.naturalWidth, macH = groundMacro.naturalHeight
+    g.globalCompositeOperation = 'multiply'
+    g.drawImage(
+      groundMacro,
+      (cx0 / MW) * macW, (cy0 / MH) * macH,
+      ((cx1 - cx0) / MW) * macW, ((cy1 - cy0) / MH) * macH,
+      dx0, dy0, dw, dh
+    )
+  }
+
+  // 4. Stamp photorealistic Pelennor field props into the cached tile (organic 3D trench embankments come from groundMacro!)
+  g.globalCompositeOperation = 'source-over'
+  if (typeof GROUND_PROPS !== 'undefined' && groundPropsArt.complete && groundPropsArt.naturalWidth > 0) {
+    const pCell = groundPropsArt.naturalWidth / 4, pH = groundPropsArt.naturalHeight
+    g.save()
+    g.setTransform(density, 0, 0, density, -x * density, -y * density)
+    for (let pi = 0; pi < GROUND_PROPS.length; pi++) {
+      const pr = GROUND_PROPS[pi]
+      const px = pr[0], py = pr[1], kind = pr[2], sz = pr[3], flip = pr[4]
+      const hr = sz * 0.75
+      if (px + hr < x || px - hr > x + sw || py + hr < y || py - hr > y + sw) continue
+      // Grounded isometric soft contact shadow cast slightly WNW matching Pelennor sunlight!
+      g.fillStyle = 'rgba(20, 24, 14, 0.28)'
+      g.beginPath()
+      g.ellipse(px - sz * 0.08, py + sz * 0.06, sz * 0.44, sz * 0.22, 0, 0, Math.PI * 2)
+      g.fill()
+      g.save()
+      g.translate(px, py + sz * 0.14)
+      if (flip) g.scale(-1, 1)
+      g.drawImage(groundPropsArt, kind * pCell, 0, pCell, pH, -sz * 0.5, -sz, sz, sz)
+      g.restore()
+    }
+    g.restore()
+  }
   return tile
 }
 
 function drawGroundDetail(g, rect, scale) {
-  const fade = clamp((scale - .28) / .42, 0, 1)
-  if (!fade || !groundAssetsReady()) return
+  if (!groundAssetsReady()) return
   prepareGroundPatterns()
-  let density = scale < 1.0 ? 1 : scale < 2.0 ? 2 : scale < 4.0 ? 4 : 6
+  let density = scale < .45 ? .5 : scale < 1.0 ? 1 : scale < 2.0 ? 2 : scale < 4.0 ? 4 : 6
   const width = rect.x1 - rect.x0, height = rect.y1 - rect.y0
   // Reserve room for the advancing edge while panning even on very large displays.
   while ((Math.ceil(width * density / groundTilePixels) + 1) * (Math.ceil(height * density / groundTilePixels) + 1) > groundTileLimit - 16) density /= 2
   const span = groundTilePixels / density
   const x0 = Math.floor(rect.x0 / span), x1 = Math.ceil(rect.x1 / span)
   const y0 = Math.floor(rect.y0 / span), y1 = Math.ceil(rect.y1 / span)
-  const deadline = performance.now() + 12
+  const deadline = performance.now() + 14
   let built = 0
   const camera = g.getTransform()
-  g.save(); g.resetTransform(); g.globalAlpha = fade * fade * (3 - 2 * fade)
+  g.save(); g.resetTransform(); g.globalAlpha = 1
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const key = density + ':' + x + ':' + y
     let tile = groundTiles.get(key)
     if (tile) groundTiles.delete(key)
     else {
-      // Reveal the base map immediately, spreading new material work over frames with zero visible ring lag.
-      if (built && (built >= 10 || performance.now() >= deadline)) { _bgKey = ''; continue }
+      // Spread large initial builds across 1-2 frames while groundMini cleanly fills beneath!
+      if (built && (built >= 24 || performance.now() >= deadline)) { _bgKey = ''; continue }
       tile = makeGroundTile(x, y, density); built++
       if (groundTiles.size >= groundTileLimit) {
         const first = groundTiles.keys().next().value
@@ -1511,10 +1570,13 @@ function draw(forceUI = true) {
   viewRect.x1 = Math.min(MW, cam.x + halfW + 12)
   viewRect.y1 = Math.min(MH, cam.y + halfH - cyOff + 12)
 
-  // Rebuild offscreen static backdrop (Pelennor world.jpg + Minas Tirith mt_base.png) ONLY when camera/zoom/size changes!
+  // Rebuild offscreen static backdrop (10-biome tile splat + Mount Mindolluin + mt_base.png) ONLY when camera/zoom changes!
   const mtReady = (typeof mtArt !== 'undefined' && mtArt.base.naturalWidth) ? 1 : 0
   const groundReady = groundAssetsReady() ? 1 : 0
-  const bgKey = ((cam.x * 4) | 0) + ',' + ((cam.y * 4) | 0) + ',' + ((s * 10000) | 0) + ',' + field.width + 'x' + field.height + ',' + (land.naturalWidth ? 1 : 0) + ',' + mtReady + ',' + groundReady
+  const mtnReady = mindolluinArt.naturalWidth ? 1 : 0
+  const propsReady = groundPropsArt.naturalWidth ? 1 : 0
+  const miniReady = groundMini.naturalWidth ? 1 : 0
+  const bgKey = ((cam.x * 4) | 0) + ',' + ((cam.y * 4) | 0) + ',' + ((s * 10000) | 0) + ',' + field.width + 'x' + field.height + ',' + miniReady + ',' + mtnReady + ',' + propsReady + ',' + mtReady + ',' + groundReady
   let camMoved = false
   if (_bgKey !== bgKey) {
     camMoved = true
@@ -1528,17 +1590,24 @@ function draw(forceUI = true) {
     bgCtx.translate(-cam.x, -cam.y)
     bgCtx.imageSmoothingEnabled = true
     bgCtx.imageSmoothingQuality = 'high'
-    if (land.naturalWidth) {
-      const landSrc = typeof getMipLevel === 'function' ? getMipLevel(land, MW * _paintScale, MH * _paintScale) : land
-      const lsw = landSrc.naturalWidth || landSrc.width, lsh = landSrc.naturalHeight || landSrc.height
-      const vx0 = viewRect.x0, vy0 = viewRect.y0, vw = viewRect.x1 - vx0, vh = viewRect.y1 - vy0
-      if (vw > 0 && vh > 0) {
-        bgCtx.drawImage(landSrc, vx0 / MW * lsw, vy0 / MH * lsh, vw / MW * lsw, vh / MH * lsh, vx0, vy0, vw, vh)
-        drawGroundDetail(bgCtx, viewRect, _paintScale)
+    const vx0 = viewRect.x0, vy0 = viewRect.y0, vw = viewRect.x1 - vx0, vh = viewRect.y1 - vy0
+    if (vw > 0 && vh > 0) {
+      if (groundMini.naturalWidth) {
+        const lsw = groundMini.naturalWidth, lsh = groundMini.naturalHeight
+        bgCtx.drawImage(groundMini, vx0 / MW * lsw, vy0 / MH * lsh, vw / MW * lsw, vh / MH * lsh, vx0, vy0, vw, vh)
+      } else {
+        bgCtx.fillStyle = '#4a542c'
+        bgCtx.fillRect(vx0, vy0, vw, vh)
       }
-    } else {
-      bgCtx.fillStyle = '#163542'
-      bgCtx.fillRect(viewRect.x0, viewRect.y0, viewRect.x1 - viewRect.x0, viewRect.y1 - viewRect.y0)
+      drawGroundDetail(bgCtx, viewRect, _paintScale)
+    }
+    // Standalone crisp 3D Mount Mindolluin granite mountain ridge (drawn behind Minas Tirith!)
+    if (mindolluinArt.naturalWidth && typeof MT_MINDOLLUIN_META !== 'undefined') {
+      const mm = MT_MINDOLLUIN_META
+      if (viewRect.x0 < mm.wx + mm.ww && viewRect.x1 > mm.wx && viewRect.y0 < mm.wy + mm.wh && viewRect.y1 > mm.wy) {
+        const mSrc = typeof getMipLevel === 'function' ? getMipLevel(mindolluinArt, mm.ww * _paintScale, mm.wh * _paintScale) : mindolluinArt
+        bgCtx.drawImage(mSrc, mm.wx, mm.wy, mm.ww, mm.wh)
+      }
     }
     if (typeof drawMinasTirithBase === 'function') drawMinasTirithBase(bgCtx, viewRect, _paintScale)
   }
@@ -1766,9 +1835,9 @@ function draw(forceUI = true) {
 
 const miniLand = document.createElement('canvas')
 function minimap() {
-  if (!miniLand.ready && land.naturalWidth) {
+  if (!miniLand.ready && groundMini.naturalWidth) {
     miniLand.width = 420; miniLand.height = 240
-    const g = miniLand.getContext('2d'); g.fillStyle = '#15303d'; g.fillRect(0, 0, 420, 240); g.globalAlpha = .82; g.drawImage(land, 0, 0, 420, 240); miniLand.ready = true
+    const g = miniLand.getContext('2d'); g.fillStyle = '#15303d'; g.fillRect(0, 0, 420, 240); g.globalAlpha = .86; g.drawImage(groundMini, 0, 0, 420, 240); miniLand.ready = true
   }
   m.drawImage(miniLand, 0, 0)
   // Crisp concentric Expanded Multi-Level Minas Tirith marker on minimap

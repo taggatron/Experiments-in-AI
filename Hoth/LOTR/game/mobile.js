@@ -97,8 +97,8 @@ function paintSauronTransition(ctx, sheet, u, x, y, w, h) {
   return true
 }
 
-// Smooth heavy-armored locomotion state machine for Sauron:
-//   idle -> start (12f: 39.png -> walk@0.50) -> walk (ground-locked 24f) -> settle (finish step -> 0.00) -> stop (12f: walk@0.00 -> 39.png) -> idle
+// Crisp, weighty heavy-armored locomotion state machine for Sauron:
+//   idle -> start (0.28s) -> walk (ground-locked 24f) -> brief step-plant -> stop (0.24s) -> idle
 function stepSauronLocomotion(u, simT, swinging) {
   let st = motionMem.get(u)
   if (!st || !st.sauronLoco) {
@@ -108,10 +108,12 @@ function stepSauronLocomotion(u, simT, swinging) {
       p: 0,
       phase: 0,
       gaitOff: 0,
+      settleDir: 1,
       lastT: simT
     }
     motionMem.set(u, st)
   }
+  if (simT < st.lastT) st.lastT = simT
   const dt = clamp(simT - st.lastT, 0, .10)
   st.lastT = simT
   if (swinging) {
@@ -123,51 +125,62 @@ function stepSauronLocomotion(u, simT, swinging) {
     if (u.moving) { st.mode = 'start'; st.p = 0 }
   } else if (st.mode === 'start') {
     if (u.moving) {
-      st.p += dt / .40
+      st.p += dt / .28
       if (st.p >= 1) {
         st.mode = 'walk'
         st.gaitOff = .50 - stridePh
         st.phase = .50
         st.p = 0
       }
-    } else if (st.p < .26) {
-      // Barely leaned forward before stopping: smoothly rock back to idle without snapping
-      st.p -= dt / .24
+    } else if (st.p < .38) {
+      // Barely leaned forward before stopping: briskly rock back to upright idle
+      st.p -= dt / .18
       if (st.p <= 0) { st.mode = 'idle'; st.p = 0 }
     } else {
-      // Already mid-first-stride: smoothly complete the step into settle -> stop
-      st.p += dt / .36
-      if (st.p >= 1) { st.mode = 'settle'; st.phase = .50; st.p = 0 }
+      // Already mid-first-stride: briskly finish placing foot and settle cleanly
+      st.p += dt / .22
+      if (st.p >= 1) { st.mode = 'settle'; st.phase = .50; st.settleDir = 1; st.p = 0 }
     }
   } else if (st.mode === 'walk') {
     st.phase = ((stridePh + st.gaitOff) % 1 + 1) % 1
     if (!u.moving) {
-      if (st.phase <= .12) { st.mode = 'stop'; st.p = 0 }
-      else { st.mode = 'settle' }
+      if (st.phase <= .18) {
+        // Front/far foot is already planted forward & back foot behind -> enter stop directly at matching pose!
+        st.mode = 'stop'
+        st.p = clamp(st.phase * 1.35, 0, .24)
+      } else if (st.phase <= .36) {
+        // Back foot just started peeling off -> cancel lift briskly back into planted stance!
+        st.mode = 'settle'
+        st.settleDir = -1
+      } else {
+        // Committed mid-step -> briskly finish bringing front foot down into stop!
+        st.mode = 'settle'
+        st.settleDir = 1
+      }
     }
   } else if (st.mode === 'settle') {
     if (u.moving) {
-      // Seamlessly resume ground-locked walking from current settle phase!
       st.gaitOff = st.phase - stridePh
       st.mode = 'walk'
+    } else if (st.settleDir < 0) {
+      st.phase -= dt * 2.5
+      if (st.phase <= .14) { st.mode = 'stop'; st.phase = 0; st.p = .18 }
     } else {
-      st.phase += dt * 1.85
+      st.phase += dt * 2.85
       if (st.phase >= 1) { st.mode = 'stop'; st.phase = 0; st.p = 0 }
     }
   } else if (st.mode === 'stop') {
     if (u.moving) {
-      if (st.p < .42) {
-        // Still near walk(0.00): resume marching immediately without hitch!
+      if (st.p < .45) {
         st.gaitOff = 0 - stridePh
         st.phase = 0
         st.mode = 'walk'
       } else {
-        // Nearly settled: smoothly launch back into start-moving from matching lean!
         st.mode = 'start'
-        st.p = clamp((1 - st.p) * .35, 0, .22)
+        st.p = clamp((1 - st.p) * .35, 0, .20)
       }
     } else {
-      st.p += dt / .44
+      st.p += dt / .24
       if (st.p >= 1) { st.mode = 'idle'; st.p = 0 }
     }
   }
