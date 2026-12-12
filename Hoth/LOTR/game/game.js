@@ -1195,7 +1195,262 @@ const groundLayer = document.createElement('canvas'), groundCtx = groundLayer.ge
 const groundPatternMips = [], groundTiles = new Map()
 const groundTilePixels = 384, groundBorder = 2, groundTileLimit = 192
 const GROUND_MASK_W = 72, GROUND_MASK_H = 40
-let groundBiomeBits = null
+let groundBiomeBits = null, groundRoadCache = null
+
+function rutHash(a, b) {
+  const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453123
+  return h - Math.floor(h)
+}
+
+function prepareGroundRoads() {
+  if (groundRoadCache) return groundRoadCache
+  groundRoadCache = []
+  if (typeof GROUND_ROADS === 'undefined' || !GROUND_ROADS.length) return groundRoadCache
+  // Pelennor sunlight shines from WNW (-0.90, -0.44); concave wheel-rut NW inner walls fall in shadow
+  // while SE inner walls rise into crisp warm golden sunlight.
+  const SUN_X = -0.90, SUN_Y = -0.44
+  for (let ri = 0; ri < GROUND_ROADS.length; ri++) {
+    const r = GROUND_ROADS[ri], cpts = r.pts
+    if (!cpts || cpts.length < 2) continue
+    // 1. Sample Catmull-Rom centerline every ~16 world px
+    const spine = []
+    let totalLen = 0
+    for (let i = 0; i < cpts.length - 1; i++) {
+      const p0 = cpts[Math.max(0, i - 1)], p1 = cpts[i]
+      const p2 = cpts[i + 1], p3 = cpts[Math.min(cpts.length - 1, i + 2)]
+      const dist = Math.hypot(p2[0] - p1[0], p2[1] - p1[1])
+      const steps = Math.max(2, Math.ceil(dist / 16))
+      for (let k = 0; k < steps; k++) {
+        const t = k / steps, t2 = t * t, t3 = t2 * t
+        const px = 0.5 * ((2 * p1[0]) + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3)
+        const py = 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3)
+        if (spine.length) totalLen += Math.hypot(px - spine[spine.length - 1].x, py - spine[spine.length - 1].y)
+        spine.push({ x: px, y: py, s: totalLen, nx: 0, ny: 0, sx: 0, sy: 0, relief: 1, taper: 1 })
+      }
+    }
+    const lastP = cpts[cpts.length - 1]
+    totalLen += Math.hypot(lastP[0] - spine[spine.length - 1].x, lastP[1] - spine[spine.length - 1].y)
+    spine.push({ x: lastP[0], y: lastP[1], s: totalLen, nx: 0, ny: 0, sx: 0, sy: 0, relief: 1, taper: 1 })
+
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, avgNx = 0, avgNy = 0
+    for (let i = 0; i < spine.length; i++) {
+      const a = spine[Math.max(0, i - 1)], b = spine[Math.min(spine.length - 1, i + 1)]
+      const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1
+      const nx = -dy / l, ny = dx / l
+      spine[i].nx = nx; spine[i].ny = ny
+      avgNx += nx; avgNy += ny
+      if (spine[i].x < x0) x0 = spine[i].x; if (spine[i].x > x1) x1 = spine[i].x
+      if (spine[i].y < y0) y0 = spine[i].y; if (spine[i].y > y1) y1 = spine[i].y
+      let tap = 1
+      if (r.ts > 0 && spine[i].s < r.ts) { const u = spine[i].s / r.ts; tap *= u * u * (3 - 2 * u) }
+      if (r.te > 0 && totalLen - spine[i].s < r.te) { const u = (totalLen - spine[i].s) / r.te; tap *= u * u * (3 - 2 * u) }
+      spine[i].taper = tap
+    }
+    const sunSide = (avgNx * SUN_X + avgNy * SUN_Y) >= 0 ? 1 : -1
+    for (let i = 0; i < spine.length; i++) {
+      const sp = spine[i]
+      sp.sx = sp.nx * sunSide; sp.sy = sp.ny * sunSide
+      const dot = Math.abs(sp.nx * SUN_X + sp.ny * SUN_Y)
+      sp.relief = Math.max(0.68, Math.min(1.0, 0.38 + 0.72 * dot))
+    }
+
+    // 2. Build natural, organically wandering wagon axle pairs (avoiding rigid railroad-track look!)
+    const pairSpecs = r.pairs === 1
+      ? [[0, 12.2, 0.92, 5.2]]
+      : r.pairs === 2
+        ? [[-6.5, 13.8, 0.95, 7.5], [11.5, 13.2, 0.54, 11.5]]
+        : [[-12.5, 14.6, 0.96, 8.2], [14.0, 14.2, 0.78, 10.5], [1.5, 13.5, 0.42, 14.5]]
+    const tracks = []
+    const maxLat = r.hw * 0.92
+    for (let pi = 0; pi < pairSpecs.length; pi++) {
+      const [bias, halfGauge, wt, wanderAmp] = pairSpecs[pi]
+      const ph1 = ri * 3.17 + pi * 2.41, ph2 = ri * 5.73 + pi * 1.87
+      for (let side = -1; side <= 1; side += 2) {
+        const seed = ri * 37 + pi * 11 + (side > 0 ? 5 : 1)
+        const ph3 = seed * 1.93, ph4 = seed * 3.29, ph5 = seed * 5.11
+        const wpts = new Array(spine.length)
+        for (let i = 0; i < spine.length; i++) {
+          const sp = spine[i], s = sp.s
+          // Coherent multi-octave cart-swerve + organic per-wheel drift around stones & mud
+          const sway = Math.sin(s * 0.0031 + ph1) * wanderAmp + Math.sin(s * 0.0087 + ph2) * wanderAmp * 0.52 + Math.cos(s * 0.019 + ph5) * 2.4
+          const wobble = Math.sin(s * 0.037 + ph3) * 1.85 + Math.cos(s * 0.071 + ph4) * 1.15
+          const lat = clamp(bias + sway + side * halfGauge + wobble, -maxLat, maxLat)
+          const wx = sp.x + sp.nx * lat, wy = sp.y + sp.ny * lat
+          // Strong natural organic depth modulation so ruts deepen in soft mud and shallow out over dry clay!
+          const nRaw = 0.50 + 0.30 * Math.sin(s * 0.0105 + ph3) + 0.22 * Math.sin(s * 0.0265 + ph4) + 0.14 * Math.cos(s * 0.059 + ph5)
+          const u = clamp((nRaw - 0.12) / 0.76, 0, 1)
+          const depthNoise = 0.20 + 0.80 * (u * u * (3 - 2 * u))
+          const dep = depthNoise * wt * sp.taper
+          const gw = (3.6 + 1.55 * (0.5 + 0.5 * Math.sin(s * 0.023 + ph4))) * (0.85 + 0.20 * wt)
+          wpts[i] = { x: wx, y: wy, sx: sp.sx, sy: sp.sy, relief: sp.relief, dep, gw, tap: sp.taper, s }
+        }
+        tracks.push({ seed, wt, pts: wpts })
+      }
+    }
+    const pad = r.hw + 52
+    groundRoadCache.push({ id: r.id, hw: r.hw, pairs: r.pairs, x0: x0 - pad, y0: y0 - pad, x1: x1 + pad, y1: y1 + pad, spine, tracks })
+  }
+  return groundRoadCache
+}
+
+function drawRoadBedsOnTile(g, roads, x, y, sw, side, density, mudPat) {
+  const pad = 84
+  const bx0 = x - pad, by0 = y - pad, bx1 = x + sw + pad, by1 = y + sw + pad
+  let any = false
+  for (let ri = 0; ri < roads.length; ri++) {
+    const rd = roads[ri]
+    if (rd.x1 < bx0 || rd.x0 > bx1 || rd.y1 < by0 || rd.y0 > by1) continue
+    if (!any) {
+      groundCtx.resetTransform()
+      groundCtx.clearRect(0, 0, side, side)
+      groundCtx.globalCompositeOperation = 'source-over'
+      groundCtx.setTransform(density, 0, 0, density, -x * density, -y * density)
+      groundCtx.lineCap = 'round'; groundCtx.lineJoin = 'round'
+      any = true
+    }
+    // 1. Broad organic sun-baked dusty roadbed under-wash with billowing irregular width & frayed verge
+    if (rd.pairs >= 2) {
+      const sp = rd.spine
+      for (let i = 0; i < sp.length - 1; i++) {
+        const a = sp[i], b = sp[i + 1]
+        if ((a.x < bx0 && b.x < bx0) || (a.x > bx1 && b.x > bx1) || (a.y < by0 && b.y < by0) || (a.y > by1 && b.y > by1)) continue
+        const al = 0.44 * a.taper
+        if (al < 0.02) continue
+        const billow = 0.86 + 0.28 * Math.sin(a.s * 0.012 + ri * 2.3) + 0.14 * Math.cos(a.s * 0.031 + ri * 4.1)
+        const latShift = Math.sin(a.s * 0.017 + ri * 1.7) * 6.5
+        groundCtx.strokeStyle = 'rgba(255,255,255,' + al.toFixed(3) + ')'
+        groundCtx.lineWidth = rd.hw * 1.92 * billow
+        groundCtx.beginPath()
+        groundCtx.moveTo(a.x + a.nx * latShift, a.y + a.ny * latShift)
+        groundCtx.lineTo(b.x + b.nx * latShift, b.y + b.ny * latShift)
+        groundCtx.stroke()
+      }
+    }
+    // 2. Crisp ragged packed-clay strips along each wheel track (single-pair tracks keep living green grass down the center!)
+    for (let ti = 0; ti < rd.tracks.length; ti++) {
+      const tr = rd.tracks[ti], pts = tr.pts
+      const baseStrip = rd.pairs >= 2 ? 4.4 : 3.2
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1]
+        if ((a.x < bx0 && b.x < bx0) || (a.x > bx1 && b.x > bx1) || (a.y < by0 && b.y < by0) || (a.y > by1 && b.y > by1)) continue
+        const al = Math.min(0.94, (0.48 + 0.44 * a.dep) * a.tap)
+        if (al < 0.03) continue
+        const rough = 0.78 + 0.44 * rutHash(tr.seed + 71, i)
+        // Soft frayed clay shoulder
+        groundCtx.strokeStyle = 'rgba(255,255,255,' + (al * 0.42).toFixed(3) + ')'
+        groundCtx.lineWidth = a.gw * baseStrip * rough * 1.55
+        groundCtx.beginPath(); groundCtx.moveTo(a.x, a.y); groundCtx.lineTo(b.x, b.y); groundCtx.stroke()
+        // Crisp inner compacted gravel/clay corridor
+        groundCtx.strokeStyle = 'rgba(255,255,255,' + al.toFixed(3) + ')'
+        groundCtx.lineWidth = a.gw * baseStrip * 0.86
+        groundCtx.beginPath(); groundCtx.moveTo(a.x, a.y); groundCtx.lineTo(b.x, b.y); groundCtx.stroke()
+      }
+    }
+  }
+  if (!any) return
+  groundCtx.globalCompositeOperation = 'source-in'
+  groundCtx.fillStyle = mudPat
+  groundCtx.fillRect(x, y, sw, sw)
+  // Subtle warm dusty dry-clay lift on the packed roadbed so it reads as sun-baked Pelennor earth
+  groundCtx.globalCompositeOperation = 'source-atop'
+  groundCtx.fillStyle = 'rgba(218, 194, 144, 0.12)'
+  groundCtx.fillRect(x, y, sw, sw)
+  groundCtx.resetTransform()
+  g.save()
+  g.globalCompositeOperation = 'source-over'
+  g.globalAlpha = 0.86
+  g.drawImage(groundLayer, 0, 0)
+  g.restore()
+}
+
+function drawWagonRutsOnTile(g, roads, x, y, sw, density) {
+  const pad = 64
+  const bx0 = x - pad, by0 = y - pad, bx1 = x + sw + pad, by1 = y + sw + pad
+  let active = null
+  for (let ri = 0; ri < roads.length; ri++) {
+    const rd = roads[ri]
+    if (rd.x1 < bx0 || rd.x0 > bx1 || rd.y1 < by0 || rd.y0 > by1) continue
+    if (!active) active = []
+    active.push(rd)
+  }
+  if (!active) return
+
+  g.save()
+  g.setTransform(density, 0, 0, density, -x * density, -y * density)
+  g.lineCap = 'round'; g.lineJoin = 'round'
+
+  // Pass 2A: Warm earthy recessed wheel troughs + crisp NW shadow cut-walls ('multiply' preserves every pebble in pats[3]!)
+  g.globalCompositeOperation = 'multiply'
+  for (let ri = 0; ri < active.length; ri++) {
+    const rd = active[ri]
+    for (let ti = 0; ti < rd.tracks.length; ti++) {
+      const tr = rd.tracks[ti], pts = tr.pts
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1]
+        if ((a.x < bx0 && b.x < bx0) || (a.x > bx1 && b.x > bx1) || (a.y < by0 && b.y < by0) || (a.y > by1 && b.y > by1)) continue
+        const dep = (a.dep + b.dep) * 0.5
+        if (dep < 0.05) continue
+        const gw = (a.gw + b.gw) * 0.5, rel = (a.relief + b.relief) * 0.5
+        // 1. Soft broad compacted earth trough depression (warm clay-brown, NEVER black ink!)
+        g.strokeStyle = 'rgba(118, 94, 64, ' + (0.38 * dep).toFixed(3) + ')'
+        g.lineWidth = gw * 2.35
+        g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke()
+        // 2. Crisp NW inner wheel-cut wall shadow (clear sculpted 3D step at mid & close zoom!)
+        const shOff = gw * 0.46
+        g.strokeStyle = 'rgba(72, 52, 32, ' + (0.50 * dep * rel).toFixed(3) + ')'
+        g.lineWidth = gw * 0.80
+        g.beginPath()
+        g.moveTo(a.x + a.sx * shOff, a.y + a.sy * shOff)
+        g.lineTo(b.x + b.sx * shOff, b.y + b.sy * shOff)
+        g.stroke()
+        // 3. Fine crisp wheel-rim crease in deeper muddy stretches (breaks up organically over firm dry spots)
+        if (dep > 0.42) {
+          const scAl = ((dep - 0.42) / 0.58) * 0.34
+          const scOff = gw * 0.16
+          g.strokeStyle = 'rgba(54, 38, 22, ' + scAl.toFixed(3) + ')'
+          g.lineWidth = Math.max(1.3, gw * 0.34)
+          g.beginPath()
+          g.moveTo(a.x + a.sx * scOff, a.y + a.sy * scOff)
+          g.lineTo(b.x + b.sx * scOff, b.y + b.sy * scOff)
+          g.stroke()
+        }
+      }
+    }
+  }
+
+  // Pass 2B: Sun-facing SE inner wall bevel highlight & outer NW pushed-up clay berm crest ('overlay' preserves grain & auto-darkens over scorched craters!)
+  g.globalCompositeOperation = 'overlay'
+  for (let ri = 0; ri < active.length; ri++) {
+    const rd = active[ri]
+    for (let ti = 0; ti < rd.tracks.length; ti++) {
+      const tr = rd.tracks[ti], pts = tr.pts
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1]
+        if ((a.x < bx0 && b.x < bx0) || (a.x > bx1 && b.x > bx1) || (a.y < by0 && b.y < by0) || (a.y > by1 && b.y > by1)) continue
+        const dep = (a.dep + b.dep) * 0.5
+        if (dep < 0.08) continue
+        const gw = (a.gw + b.gw) * 0.5, rel = (a.relief + b.relief) * 0.5
+        // Sun-facing inner rut bevel lip catching golden Pelennor sunlight
+        const hiOff = -gw * 0.66
+        g.strokeStyle = 'rgba(255, 238, 190, ' + (0.50 * dep * rel).toFixed(3) + ')'
+        g.lineWidth = gw * 0.94
+        g.beginPath()
+        g.moveTo(a.x + a.sx * hiOff, a.y + a.sy * hiOff)
+        g.lineTo(b.x + b.sx * hiOff, b.y + b.sy * hiOff)
+        g.stroke()
+        // Subtle outer pushed-up dry clay shoulder ridge on the sun side
+        const bmOff = gw * 1.12
+        g.strokeStyle = 'rgba(248, 228, 176, ' + (0.30 * dep * rel).toFixed(3) + ')'
+        g.lineWidth = gw * 0.78
+        g.beginPath()
+        g.moveTo(a.x + a.sx * bmOff, a.y + a.sy * bmOff)
+        g.lineTo(b.x + b.sx * bmOff, b.y + b.sy * bmOff)
+        g.stroke()
+      }
+    }
+  }
+  g.restore()
+}
 
 function groundAssetsReady() {
   return groundMaterials.complete && groundMaterials.naturalWidth > 0 &&
@@ -1263,8 +1518,8 @@ function makeGroundTile(col, row, density) {
   const tile = document.createElement('canvas'), side = groundLayer.width
   tile.width = tile.height = side
   const g = tile.getContext('2d'), sw = side / density
-  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'low'
-  groundCtx.imageSmoothingEnabled = true; groundCtx.imageSmoothingQuality = 'low'
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'
+  groundCtx.imageSmoothingEnabled = true; groundCtx.imageSmoothingQuality = 'high'
   const pats = density <= 0.5 ? groundPatternMips[3] : density <= 1 ? groundPatternMips[2] : density <= 2 ? groundPatternMips[1] : groundPatternMips[0]
   const x = (col * groundTilePixels - groundBorder) / density, y = (row * groundTilePixels - groundBorder) / density
   const mw = groundCoverage.naturalWidth / cols
@@ -1314,7 +1569,11 @@ function makeGroundTile(col, row, density) {
     g.drawImage(groundLayer, 0, 0)
   }
 
-  // 3. Multiply by crisp 1800x1000 macro sunlight, valley shadow, road-rut, crater & river-depth lightmap!
+  // 2b. Crisp pebbled clay roadbeds along Pelennor wagon tracks (before macro multiply so hills & craters shade them naturally!)
+  const roads = prepareGroundRoads()
+  if (roads.length && pats[3]) drawRoadBedsOnTile(g, roads, x, y, sw, side, density, pats[3])
+
+  // 3. Multiply by crisp 2880x1600 macro sunlight, valley shadow, crater & river-depth lightmap!
   if (cx1 > cx0 && cy1 > cy0) {
     const macW = groundMacro.naturalWidth, macH = groundMacro.naturalHeight
     g.globalCompositeOperation = 'multiply'
@@ -1325,6 +1584,9 @@ function makeGroundTile(col, row, density) {
       dx0, dy0, dw, dh
     )
   }
+
+  // 3b. Carve infinite-resolution 3D sun-lit sculpted wagon wheel ruts & berm gravel directly at native tile density!
+  if (roads.length) drawWagonRutsOnTile(g, roads, x, y, sw, density)
 
   // 4. Stamp photorealistic Pelennor field props into the cached tile (organic 3D trench embankments come from groundMacro!)
   g.globalCompositeOperation = 'source-over'

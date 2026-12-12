@@ -27,7 +27,7 @@ import re
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent
 GAME = ROOT / "game"
@@ -37,17 +37,68 @@ ATLAS_COLS = 5
 ATLAS_ROWS = 2
 TILE_SIDE = 768
 COV_W, COV_H = 900, 500
-MACRO_W, MACRO_H = 1800, 1000
+MACRO_W, MACRO_H = 2880, 1600
 MW, MH = 7200, 4000
+
+# Exact Pelennor Fields road & wagon-track network (world coordinates on 7200x4000).
+# Single source of truth shared with LOTR/game/game.js (via ground_meta.js) so:
+#  1. build_ground_detail.py cleans blurry painted rut smudges inside road corridors in ground_macro.webp
+#  2. makeGroundTile() splats crisp pebbled roadbeds and carves infinite-resolution 3D-lit wheel ruts!
+# Format: (id, half_width_world_px, axle_pairs, taper_start, taper_end, control_points)
+PELENNOR_ROADS = [
+    ("sw_main", 50, 2, 190, 210, [
+        [2580, 1480], [2625, 1660], [2550, 1855], [2425, 2030], [2245, 2190],
+        [2045, 2350], [1845, 2530], [1675, 2725], [1565, 2890], [1415, 3080],
+        [1225, 3250], [1070, 3405], [945, 3530],
+    ]),
+    ("w_spur", 30, 1, 120, 0, [
+        [1560, 2885], [1260, 2995], [910, 3115], [540, 3230], [180, 3325], [0, 3365],
+    ]),
+    ("sw_fork", 28, 1, 120, 190, [
+        [1505, 2955], [1330, 3100], [1145, 3240], [990, 3360],
+    ]),
+    ("s_main", 42, 2, 200, 210, [
+        [2645, 1495], [2710, 1715], [2745, 1955], [2795, 2200], [2865, 2465],
+        [2855, 2720], [2885, 2950], [2945, 3160],
+    ]),
+    ("s_branch", 24, 1, 140, 180, [
+        [2745, 1980], [2775, 2215], [2825, 2480], [2800, 2745], [2825, 2965],
+    ]),
+    ("se_main", 56, 3, 210, 230, [
+        [2690, 1500], [2865, 1710], [3065, 1920], [3295, 2135], [3515, 2350],
+        [3745, 2585], [3960, 2825], [4155, 3045], [4285, 3230], [4305, 3375],
+        [4180, 3505], [3965, 3600],
+    ]),
+    ("se_fork", 34, 2, 150, 200, [
+        [3690, 2540], [3950, 2735], [4180, 2865], [4350, 2935],
+    ]),
+    ("se_south", 26, 1, 140, 190, [
+        [3870, 2755], [3975, 2995], [4015, 3210], [4005, 3330],
+    ]),
+    ("ese_mid", 26, 1, 190, 230, [
+        [2770, 1550], [3085, 1695], [3425, 1805], [3770, 1875], [4115, 1935],
+        [4395, 2005], [4565, 2065],
+    ]),
+    ("ne_main", 46, 2, 200, 220, [
+        [2770, 1520], [3090, 1575], [3400, 1465], [3700, 1320], [3995, 1165],
+        [4275, 1025], [4515, 905], [4675, 805], [4790, 715],
+    ]),
+    ("osg_east", 26, 1, 140, 200, [
+        [4240, 1075], [4540, 1180], [4840, 1310], [5130, 1420], [5390, 1505],
+    ]),
+    ("mordor_e", 28, 1, 180, 0, [
+        [5960, 2865], [6360, 2970], [6800, 3075], [7200, 3155],
+    ]),
+]
 
 # (name, sx, sy, target_rgb_sunlit, sat_mul, detail_boost, allow_rot90)
 # Calibrated to the warm sunlit upper crests (~1.22x) of each biome's Pelennor palette so
-# Canvas2D 'multiply' with 1800x1000 ground_macro.webp reproduces full highlights, foam glints & shadows without clipping!
+# Canvas2D 'multiply' with 2880x1600 ground_macro.webp reproduces full highlights, foam glints & shadows without clipping!
 BIOME_SPECS = [
     ("meadow_grass",  0.21,  0.15,  (196, 182,  86), 1.04, 1.18, True),   # 0
     ("tussock_scrub", 0.24,  0.17,  (146, 144,  68), 1.05, 1.15, True),   # 1
     ("golden_grass",  0.23,  0.16,  (226, 206, 114), 1.04, 1.15, True),   # 2
-    ("muddy_road",    0.19,  0.125, (192, 162, 110), 0.93, 1.16, True),   # 3
+    ("muddy_road",    0.175, 0.115, (194, 164, 112), 0.94, 1.26, True),   # 3
     ("scorched_ash",  0.20,  0.14,  ( 98,  92,  86), 0.85, 1.24, True),   # 4
     ("granite_crag",  0.24,  0.17,  (186, 182, 172), 0.88, 1.18, True),   # 5
     ("flagstone",     0.21,  0.15,  (202, 194, 172), 0.90, 1.14, False),  # 6
@@ -187,9 +238,52 @@ def load_terrain_cells():
     return ((packed[:, None] >> (2 * np.arange(4))) & 3).ravel()[:rows * cols].reshape(rows, cols)
 
 
+def sample_catmull_rom(pts, step=18.0):
+    arr = [np.array(p, dtype=np.float64) for p in pts]
+    out = []
+    for i in range(len(arr) - 1):
+        p0 = arr[max(0, i - 1)]
+        p1 = arr[i]
+        p2 = arr[i + 1]
+        p3 = arr[min(len(arr) - 1, i + 2)]
+        dist = float(np.linalg.norm(p2 - p1))
+        n = max(2, int(np.ceil(dist / step)))
+        for k in range(n):
+            t = k / n
+            t2, t3 = t * t, t * t * t
+            pos = 0.5 * (
+                (2.0 * p1)
+                + (-p0 + p2) * t
+                + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+                + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+            )
+            out.append(pos)
+    out.append(arr[-1])
+    return np.array(out, dtype=np.float64)
+
+
+def build_road_corridor_mask(w, h, width_scale=1.35, blur_px=5.5):
+    """Render a smooth [0,1] corridor mask over all PELENNOR_ROADS so ground_macro.webp
+    can replace blurry low-res painted rut streaks with clean broad roadbed illumination."""
+    mask_im = Image.new("L", (w, h), 0)
+    dr = ImageDraw.Draw(mask_im)
+    sx, sy = w / MW, h / MH
+    for _rid, hw, _pairs, _ts, _te, pts in PELENNOR_ROADS:
+        sp = sample_catmull_rom(pts, 18.0)
+        line_pts = [(float(p[0] * sx), float(p[1] * sy)) for p in sp]
+        rad = max(2, int(round(hw * width_scale * sx)))
+        dr.line(line_pts, fill=255, width=rad * 2, joint="curve")
+        for x, y in (line_pts[0], line_pts[-1]):
+            dr.ellipse((x - rad, y - rad, x + rad, y + rad), fill=255)
+    if blur_px > 0:
+        mask_im = mask_im.filter(ImageFilter.GaussianBlur(blur_px))
+    return np.asarray(mask_im, dtype=np.float32) / 255.0
+
+
 def build_coverage_and_macro(tile_means: np.ndarray):
     """Build exact partition-of-unity 5x2 splat masks (ground_coverage.png, 900x500/biome) AND
-    crisp unblurred 1800x1000 multiplicative macro lighting/rut/trench/river lightmap (ground_macro.webp)!"""
+    crisp 2880x1600 multiplicative macro lighting/trench/crater/river lightmap (ground_macro.webp)
+    with blurry painted road-rut streaks cleaned inside road corridors for crisp tile-space wheel ruts!"""
     ref_im = Image.open(RAW / "world_painted_backup.jpg").convert("RGB")
     bw, bh = COV_W, COV_H
     sample = ref_im.resize((bw, bh), Image.Resampling.LANCZOS)
@@ -325,9 +419,9 @@ def build_coverage_and_macro(tile_means: np.ndarray):
     cov.save(cov_path, optimize=True)
     print(f"Saved {cov_path} ({cov.width}x{cov.height}, {cov_path.stat().st_size // 1024} KB)")
 
-    # ---- BUILD CRISP 1800x1000 MULTIPLICATIVE MACRO LIGHTMAP (ground_macro.webp) ----
+    # ---- BUILD CRISP 2880x1600 MULTIPLICATIVE MACRO LIGHTMAP (ground_macro.webp) ----
     # Exact average tile RGB from quantized uint8 masks (matching Canvas2D splat identically!),
-    # upsampled BILINEAR to 1800x1000 so macro lighting registers pixel-cleanly across biome edges!
+    # upsampled BILINEAR to 2880x1600 so macro lighting registers pixel-cleanly across biome edges!
     splat_avg_cov = np.zeros((bh, bw, 3), dtype=np.float32)
     for idx, qw in enumerate(q_weights):
         splat_avg_cov += (qw.astype(np.float32) / 255.0)[:, :, None] * tile_means[idx][None, None, :]
@@ -336,18 +430,31 @@ def build_coverage_and_macro(tile_means: np.ndarray):
         for ch in range(3)
     ], axis=-1)
 
-    # Unblurred 1800x1000 target (4 world px/texel) + crisp subtle UnsharpMask preserves braided wagon
-    # wheel ruts, crater blast fissures, 3D trench embankments, hill contours & River Anduin shore foam!
-    target_macro_im = ref_im.resize((MACRO_W, MACRO_H), Image.Resampling.LANCZOS).filter(
-        ImageFilter.UnsharpMask(radius=1.1, percent=42, threshold=2)
+    # Crisp 2880x1600 target (2.5 world px/texel) + UnsharpMask preserves blast craters,
+    # 3D trench embankments, hill contours & River Anduin shore foam; inside the Pelennor road
+    # corridors we smoothly suppress the old blurry painted rut streaks so our infinite-resolution
+    # 3D-lit sculpted wheel ruts in makeGroundTile() sit over a clean, warm, un-ghosted roadbed!
+    target_sharp_im = ref_im.resize((MACRO_W, MACRO_H), Image.Resampling.LANCZOS).filter(
+        ImageFilter.UnsharpMask(radius=1.2, percent=48, threshold=2)
     )
-    target_macro = np.asarray(target_macro_im, dtype=np.float32)
+    target_broad_im = target_sharp_im.filter(ImageFilter.GaussianBlur(17.0))
+    road_corr = build_road_corridor_mask(MACRO_W, MACRO_H, width_scale=1.32, blur_px=6.5)
+    # Keep dark scorched craters crisp even right beside/overlapping the SE road!
+    sharp_arr = np.asarray(target_sharp_im, dtype=np.float32)
+    broad_arr = np.asarray(target_broad_im, dtype=np.float32)
+    sharp_lum = 0.299 * sharp_arr[:, :, 0] + 0.587 * sharp_arr[:, :, 1] + 0.114 * sharp_arr[:, :, 2]
+    # Protect deep black scorch cores (lum < 62) from being washed out while smoothing muddy road ruts (lum 75..155)
+    crater_keep = smooth(76.0, 50.0, sharp_lum) * 0.72
+    deghost_w = np.clip(road_corr * (1.0 - crater_keep) * 0.88, 0.0, 0.90)[:, :, None]
+    # Lift cleaned roadbed envelope slightly (~4%) so carved multiply ruts + sunlit clay rims pop with full dynamic range!
+    target_macro = sharp_arr * (1.0 - deghost_w) + (broad_arr * 1.04) * deghost_w
+
     raw_ratio = target_macro / np.maximum(20.0, splat_avg_macro)
     clip_pct = float(np.mean(raw_ratio > 1.0) * 100.0)
     ratio_macro = np.clip(raw_ratio, 0.16, 1.0)
     macro_im = Image.fromarray(np.uint8(np.clip(ratio_macro * 255.0, 0, 255)), "RGB")
     macro_path = GAME / "ground_macro.webp"
-    macro_im.save(macro_path, quality=84, method=6)
+    macro_im.save(macro_path, quality=83, method=6)
     print(f"Saved {macro_path} ({macro_im.width}x{macro_im.height}, {macro_path.stat().st_size // 1024} KB, highlight_clip={clip_pct:.2f}%)")
 
     ratio_cov = np.asarray(macro_im.resize((bw, bh), Image.Resampling.LANCZOS), dtype=np.float32) / 255.0
@@ -572,6 +679,26 @@ def build_mini_and_preview(weights, macro_ratio, mindolluin_meta):
     comp = np.clip(splat * macro_ratio, 0, 255)
     mini_im = Image.fromarray(np.uint8(comp), "RGB").convert("RGBA")
 
+    # Crisp Pelennor wagon-rut strokes on ground_mini.webp so minimap & pan-underfill match live tiles!
+    rut_ov = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
+    rdr = ImageDraw.Draw(rut_ov)
+    msx, msy = bw / MW, bh / MH
+    for _rid, hw, pairs, _ts, _te, pts in PELENNOR_ROADS:
+        sp = sample_catmull_rom(pts, 20.0)
+        # Compute unit normals along spline
+        tang = np.zeros_like(sp)
+        tang[1:-1] = sp[2:] - sp[:-2]
+        tang[0] = sp[1] - sp[0]
+        tang[-1] = sp[-1] - sp[-2]
+        tlen = np.maximum(1e-6, np.hypot(tang[:, 0], tang[:, 1]))[:, None]
+        tang /= tlen
+        norm = np.stack([-tang[:, 1], tang[:, 0]], axis=-1)
+        offsets = [-12.0, 12.0] if pairs == 1 else ([-19.0, 6.0, 22.0] if pairs == 2 else [-26.0, 2.0, 27.0])
+        for off in offsets:
+            rpts = [((p[0] + n[0] * off) * msx, (p[1] + n[1] * off) * msy) for p, n in zip(sp, norm)]
+            rdr.line(rpts, fill=(68, 50, 28, 52), width=1)
+    mini_im.alpha_composite(rut_ov)
+
     # Composite Mount Mindolluin ridge directly onto ground_mini.webp so minimap shows the peaks!
     mtn = Image.open(GAME / "mt_mindolluin.webp").convert("RGBA")
     mx = int(round(mindolluin_meta["wx"] / MW * bw))
@@ -588,12 +715,17 @@ def build_mini_and_preview(weights, macro_ratio, mindolluin_meta):
 
 def write_ground_meta(mindolluin_meta, props):
     scales = [[s[1], s[2]] for s in BIOME_SPECS]
+    roads_export = [
+        {"id": r[0], "hw": r[1], "pairs": r[2], "ts": r[3], "te": r[4], "pts": r[5]}
+        for r in PELENNOR_ROADS
+    ]
     js = (
         "/* Auto-generated by LOTR/build_ground_detail.py — 10-biome tile-only terrain metadata (zero world.jpg!) */\n"
         f"const GROUND_ATLAS_COLS = {ATLAS_COLS}, GROUND_ATLAS_ROWS = {ATLAS_ROWS};\n"
         f"const GROUND_BIOME_SCALES = {json.dumps(scales)};\n"
         f"const MT_MINDOLLUIN_META = {json.dumps(mindolluin_meta)};\n"
         f"const GROUND_PROPS = {json.dumps(props)};\n"
+        f"const GROUND_ROADS = {json.dumps(roads_export)};\n"
     )
     out = GAME / "ground_meta.js"
     out.write_text(js)
