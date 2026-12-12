@@ -833,6 +833,7 @@ function tick(dt) {
       }
       if (!engaging && u.weaponPose && !u.weaponPose.released) u.weaponPose = null
       if (dest && speed && !u.mountedWallId) terrainMove(u, dest, speed, dt, !!target)
+      else if (u.k === 39 && u._moveRamp) u._moveRamp = Math.max(0, u._moveRamp - dt * 4.5)
     }
   }
 
@@ -1192,6 +1193,13 @@ const groundMaterials = img('ground_materials.webp'), groundCoverage = img('grou
 const groundLayer = document.createElement('canvas'), groundCtx = groundLayer.getContext('2d')
 const groundPatterns = [], groundTiles = new Map()
 const groundTilePixels = 384, groundBorder = 2, groundTileLimit = 128
+const GROUND_ATLAS_COLS = 4, GROUND_ATLAS_ROWS = 2
+const GROUND_BIOME_SCALES = [
+  [.21, .15], [.24, .17], [.19, .125], [.20, .14],
+  [.24, .17], [.20, .14], [.17, .12],  [.28, .19]
+]
+const GROUND_MASK_W = 72, GROUND_MASK_H = 40
+let groundBiomeBits = null
 
 function groundAssetsReady() {
   return land.complete && land.naturalWidth > 0 && groundMaterials.complete && groundMaterials.naturalWidth > 0 &&
@@ -1200,14 +1208,35 @@ function groundAssetsReady() {
 
 function prepareGroundPatterns() {
   if (groundPatterns.length) return
-  const w = groundMaterials.naturalWidth / 2, h = groundMaterials.naturalHeight
-  for (let i = 0; i < 2; i++) {
+  const w = groundMaterials.naturalWidth / GROUND_ATLAS_COLS
+  const h = groundMaterials.naturalHeight / GROUND_ATLAS_ROWS
+  const nBiomes = GROUND_ATLAS_COLS * GROUND_ATLAS_ROWS
+  for (let i = 0; i < nBiomes; i++) {
+    const col = i % GROUND_ATLAS_COLS, row = (i / GROUND_ATLAS_COLS) | 0
     const tile = document.createElement('canvas')
     tile.width = w; tile.height = h
-    tile.getContext('2d').drawImage(groundMaterials, i * w, 0, w, h, 0, 0, w, h)
+    tile.getContext('2d').drawImage(groundMaterials, col * w, row * h, w, h, 0, 0, w, h)
     const pattern = groundCtx.createPattern(tile, 'repeat')
-    pattern.setTransform(new DOMMatrix().scale(i ? .19 : .21, i ? .125 : .15))
+    const [sx, sy] = GROUND_BIOME_SCALES[i]
+    pattern.setTransform(new DOMMatrix().scale(sx, sy))
     groundPatterns.push(pattern)
+  }
+  // Build fast 72x40 active-biome bitmask ONCE so makeGroundTile skips empty biomes in O(1)!
+  const probe = document.createElement('canvas')
+  probe.width = GROUND_MASK_W; probe.height = GROUND_MASK_H
+  const pg = probe.getContext('2d', { willReadFrequently: true })
+  const mw = groundCoverage.naturalWidth / GROUND_ATLAS_COLS
+  const mh = groundCoverage.naturalHeight / GROUND_ATLAS_ROWS
+  groundBiomeBits = new Uint8Array(GROUND_MASK_W * GROUND_MASK_H)
+  for (let i = 0; i < nBiomes; i++) {
+    const col = i % GROUND_ATLAS_COLS, row = (i / GROUND_ATLAS_COLS) | 0
+    pg.clearRect(0, 0, GROUND_MASK_W, GROUND_MASK_H)
+    pg.drawImage(groundCoverage, col * mw, row * mh, mw, mh, 0, 0, GROUND_MASK_W, GROUND_MASK_H)
+    const data = pg.getImageData(0, 0, GROUND_MASK_W, GROUND_MASK_H).data
+    const bit = 1 << i
+    for (let p = 0; p < groundBiomeBits.length; p++) {
+      if (data[p * 4 + 3] > 6) groundBiomeBits[p] |= bit
+    }
   }
   groundLayer.width = groundLayer.height = groundTilePixels + 2 * groundBorder
 }
@@ -1217,27 +1246,50 @@ function makeGroundTile(col, row, density) {
   tile.width = tile.height = side
   const g = tile.getContext('2d'), sw = side / density
   const x = (col * groundTilePixels - groundBorder) / density, y = (row * groundTilePixels - groundBorder) / density
-  const mw = groundCoverage.naturalWidth / 2, mh = groundCoverage.naturalHeight
+  const mw = groundCoverage.naturalWidth / GROUND_ATLAS_COLS
+  const mh = groundCoverage.naturalHeight / GROUND_ATLAS_ROWS
+  // Compute active biome bitmask across this tile's world footprint (typically only 2-3 of 8 biomes!)
+  let activeBits = 0
+  if (groundBiomeBits) {
+    const gx0 = clamp(Math.floor(x / MW * GROUND_MASK_W) - 1, 0, GROUND_MASK_W - 1)
+    const gx1 = clamp(Math.ceil((x + sw) / MW * GROUND_MASK_W), 0, GROUND_MASK_W - 1)
+    const gy0 = clamp(Math.floor(y / MH * GROUND_MASK_H) - 1, 0, GROUND_MASK_H - 1)
+    const gy1 = clamp(Math.ceil((y + sw) / MH * GROUND_MASK_H), 0, GROUND_MASK_H - 1)
+    for (let gy = gy0; gy <= gy1; gy++) {
+      const off = gy * GROUND_MASK_W
+      for (let gx = gx0; gx <= gx1; gx++) activeBits |= groundBiomeBits[off + gx]
+    }
+  } else activeBits = 255
   function mask(i) {
-    groundCtx.drawImage(groundCoverage, mw * (i + x / MW), mh * y / MH, sw * mw / MW, sw * mh / MH, 0, 0, side, side)
+    const bc = i % GROUND_ATLAS_COLS, br = (i / GROUND_ATLAS_COLS) | 0
+    const cx0 = clamp(x, 0, MW), cy0 = clamp(y, 0, MH)
+    const cx1 = clamp(x + sw, 0, MW), cy1 = clamp(y + sw, 0, MH)
+    if (cx1 <= cx0 || cy1 <= cy0) return
+    const dx0 = (cx0 - x) / sw * side, dy0 = (cy0 - y) / sw * side
+    const dw = (cx1 - cx0) / sw * side, dh = (cy1 - cy0) / sw * side
+    groundCtx.drawImage(
+      groundCoverage,
+      bc * mw + (cx0 / MW) * mw, br * mh + (cy0 / MH) * mh,
+      ((cx1 - cx0) / MW) * mw, ((cy1 - cy0) / MH) * mh,
+      dx0, dy0, dw, dh
+    )
   }
   function clearLayer() {
     groundCtx.resetTransform(); groundCtx.clearRect(0, 0, side, side)
     groundCtx.globalCompositeOperation = 'source-over'
   }
   g.drawImage(land, x, y, sw, sw, 0, 0, side, side)
-  // world.jpg already carries pixel-aligned 50% base relief; layer crisp high-DPI relief cleanly on top (~0.76 combined)!
+  // world.jpg carries pixel-aligned 50% 8-biome base relief; composite crisp high-DPI active biome tiles on top!
   g.globalCompositeOperation = 'overlay'; g.globalAlpha = .46
   for (let i = 0; i < groundPatterns.length; i++) {
+    if (!(activeBits & (1 << i))) continue
     clearLayer()
     groundCtx.setTransform(density, 0, 0, density, -x * density, -y * density)
     groundCtx.fillStyle = groundPatterns[i]; groundCtx.fillRect(x, y, sw, sw)
     groundCtx.resetTransform(); groundCtx.globalCompositeOperation = 'destination-in'; mask(i)
     g.drawImage(groundLayer, 0, 0)
   }
-  // Keep water, paving and mountain slopes transparent where the material masks end.
-  clearLayer(); mask(0); groundCtx.globalCompositeOperation = 'lighter'; mask(1)
-  g.globalAlpha = 1; g.globalCompositeOperation = 'destination-in'; g.drawImage(groundLayer, 0, 0)
+  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'
   return tile
 }
 

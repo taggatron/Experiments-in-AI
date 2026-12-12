@@ -85,6 +85,94 @@ function paintGroundGait(ctx, k, source, walk, phase, w, h) {
 }
 
 const sauronPoses = [art[39], img('sauron_lift.webp'), img('sauron_strike.webp'), img('sauron_follow.webp')]
+const sauronStartSheet = img('sauron_start.webp'), sauronStopSheet = img('sauron_stop.webp')
+
+function paintSauronTransition(ctx, sheet, u, x, y, w, h) {
+  if (!sheet?.naturalWidth) return false
+  const frame = Math.round(clamp(u, 0, 1) * 11)
+  const sw = sheet.width / 6, sh = sheet.height / 2
+  const padX = .65, pad = .30
+  ctx.drawImage(sheet, (frame % 6) * sw, Math.floor(frame / 6) * sh, sw, sh,
+    x - w * padX, y - h * pad, w * (1 + 2 * padX), h * (1 + 2 * pad))
+  return true
+}
+
+// Smooth heavy-armored locomotion state machine for Sauron:
+//   idle -> start (12f: 39.png -> walk@0.50) -> walk (ground-locked 24f) -> settle (finish step -> 0.00) -> stop (12f: walk@0.00 -> 39.png) -> idle
+function stepSauronLocomotion(u, simT, swinging) {
+  let st = motionMem.get(u)
+  if (!st || !st.sauronLoco) {
+    st = {
+      sauronLoco: true,
+      mode: u.moving ? 'walk' : 'idle',
+      p: 0,
+      phase: 0,
+      gaitOff: 0,
+      lastT: simT
+    }
+    motionMem.set(u, st)
+  }
+  const dt = clamp(simT - st.lastT, 0, .10)
+  st.lastT = simT
+  if (swinging) {
+    st.mode = 'idle'; st.p = 0; st.phase = 0
+    return st
+  }
+  const stridePh = (u.stride || 0) / 38
+  if (st.mode === 'idle') {
+    if (u.moving) { st.mode = 'start'; st.p = 0 }
+  } else if (st.mode === 'start') {
+    if (u.moving) {
+      st.p += dt / .40
+      if (st.p >= 1) {
+        st.mode = 'walk'
+        st.gaitOff = .50 - stridePh
+        st.phase = .50
+        st.p = 0
+      }
+    } else if (st.p < .26) {
+      // Barely leaned forward before stopping: smoothly rock back to idle without snapping
+      st.p -= dt / .24
+      if (st.p <= 0) { st.mode = 'idle'; st.p = 0 }
+    } else {
+      // Already mid-first-stride: smoothly complete the step into settle -> stop
+      st.p += dt / .36
+      if (st.p >= 1) { st.mode = 'settle'; st.phase = .50; st.p = 0 }
+    }
+  } else if (st.mode === 'walk') {
+    st.phase = ((stridePh + st.gaitOff) % 1 + 1) % 1
+    if (!u.moving) {
+      if (st.phase <= .12) { st.mode = 'stop'; st.p = 0 }
+      else { st.mode = 'settle' }
+    }
+  } else if (st.mode === 'settle') {
+    if (u.moving) {
+      // Seamlessly resume ground-locked walking from current settle phase!
+      st.gaitOff = st.phase - stridePh
+      st.mode = 'walk'
+    } else {
+      st.phase += dt * 1.85
+      if (st.phase >= 1) { st.mode = 'stop'; st.phase = 0; st.p = 0 }
+    }
+  } else if (st.mode === 'stop') {
+    if (u.moving) {
+      if (st.p < .42) {
+        // Still near walk(0.00): resume marching immediately without hitch!
+        st.gaitOff = 0 - stridePh
+        st.phase = 0
+        st.mode = 'walk'
+      } else {
+        // Nearly settled: smoothly launch back into start-moving from matching lean!
+        st.mode = 'start'
+        st.p = clamp((1 - st.p) * .35, 0, .22)
+      }
+    } else {
+      st.p += dt / .44
+      if (st.p >= 1) { st.mode = 'idle'; st.p = 0 }
+    }
+  }
+  return st
+}
 
 function drawMobile(ctx, u, x, y, w, h, simT) {
   const k = u.k, a = art[k]
@@ -104,15 +192,18 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
     const pose = u.weaponPose
     const beat = pose ? (simT - pose.start) / pose.duration : -1
     const swinging = beat >= 0 && beat < 1
-    const walk = swinging ? 0 : movementWeight(u, simT)
-    const gait = (u.stride || 0) / 38 + u.id * .137
+    const loco = stepSauronLocomotion(u, simT, swinging)
     const hasMotion = !!motionArt(39)?.naturalWidth
-    // Slow menacing armored breathing anchored firmly at his steel sabatons
-    if (!swinging) ctx.scale(1, 1 + .005 * (1 - walk) * Math.sin(simT * 1.9 + u.id))
+    const breathWeight = loco.mode === 'idle' ? 1 : loco.mode === 'start' ? Math.max(0, 1 - loco.p * 2.5) : loco.mode === 'stop' ? clamp((loco.p - .55) / .45, 0, 1) : 0
+    // Slow menacing armored breathing anchored firmly at his steel sabatons when idle / settling
+    if (!swinging && breathWeight > .001) ctx.scale(1, 1 + .005 * breathWeight * Math.sin(simT * 1.9 + u.id))
     const drawSauron = () => {
       if (hasMotion) {
         if (swinging) paintMotionFrame(ctx, 39, beat, -w / 2, -h, w, h, true)
-        else paintGroundGait(ctx, 39, a, walk, gait, w, h)
+        else if (loco.mode === 'start' && paintSauronTransition(ctx, sauronStartSheet, loco.p, -w / 2, -h, w, h)) return
+        else if (loco.mode === 'stop' && paintSauronTransition(ctx, sauronStopSheet, loco.p, -w / 2, -h, w, h)) return
+        else if (loco.mode === 'walk' || loco.mode === 'settle') paintMotionFrame(ctx, 39, loco.phase, -w / 2, -h, w, h)
+        else paintSprite(ctx, a, -w / 2, -h, w, h)
       } else {
         const frame = beat < .12 || beat >= 1 ? 0 : beat < .56 ? 1 : beat < .72 ? 2 : 3
         const armor = sauronPoses[frame].naturalWidth ? sauronPoses[frame] : a
@@ -127,7 +218,11 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
     // Subtle blazing golden glint on the One Ring worn on Sauron's clawed left gauntlet!
     if (typeof drawCachedGlow === 'function') {
       const rp = .72 + .28 * Math.sin(simT * 5.2 + u.id)
-      const ringOffX = swinging ? -w * .02 * Math.sin(beat * Math.PI) : -w * .022 * walk * Math.cos(gait * Math.PI * 2 - .25)
+      let ringOffX = 0
+      if (swinging) ringOffX = -w * .02 * Math.sin(beat * Math.PI)
+      else if (loco.mode === 'walk' || loco.mode === 'settle') ringOffX = -w * .022 * Math.cos(loco.phase * Math.PI * 2 - .25)
+      else if (loco.mode === 'start') ringOffX = w * .021 * Math.sin(loco.p * Math.PI * .5)
+      else if (loco.mode === 'stop') ringOffX = -w * .021 * (1 - loco.p) * (1 - loco.p)
       ctx.save()
       ctx.globalCompositeOperation = 'lighter'
       ctx.globalAlpha = .78 * rp

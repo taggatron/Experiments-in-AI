@@ -209,6 +209,7 @@ def build_sauron_segments(base: Image.Image):
         'near_ankle': np.array([w * 0.815, h * 0.875], dtype=np.float64),
     }
     return {
+        'master': base,
         'body': body_strike,
         'torso_walk': torso_walk,
         'cloak_back': cloak_back,
@@ -275,61 +276,83 @@ def solve_2link_knee_ik(hip, ankle, l_thigh, l_shin, bend_dir=-1.0):
     return hip + ax * along + perp * sqrt(h_sq)
 
 
-def render_walk_pose(segs, phase: float, pad_xy=(0, 0)):
-    """Render one frame of Sauron's heavy, grounded 2-link IK armored bipedal march!
-    - Support phase (0.00 -> 0.60): planted sabaton travels backward at exact ground speed (ZERO skating!)
-    - Swing phase (0.60 -> 1.00): heel peels off, knee bends forward naturally, foot clears ground & plants heel-first!
-    - Torso drops slightly at contact (heavy impact) and rises over the straight support leg at mid-stance!"""
+def walk_pose_params(segs, phase: float):
+    """Exact biomechanical joint targets for Sauron's looping 2-link IK armored march at phase in [0, 1)."""
     w, h = segs['size']
-    px, py = pad_xy
-    cw, ch = w + 2 * px, h + 2 * py
-    j = segs['joints']
-    origin = np.array([px, py], dtype=np.float64)
     a = TAU * phase
-
-    # True bipedal vertical weight bob:
-    # Contact/double-support occurs at phase ~0.0 & 0.5 -> pelvis drops (+Y = +0.010*h)
-    # Passing/single-support over straight leg occurs at phase ~0.25 & 0.75 -> pelvis rises (-Y = -0.010*h)
     bob_y = +0.010 * h * cos(2.0 * a)
-    # True weight shift OVER the planted support foot!
-    # At phase=0.25 (sin=+1), weight rests on far/left foot -> shift torso slightly LEFT (-X)!
-    # At phase=0.75 (sin=-1), weight rests on near/right foot -> shift torso slightly RIGHT (+X)!
     sway_x = -0.012 * w * sin(a)
-    # Commanding forward march lean (-1.8 deg) + subtle double-frequency heavy footfall nod!
     torso_lean = -1.8 - 0.7 * cos(2.0 * a)
 
-    hip_mid_src = j['hip_mid']
-    hip_mid_dst = origin + hip_mid_src + np.array([sway_x, bob_y])
-    lean_rad = math.radians(torso_lean)
-    R_body = np.array([[cos(lean_rad), -sin(lean_rad)], [sin(lean_rad), cos(lean_rad)]])
-
-    def body_pt(src_pt):
-        return hip_mid_dst + R_body @ (src_pt - hip_mid_src)
-
-    # Exact ankle trajectory for a heavy armored Dark Lord marching LEFT (direction = -1):
-    # stride_half = 12.5% of sprite width -> total stance sweep = 25.0% of w (exact zero-skating match to footStride=38 @ w=92!)
-    def leg_kinematics(leg_phase, x_center_pct, ground_y_pct, hip_src, knee_src, ankle_src):
+    def foot_target(leg_phase, x_center_pct, ground_y_pct):
         p = leg_phase % 1.0
         stride_half = 0.125 * w
         if p < 0.60:
-            # Ground-locked support phase: constant speed rearward sweep (+X) from forward-left to back-right!
             u = p / 0.60
             foot_x = x_center_pct * w + (-1.0 + 2.0 * u) * stride_half
-            # Subtle 3/4 isometric ground slope (+0.005*h forward-left, -0.005*h back-right)
             foot_y = ground_y_pct * h + (1.0 - 2.0 * u) * 0.005 * h
-            # Flat planted sabaton during mid-stance; crisp heel-strike tilt at p=0 & toe-off peel at p=0.60!
             boot_pitch = smooth_keys(p, [0.0, 0.12, 0.48, 0.60], [8.0, 0.0, 0.0, -13.0])
         else:
-            # Heavy, deliberate low armored swing phase (commanding iron tread — never a bouncy jog!)
             q = (p - 0.60) / 0.40
             foot_x = x_center_pct * w + cos(pi * q) * stride_half
             iso_slope = -cos(pi * q) * 0.005 * h
             lift = 0.044 * h * (sin(pi * (q ** 0.88)) ** 1.65)
             foot_y = ground_y_pct * h + iso_slope - lift
             boot_pitch = smooth_keys(q, [0.0, 0.30, 0.72, 1.0], [-13.0, -9.0, 4.5, 8.0])
+        return np.array([foot_x, foot_y], dtype=np.float64), boot_pitch
 
+    f_ankle_local, f_pitch = foot_target(phase, 0.565, 0.838)
+    n_ankle_local, _ = foot_target(phase + 0.5, 0.645, 0.878)
+    np_cyc = (phase + 0.5) % 1.0
+    near_boot_yaw = smooth_keys(
+        np_cyc,
+        [0.00, 0.14, 0.44, 0.60, 0.78, 0.94, 1.00],
+        [34.0, 29.0, 26.0, 17.0, 25.0, 33.0, 34.0],
+    )
+    arm_swing = -5.5 * cos(a - 0.25)
+    fore_swing = arm_swing - 2.6 * cos(a - 0.55)
+    mace_swing = fore_swing - 1.8 * cos(a - 0.75)
+    left_arm_swing = +5.5 * cos(a - 0.25)
+    cloak_sway = torso_lean * 0.65 + 2.4 * sin(a - 0.65)
+    cloak_off = np.array([0.010 * w * sin(a - 0.8), 0.004 * h * cos(2.0 * a)], dtype=np.float64)
+    return {
+        'bob_y': bob_y,
+        'sway_x': sway_x,
+        'torso_lean': torso_lean,
+        'f_ankle': f_ankle_local,
+        'f_pitch': f_pitch,
+        'n_ankle': n_ankle_local,
+        'n_yaw': near_boot_yaw,
+        'n_scale': (1.04, 0.94),
+        'arm_swing': arm_swing,
+        'fore_swing': fore_swing,
+        'mace_swing': mace_swing,
+        'left_arm_swing': left_arm_swing,
+        'cloak_sway': cloak_sway,
+        'cloak_off': cloak_off,
+    }
+
+
+def compose_rig_pose(segs, p, pad_xy=(0, 0)):
+    """Composite Sauron's rigid 2-link IK skeleton & articulated armor layers from pose parameters p."""
+    w, h = segs['size']
+    px, py = pad_xy
+    cw, ch = w + 2 * px, h + 2 * py
+    j = segs['joints']
+    origin = np.array([px, py], dtype=np.float64)
+
+    hip_mid_src = j['hip_mid']
+    hip_mid_dst = origin + hip_mid_src + np.array([p['sway_x'], p['bob_y']], dtype=np.float64)
+    torso_lean = p['torso_lean']
+    lean_rad = math.radians(torso_lean)
+    R_body = np.array([[cos(lean_rad), -sin(lean_rad)], [sin(lean_rad), cos(lean_rad)]])
+
+    def body_pt(src_pt):
+        return hip_mid_dst + R_body @ (src_pt - hip_mid_src)
+
+    def solve_leg(hip_src, knee_src, ankle_src, ankle_local):
         hip_dst = body_pt(hip_src)
-        ankle_dst = origin + np.array([foot_x, foot_y], dtype=np.float64)
+        ankle_dst = origin + ankle_local
         l_thigh = float(np.linalg.norm(knee_src - hip_src))
         l_shin = float(np.linalg.norm(ankle_src - knee_src))
         vec = ankle_dst - hip_dst
@@ -338,71 +361,165 @@ def render_walk_pose(segs, phase: float, pad_xy=(0, 0)):
         if dist_ha > max_reach:
             ankle_dst = hip_dst + vec * (max_reach / dist_ha)
         knee_dst = solve_2link_knee_ik(hip_dst, ankle_dst, l_thigh, l_shin, bend_dir=-1.0)
-        return hip_dst, knee_dst, ankle_dst, boot_pitch
+        return hip_dst, knee_dst, ankle_dst
 
-    # Balanced 3/4 isometric lanes (only 8% X offset — eliminates wide-split vs pinched-legs asymmetry!)
-    f_hip, f_knee, f_ankle, f_pitch = leg_kinematics(
-        phase, 0.565, 0.838, j['far_hip'], j['far_knee'], j['far_ankle']
-    )
-    n_hip, n_knee, n_ankle, n_pitch = leg_kinematics(
-        phase + 0.5, 0.645, 0.878, j['near_hip'], j['near_knee'], j['near_ankle']
-    )
+    f_hip, f_knee, f_ankle = solve_leg(j['far_hip'], j['far_knee'], j['far_ankle'], p['f_ankle'])
+    n_hip, n_knee, n_ankle = solve_leg(j['near_hip'], j['near_knee'], j['near_ankle'], p['n_ankle'])
 
     canvas = Image.new('RGBA', (cw, ch), (0, 0, 0, 0))
-
     # 1. Heavy tattered charcoal battle cloak billowing smoothly BEHIND both legs!
-    cloak_sway = torso_lean * 0.65 + 2.4 * sin(a - 0.65)
-    cloak_dst = hip_mid_dst + np.array([0.010 * w * sin(a - 0.8), 0.004 * h * cos(2.0 * a)])
-    canvas.alpha_composite(affine_place(segs['cloak_back'], hip_mid_src, cloak_dst, cloak_sway, (cw, ch)))
+    cloak_dst = hip_mid_dst + p['cloak_off']
+    canvas.alpha_composite(affine_place(segs['cloak_back'], hip_mid_src, cloak_dst, p['cloak_sway'], (cw, ch)))
 
     # 2. Far/Right Armored Leg (rigid thigh -> rigid fluted greave+knee-cop -> rigid sabaton!)
     canvas.alpha_composite(bone_place(segs['far_thigh'], j['far_hip'], j['far_knee'], f_hip, f_knee, (cw, ch)))
     canvas.alpha_composite(bone_place(segs['far_shin'], j['far_knee'], j['far_ankle'], f_knee, f_ankle, (cw, ch)))
-    canvas.alpha_composite(affine_place(segs['far_boot'], j['far_ankle'], f_ankle, f_pitch, (cw, ch)))
+    canvas.alpha_composite(affine_place(segs['far_boot'], j['far_ankle'], f_ankle, p['f_pitch'], (cw, ch)))
 
-    # 3. Near/Left Armored Leg (passes naturally IN FRONT of far leg in isometric depth!)
-    # Draw turning armored sabaton UNDER the overlapping fluted greave cuff so the ankle pivot is 100% seamless!
-    np_cyc = (phase + 0.5) % 1.0
-    # Animate back/near toe angle smoothly into Sauron's forward-left travel direction (+deg turns toe LEFT!)
-    near_boot_yaw = smooth_keys(
-        np_cyc,
-        [0.00, 0.14, 0.44, 0.60, 0.78, 0.94, 1.00],
-        [34.0, 29.0, 26.0, 17.0, 25.0, 33.0, 34.0],
-    )
+    # 3. Near/Left Armored Leg (sabaton UNDER overlapping fluted greave cuff so ankle pivot is 100% seamless!)
     canvas.alpha_composite(bone_place(segs['near_thigh'], j['near_hip'], j['near_knee'], n_hip, n_knee, (cw, ch)))
-    canvas.alpha_composite(affine_place(segs['near_boot'], j['near_ankle'], n_ankle, near_boot_yaw, (cw, ch), (1.04, 0.94)))
+    canvas.alpha_composite(affine_place(segs['near_boot'], j['near_ankle'], n_ankle, p['n_yaw'], (cw, ch), p['n_scale']))
     canvas.alpha_composite(bone_place(segs['near_shin'], j['near_knee'], j['near_ankle'], n_knee, n_ankle, (cw, ch)))
 
     # 4. Upper Armored Body (crown helm, cuirass, overlapping steel tassets & chainmail skirt over hip sockets!)
     canvas.alpha_composite(affine_place(segs['torso_walk'], hip_mid_src, hip_mid_dst, torso_lean, (cw, ch)))
 
-    # 5. TRUE CONTRALATERAL ARM SWING (right mace arm OPPOSITE right leg, left One-Ring arm WITH right leg!)
-    # In affine_place: +angle rotates right arm forward-left & left arm forward-left!
-    # At phase=0 (far/right leg forward, near/left leg back):
-    #   - right (mace) arm swings BACK (-angle)
-    #   - left (One Ring) arm swings FORWARD (+angle)
-    arm_swing = -5.5 * cos(a - 0.25)
-    fore_swing = arm_swing - 2.6 * cos(a - 0.55)
-    mace_swing = fore_swing - 1.8 * cos(a - 0.75)
-    left_arm_swing = +5.5 * cos(a - 0.25)
-
+    # 5. TRUE CONTRALATERAL ARM SWING (right mace arm + left One-Ring gauntlet!)
     le_dst = body_pt(j['left_elbow'])
-    canvas.alpha_composite(affine_place(segs['left_arm'], j['left_elbow'], le_dst, torso_lean + left_arm_swing, (cw, ch)))
+    canvas.alpha_composite(affine_place(segs['left_arm'], j['left_elbow'], le_dst, torso_lean + p['left_arm_swing'], (cw, ch)))
 
     sh_dst = body_pt(j['shoulder'])
-    u_tot = torso_lean + arm_swing
+    u_tot = torso_lean + p['arm_swing']
     ru = math.radians(u_tot)
     el_dst = sh_dst + np.array([[cos(ru), -sin(ru)], [sin(ru), cos(ru)]]) @ (j['elbow'] - j['shoulder'])
-    f_tot = torso_lean + fore_swing
+    f_tot = torso_lean + p['fore_swing']
     rf = math.radians(f_tot)
     ha_dst = el_dst + np.array([[cos(rf), -sin(rf)], [sin(rf), cos(rf)]]) @ (j['hand'] - j['elbow'])
-    m_tot = torso_lean + mace_swing
+    m_tot = torso_lean + p['mace_swing']
 
     canvas.alpha_composite(affine_place(segs['upper'], j['shoulder'], sh_dst, u_tot, (cw, ch)))
-    canvas.alpha_composite(affine_place(segs['pauldron'], j['shoulder'], sh_dst, torso_lean + arm_swing * 0.15, (cw, ch)))
+    canvas.alpha_composite(affine_place(segs['pauldron'], j['shoulder'], sh_dst, torso_lean + p['arm_swing'] * 0.15, (cw, ch)))
     canvas.alpha_composite(affine_place(segs['mace'], j['hand'], ha_dst, m_tot, (cw, ch)))
     canvas.alpha_composite(affine_place(segs['fore'], j['elbow'], el_dst, f_tot, (cw, ch)))
     return canvas
+
+
+def render_walk_pose(segs, phase: float, pad_xy=(0, 0)):
+    """Render one frame of Sauron's heavy, grounded 2-link IK armored bipedal march!"""
+    return compose_rig_pose(segs, walk_pose_params(segs, phase), pad_xy)
+
+
+def render_start_pose(segs, u: float, pad_xy=(0, 0)):
+    """Render Sauron's smooth START-MOVING transition (u in [0, 1]):
+    - u = 0.0: 100% exact Idle 39.png stance (feet planted wide, upright poised Dark Lord!)
+    - u = 0.0..0.36: heavy forward lean, weight transfer onto planted front/far sabaton, near heel peels up
+    - u = 0.36..1.00: commanding first armored stride sweeping near/back leg forward (toe turning 0 -> +34 deg!)
+    - u = 1.0: 100% EXACT mathematical match to render_walk_pose(segs, phase=0.50) for zero-seam handoff!"""
+    w, h = segs['size']
+    j = segs['joints']
+    px, py = pad_xy
+    cw, ch = w + 2 * px, h + 2 * py
+    if u <= 0.001:
+        c = Image.new('RGBA', (cw, ch), (0, 0, 0, 0))
+        c.alpha_composite(segs['master'], (px, py))
+        return c
+
+    tgt = walk_pose_params(segs, 0.50)
+    s_all = u * u * (3.0 - 2.0 * u)
+    # Weight drop -> rise over front leg -> heavy landing drop at u=1.0 (matches tgt['bob_y'] = +0.010*h!)
+    bob_y = smooth_keys(u, [0.0, 0.22, 0.58, 0.86, 1.0], [0.0, 0.007 * h, -0.008 * h, 0.006 * h, tgt['bob_y']])
+    # Shift center-of-mass smoothly LEFT over planted front/far foot during first lift, then center into stride!
+    sway_x = smooth_keys(u, [0.0, 0.35, 0.68, 1.0], [0.0, -0.014 * w, -0.008 * w, tgt['sway_x']])
+    torso_lean = smooth_keys(u, [0.0, 0.30, 0.72, 1.0], [0.0, -1.6, -2.4, tgt['torso_lean']])
+
+    # Planted far/right foot stays locked to ground as accelerating pelvis glides past it (50.0% -> 69.0%)!
+    f_x = smooth_keys(u, [0.0, 0.28, 0.65, 1.0], [j['far_ankle'][0], 0.545 * w, 0.625 * w, tgt['f_ankle'][0]])
+    f_y = smooth_keys(u, [0.0, 0.50, 1.0], [j['far_ankle'][1], 0.838 * h, tgt['f_ankle'][1]])
+    f_pitch = smooth_keys(u, [0.0, 0.55, 0.82, 1.0], [0.0, 0.0, -6.5, tgt['f_pitch']])
+
+    # Near/left (back) foot peels off idle anchor (81.5% -> 52.0%) with low heavy swing clearance & inward toe turn!
+    n_x = smooth_keys(u, [0.0, 0.26, 0.64, 1.0], [j['near_ankle'][0], 0.790 * w, 0.645 * w, tgt['n_ankle'][0]])
+    lift_q = max(0.0, min(1.0, (u - 0.22) / 0.78))
+    n_lift = 0.044 * h * (sin(pi * (lift_q ** 0.90)) ** 1.65)
+    n_y = smooth_keys(u, [0.0, 0.50, 1.0], [j['near_ankle'][1], 0.878 * h, tgt['n_ankle'][1]]) - n_lift
+    n_yaw = smooth_keys(u, [0.0, 0.25, 0.62, 0.88, 1.0], [0.0, 10.0, 24.0, 32.5, tgt['n_yaw']])
+    n_sx = 1.0 + (tgt['n_scale'][0] - 1.0) * s_all
+    n_sy = 1.0 + (tgt['n_scale'][1] - 1.0) * s_all
+
+    # Subtle anticipation draw-back on Great Mace before swinging forward with first step into walk(0.50)!
+    arm_sw = smooth_keys(u, [0.0, 0.25, 0.65, 1.0], [0.0, -1.4, 2.8, tgt['arm_swing']])
+    fore_sw = smooth_keys(u, [0.0, 0.28, 0.68, 1.0], [0.0, -1.8, 4.0, tgt['fore_swing']])
+    mace_sw = smooth_keys(u, [0.0, 0.30, 0.72, 1.0], [0.0, -2.1, 4.8, tgt['mace_swing']])
+    left_sw = smooth_keys(u, [0.0, 0.25, 0.65, 1.0], [0.0, 1.5, -2.6, tgt['left_arm_swing']])
+    cloak_sw = smooth_keys(u, [0.0, 0.45, 1.0], [0.0, -1.2, tgt['cloak_sway']])
+    cloak_off = tgt['cloak_off'] * s_all
+
+    pose = compose_rig_pose(segs, {
+        'bob_y': bob_y, 'sway_x': sway_x, 'torso_lean': torso_lean,
+        'f_ankle': np.array([f_x, f_y], dtype=np.float64), 'f_pitch': f_pitch,
+        'n_ankle': np.array([n_x, n_y], dtype=np.float64), 'n_yaw': n_yaw, 'n_scale': (n_sx, n_sy),
+        'arm_swing': arm_sw, 'fore_swing': fore_sw, 'mace_swing': mace_sw,
+        'left_arm_swing': left_sw, 'cloak_sway': cloak_sw, 'cloak_off': cloak_off,
+    }, pad_xy)
+    return pose
+
+
+def render_stop_pose(segs, u: float, pad_xy=(0, 0)):
+    """Render Sauron's smooth STOP-MOVING braking & regal settle transition (u in [0, 1]):
+    - u = 0.0: 100% EXACT mathematical match to render_walk_pose(segs, phase=0.00) (far heel strike!)
+    - u = 0.0..0.48: heavy armored braking plant (far boot flattens + knee absorbs mass), back foot steps wide into anchor
+    - u = 0.48..1.00: authoritative upright straighten with tiny damped poise overshoot & cloak inertia settle!
+    - u = 1.0: 100% exact Idle 39.png stance (ZERO visual pop into idle breathing!)"""
+    w, h = segs['size']
+    j = segs['joints']
+    px, py = pad_xy
+    cw, ch = w + 2 * px, h + 2 * py
+    if u >= 0.999:
+        c = Image.new('RGBA', (cw, ch), (0, 0, 0, 0))
+        c.alpha_composite(segs['master'], (px, py))
+        return c
+
+    src = walk_pose_params(segs, 0.00)
+    s_settle = smooth_keys(u, [0.0, 0.60, 1.0], [0.0, 0.92, 1.0])
+
+    # Heavy momentum absorption dip on braking plant (+0.015*h at u=0.24), then stately rise back to 0.0!
+    bob_y = smooth_keys(u, [0.0, 0.24, 0.56, 0.84, 1.0], [src['bob_y'], 0.015 * h, 0.004 * h, -0.001 * h, 0.0])
+    # Subtle forward braking weight shift onto front leg then settling centered between both planted sabatons!
+    sway_x = smooth_keys(u, [0.0, 0.26, 0.64, 1.0], [src['sway_x'], -0.013 * w, -0.003 * w, 0.0])
+    # Straighten from forward march lean (-2.5 deg) with subtle authoritative settle overshoot (+0.7 deg -> 0 deg)!
+    torso_lean = smooth_keys(u, [0.0, 0.28, 0.66, 0.88, 1.0], [src['torso_lean'], -2.1, +0.65, +0.15, 0.0])
+
+    # Forward far/right sabaton slaps flat (+8 -> 0 deg) and anchors firmly as pelvis decelerates into wide stance (44% -> 50%)!
+    f_x = smooth_keys(u, [0.0, 0.44, 0.72, 1.0], [src['f_ankle'][0], 0.492 * w, j['far_ankle'][0], j['far_ankle'][0]])
+    f_y = smooth_keys(u, [0.0, 0.50, 1.0], [src['f_ankle'][1], j['far_ankle'][1], j['far_ankle'][1]])
+    f_pitch = smooth_keys(u, [0.0, 0.22, 0.50, 1.0], [src['f_pitch'], 0.0, 0.0, 0.0])
+
+    # Trailing near/left foot lifts slightly (0.015*h low armored step) to anchor wide at 81.5%, toe turning back +21.5 -> 0 deg!
+    n_x = smooth_keys(u, [0.0, 0.16, 0.54, 0.78, 1.0], [src['n_ankle'][0], 0.776 * w, 0.812 * w, j['near_ankle'][0], j['near_ankle'][0]])
+    step_q = max(0.0, min(1.0, (u - 0.08) / 0.46))
+    n_lift = 0.015 * h * (sin(pi * step_q) ** 1.5)
+    n_y = smooth_keys(u, [0.0, 0.55, 1.0], [src['n_ankle'][1], j['near_ankle'][1], j['near_ankle'][1]]) - n_lift
+    n_yaw = smooth_keys(u, [0.0, 0.22, 0.58, 0.82, 1.0], [src['n_yaw'], 16.0, 2.5, 0.0, 0.0])
+    n_sx = src['n_scale'][0] + (1.0 - src['n_scale'][0]) * s_settle
+    n_sy = src['n_scale'][1] + (1.0 - src['n_scale'][1]) * s_settle
+
+    # Heavy Great Mace & One-Ring arms swing smoothly to idle poise with slight heavy weapon follow-through!
+    arm_sw = smooth_keys(u, [0.0, 0.42, 0.74, 1.0], [src['arm_swing'], +0.9, +0.25, 0.0])
+    fore_sw = smooth_keys(u, [0.0, 0.46, 0.78, 1.0], [src['fore_swing'], +1.3, +0.35, 0.0])
+    mace_sw = smooth_keys(u, [0.0, 0.50, 0.82, 1.0], [src['mace_swing'], +1.8, +0.45, 0.0])
+    left_sw = smooth_keys(u, [0.0, 0.44, 0.76, 1.0], [src['left_arm_swing'], -0.8, -0.2, 0.0])
+    # Tattered battle cloak swings slightly forward with braking inertia before settling softly down!
+    cloak_sw = smooth_keys(u, [0.0, 0.38, 0.72, 1.0], [src['cloak_sway'], +3.4, +0.9, 0.0])
+    cloak_off = src['cloak_off'] * (1.0 - s_settle) + np.array([0.008 * w * sin(pi * min(1.0, u / 0.75)), 0.0]) * (1.0 - u)
+
+    pose = compose_rig_pose(segs, {
+        'bob_y': bob_y, 'sway_x': sway_x, 'torso_lean': torso_lean,
+        'f_ankle': np.array([f_x, f_y], dtype=np.float64), 'f_pitch': f_pitch,
+        'n_ankle': np.array([n_x, n_y], dtype=np.float64), 'n_yaw': n_yaw, 'n_scale': (n_sx, n_sy),
+        'arm_swing': arm_sw, 'fore_swing': fore_sw, 'mace_swing': mace_sw,
+        'left_arm_swing': left_sw, 'cloak_sway': cloak_sw, 'cloak_off': cloak_off,
+    }, pad_xy)
+    return pose
 
 
 def draw_mace_swing_arc(canvas: Image.Image, center_xy, r_inner, r_outer, a0_deg, a1_deg, intensity):
@@ -554,6 +671,22 @@ def main():
     out_sheet = GAME / 'motion_39.webp'
     sheet.save(out_sheet, quality=90, method=5)
     print(f'Saved {out_sheet} ({sheet.width}x{sheet.height}, cell={fw}x{fh}, {out_sheet.stat().st_size // 1024} KB)')
+
+    # Dedicated 12-frame (6x2) START-MOVING & STOP-MOVING smooth locomotion transition sheets (exact same cell size!)
+    for tag, render_fn in [('start', render_start_pose), ('stop', render_stop_pose)]:
+        tsheet = Image.new('RGBA', (6 * fw, 2 * fh), (0, 0, 0, 0))
+        qc_grid = Image.new('RGBA', (260 * 6, 290 * 2), (98, 108, 66, 255))
+        for frame in range(12):
+            u_f = frame / 11.0
+            pose_hi = render_fn(segs, u_f, pad_xy=(hi_px, hi_py))
+            pose = pose_hi.resize((fw, fh), Image.Resampling.LANCZOS)
+            tsheet.paste(pose, ((frame % 6) * fw, (frame // 6) * fh))
+            crop = pose.crop((82, 48, 342, 338))
+            qc_grid.alpha_composite(crop, ((frame % 6) * 260, (frame // 6) * 290))
+        out_t = GAME / f'sauron_{tag}.webp'
+        tsheet.save(out_t, quality=90, method=5)
+        qc_grid.convert('RGB').save(RAW / f'sauron_{tag}_qc.jpg', quality=92)
+        print(f'Saved {out_t} ({tsheet.width}x{tsheet.height}, {out_t.stat().st_size // 1024} KB) & sauron_{tag}_qc.jpg')
 
     # High-res 12-frame walk cycle contact sheet (every 2nd frame of the 24-frame cycle!) for thorough visual QC!
     walk_strip = Image.new('RGBA', (fw * 6, fh * 2), (108, 110, 66, 255))

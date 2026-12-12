@@ -355,6 +355,14 @@ function terrainMove(u, dest, speed, dt, tracking) {
   if (!isFlying(u) && Math.abs(u.x - MT.x) <= 800 && Math.abs(u.y - MT.y) <= 580) {
     if (typeof mtStairAt === 'function' && mtStairAt(u)) factor = .82
   }
+  // Smooth heavy-armored acceleration & gentle arrival deceleration for Sauron (synced to start/stop animations!)
+  if (u.k === 39) {
+    u._moveRamp = Math.min(1, (u._moveRamp || 0) + dt / .38)
+    const easeIn = .26 + .74 * (u._moveRamp * u._moveRamp * (3 - 2 * u._moveRamp))
+    const goalDist = dest === u.goal ? dist(u, dest) : 999
+    const brake = goalDist < 30 ? Math.max(.34, goalDist / 30) : 1
+    factor *= easeIn * brake
+  }
   const v = Math.min(d, speed * factor * dt)
   if (!tracking) turn(u, p, dt)
   if ((u.depth || 0) > .35) u.stride += v
