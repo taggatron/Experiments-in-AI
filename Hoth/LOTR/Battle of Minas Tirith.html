@@ -3869,13 +3869,18 @@ $('home').onclick = home
 $('in').onclick = () => scale(1.25); $('out').onclick = () => scale(.8)
 field.onwheel = e => { e.preventDefault(); scale(e.deltaY < 0 ? 1.12 : 1 / 1.12, e) }
 
+const CHEAT_CODES = ['sauron', 'smeagol']
 let cheatPrefix = ''
 onkeydown = e => {
   if ($('panel').open || (typeof board !== 'undefined' && board.open)) return
+  let suppressShortcut = false
   if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !end && !document.querySelector('dialog[open]') && !e.target?.closest?.('input, textarea, [contenteditable=true]')) {
     const key = e.key.toLowerCase()
     const nextPrefix = cheatPrefix + key
-    cheatPrefix = 'sauron'.startsWith(nextPrefix) ? nextPrefix : key === 's' ? 's' : ''
+    cheatPrefix = CHEAT_CODES.some(code => code.startsWith(nextPrefix))
+      ? nextPrefix
+      : CHEAT_CODES.some(code => code.startsWith(key)) ? key : ''
+    if (cheatPrefix.length >= 2 && 'smeagol'.startsWith(cheatPrefix)) suppressShortcut = true
     if (cheatPrefix === 'sauron') {
       cheatPrefix = ''
       const point = accessible(cam)
@@ -3894,6 +3899,26 @@ onkeydown = e => {
       }
       if (typeof SFX !== 'undefined') SFX.ui('hero_spawn', { side: 'mordor' })
       say('Sauron has entered the battlefield!')
+      return
+    }
+    if (cheatPrefix === 'smeagol') {
+      cheatPrefix = ''
+      const side = activeSide
+      const st = eco[side]
+      const maxLvl = typeof maxBaseLevel === 'function' ? maxBaseLevel(side) : (side === 'mordor' ? 4 : 3)
+      st.baseLevel = maxLvl
+      st.upgrade = null
+      st.cash += 10000
+      st.metal += 10000
+      const hq = factionBase(side)
+      if (hq && (hq.k === 0 || hq.k === 10)) hq.h = maxHp(hq)
+      const fxPt = hq || cam
+      if (typeof heroFX !== 'undefined') {
+        heroFX.push({ type: 'ring', x: fxPt.x, y: fxPt.y, r: 260, color: side === 'gondor' ? '#7ce8ff' : '#ff6828', start: t, dur: 1.4 })
+      }
+      if (typeof SFX !== 'undefined') { SFX.ui('upgrade', { side }); SFX.economy('gold') }
+      cache = ''
+      say('My Precious! ' + (side === 'mordor' ? 'Mordor' : 'Gondor') + ' upgraded to Level ' + maxLvl + ' · +10,000 Gold & Iron!')
       return
     }
   }
@@ -3915,7 +3940,7 @@ onkeydown = e => {
       else if (mm) deployMumakilCargo(mm)
     }
   }
-  if (e.code === 'KeyE' && !e.repeat && !paused) {
+  if (e.code === 'KeyE' && !e.repeat && !paused && !suppressShortcut) {
     for (const mm of sel.filter(u => u.k === 28 && isOwned(u, activeSide))) deployMumakilCargo(mm)
     for (const wl of sel.filter(u => u.k === 37 && isOwned(u, activeSide) && !u.build)) { dismountWallArchers(wl, 0); cache = '' }
   }
@@ -3925,12 +3950,12 @@ onkeydown = e => {
     if (mm) rallyNearbyIntoMumakil(mm)
     else if (wl) rallyArchersToWall(wl)
   }
-  if (e.code === 'KeyG' && !e.repeat && !paused) {
+  if (e.code === 'KeyG' && !e.repeat && !paused && !suppressShortcut) {
     if (sel.some(u => WALL_MOUNTABLE.has(u.k) && isOwned(u, 'gondor'))) mountNearestWall(sel)
   }
   if (e.code === 'Home') home()
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) { paused = !paused; if (typeof SFX !== 'undefined') SFX.ui('pause') } }
-  if (e.code === 'KeyM' && !e.repeat && typeof SFX !== 'undefined') SFX.toggleMute()
+  if (e.code === 'KeyM' && !e.repeat && !suppressShortcut && typeof SFX !== 'undefined') SFX.toggleMute()
   if (e.code === 'Escape') { mode = ''; cancelDrag(); setBox(false) }
   if (e.code === 'KeyF') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()
 }
