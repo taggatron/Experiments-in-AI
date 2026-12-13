@@ -3,7 +3,7 @@
 // - Gondor & Rohan: Pelennor Supply Caravans & Great Eagle Sky-Couriers!
 const mordorRoutes = [
   { id: 'harad-road', side: 'mordor', name: 'Osgiliath Road', craft: 'Mordor Supply Train', cost: 90, iron: 0, pay: 80, period: 28, leg: 8,
-    path: [[5080, 2260], [4860, 2620], [4560, 3120], [4280, 3580], [4040, 3960]] },
+    path: [[5080, 2260], [4860, 2620], [4350, 2880], [4290, 3240], [4180, 3620], [4040, 3960]] },
   { id: 'corsair-east', side: 'mordor', name: 'Upper Anduin Run', craft: 'Corsair Warship', cost: 145, iron: 0, pay: 170, period: 50, leg: 14, water: true,
     path: [[5460, 2240], [5740, 1740], [6080, 1180], [6310, 560], [6480, -80]] },
   { id: 'corsair-south', side: 'mordor', name: 'Harlond Black Sails', craft: 'Umbar Fleet Galley', cost: 220, iron: 45, pay: 265, period: 44, leg: 12, water: true, reqAir: true,
@@ -83,6 +83,12 @@ function pathPoint(path, f) {
   return path[0]
 }
 
+function pathLength(path) {
+  let sum = 0
+  for (let i = 1; i < path.length; i++) sum += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1])
+  return sum
+}
+
 function tradePosition(r) {
   if (!r.hired || !canRun(r)) return null
   const back = r.elapsed >= r.period - r.leg
@@ -92,18 +98,34 @@ function tradePosition(r) {
   if (r.path) {
     const q = f * (.25 + 1.5 * f - .75 * f * f), [x, y] = pathPoint(r.path, q)
     const [a, b] = pathPoint(r.path, q - .015), [d, e] = pathPoint(r.path, q + .015)
-    return { x, y, heading: Math.atan2(e - b, d - a) + (inbound ? Math.PI : 0), water: !!r.water, air: false }
+    const totalLen = pathLength(r.path)
+    const distTraveled = (back ? (2 - q) : q) * totalLen
+    const moving = r.elapsed >= 1.6 && f < .995
+    return { x, y, heading: Math.atan2(e - b, d - a) + (inbound ? Math.PI : 0), water: !!r.water, air: false, moving, dist: distTraveled }
   }
   const dock = tradeDock(r.side); if (!dock) return null
   const dir = r.side === 'mordor' ? 1 : -1
   const travel = ease(f) * 1400
-  return { x: dock.x + dir * travel, y: dock.y - 110 - travel * .38, heading: dir > 0 ? -.35 : Math.PI + .35, air: true }
+  return { x: dock.x + dir * travel, y: dock.y - 110 - travel * .38, heading: dir > 0 ? -.35 : Math.PI + .35, air: true, moving: true, dist: travel }
+}
+
+function paintMordorWagonFrame(ctx, phase, x, y, w, h, moving = true) {
+  if (moving && typeof mordorWagonMotion !== 'undefined' && mordorWagonMotion?.naturalWidth) {
+    const frame = Math.floor(((phase % 1) + 1) % 1 * 24)
+    const sw = mordorWagonMotion.width / 6, sh = mordorWagonMotion.height / 4
+    const pad = .125
+    ctx.drawImage(mordorWagonMotion, (frame % 6) * sw, Math.floor(frame / 6) * sh, sw, sh,
+      x - w * pad, y - h * pad, w * (1 + 2 * pad), h * (1 + 2 * pad))
+  } else if (typeof mordorWagonArt !== 'undefined' && mordorWagonArt?.naturalWidth) {
+    paintSprite(ctx, mordorWagonArt, x, y, w, h)
+  }
 }
 
 function drawTrader(r, p) {
-  const spriteImg = r.air ? (r.side === 'mordor' ? art[30] : eagleArt) : r.water ? corsairArt : wagonArt
+  const isMordorWagon = !r.air && !r.water && r.side === 'mordor'
+  const spriteImg = r.air ? (r.side === 'mordor' ? art[30] : eagleArt) : r.water ? corsairArt : isMordorWagon ? mordorWagonArt : wagonArt
   if (!spriteImg?.naturalWidth) return
-  const w = r.air ? 120 : r.water ? 145 : 92
+  const w = r.air ? 120 : r.water ? 145 : isMordorWagon ? 138 : 92
   const h = w * spriteImg.height / spriteImg.width
   c.save()
   if (r.water) drawWaterWake(p.x, p.y + 18, -Math.cos(p.heading), -Math.sin(p.heading), .72)
@@ -113,11 +135,36 @@ function drawTrader(r, p) {
     c.save(); c.translate(p.x + 34, p.y + 86); c.scale(flip ? -.84 : .84, .39); c.globalAlpha = .25
     paintMotionFrame(c, flyer, beat, -w / 2, -h * .72, w, h, false, true)
     c.restore()
+  } else if (isMordorWagon) {
+    ellipse(p.x + (flip ? -4 : 4), p.y + h * .20, w * .45, h * .16, 'rgba(10,14,12,.34)')
   } else ellipse(p.x + 6, p.y + h * .22, w * .4, h * .18, 'rgba(10,18,22,.32)')
   c.translate(p.x, p.y + (r.water ? Math.sin(t * 3.5) * 3 : r.air ? Math.cos(beat * Math.PI * 2 - .35) * 2.5 : 0))
   if (flip) c.scale(-1, 1)
-  if (r.air) paintMotionFrame(c, flyer, beat, -w / 2, -h * .72, w, h)
-  else paintSprite(c, spriteImg, -w / 2, -h * .72, w, h)
+  if (r.air) {
+    paintMotionFrame(c, flyer, beat, -w / 2, -h * .72, w, h)
+  } else if (isMordorWagon) {
+    const phase = (p.dist || 0) / 108
+    paintMordorWagonFrame(c, phase, -w / 2, -h * .72, w, h, !!p.moving)
+    // Live flickering glowing ember brazier lantern & fiery Ringwraith black destrier eye glints!
+    if (typeof drawCachedGlow === 'function') {
+      const flk = .82 + .18 * Math.sin(t * 14 + r.pay)
+      const lanSwingX = p.moving ? Math.sin(phase * Math.PI * 2 - .7) * w * .009 : 0
+      c.save()
+      c.globalCompositeOperation = 'lighter'
+      c.globalAlpha = .56 * flk
+      drawCachedGlow(c, -w * .042 + lanSwingX, -h * .40, w * .12 * flk, '#ff6e1a', '#fff4ba')
+      c.globalAlpha = .45 * flk
+      drawCachedGlow(c, -w * .452, -h * .128, w * .028, '#ff4810', '#ffe494')
+      drawCachedGlow(c, -w * .340, -h * .036, w * .028, '#ff4810', '#ffe494')
+      c.restore()
+    }
+    // Subtle Pelennor road dust puffs kicked up behind the twin destriers & iron war-wagon wheels!
+    if (p.moving && typeof spawnSmokePuff === 'function' && (!r._dustAt || t - r._dustAt > 0.16)) {
+      r._dustAt = t
+      const backDir = Math.cos(p.heading) >= 0 ? -1 : 1
+      spawnSmokePuff(p.x + backDir * w * .22 + (Math.random() - .5) * 14, p.y + h * .14, backDir * 14, -8 - Math.random() * 8, 5, 16, 0.72, 'dust', 0.34)
+    }
+  } else paintSprite(c, spriteImg, -w / 2, -h * .72, w, h)
   c.restore()
   if (r.trips && r.elapsed < 1.6) {
     c.save(); c.translate(p.x, p.y - 68 - 18 * r.elapsed); c.scale(1 / s, 1 / s)
@@ -153,17 +200,46 @@ function buildTradeDOM(side) {
   const dark = side === 'mordor'
   put('tradeSub', dark ? 'Mordor Logistics  /  Black Sails' : 'Minas Tirith  /  Supply Trains')
   put('tradeTitle', dark ? 'Mordor Tribute & Corsair Routes' : 'Gondor & Rohan Supply Routes')
-  put('tradeDesc', dark ? 'Commission Mordor land convoys, Black-Sailed Corsair lake ships, and Nazgûl tribute couriers for recurring gold. Advanced routes require a Nazgûl Aerie.' : "Commission Gondor & Rohan supply wagons and Great Eagle couriers for recurring gold. Advanced routes require an Eagles' Eyrie.")
+  put('tradeDesc', dark ? 'Commission Mordor Ringwraith-destrier supply trains, Black-Sailed Corsair lake ships, and Nazgûl tribute couriers for recurring gold. Advanced routes require a Nazgûl Aerie.' : "Commission Gondor & Rohan supply wagons and Great Eagle couriers for recurring gold. Advanced routes require an Eagles' Eyrie.")
   $('routes').replaceChildren()
   for (const r of factionRoutes(side)) {
     const row = document.createElement('article')
-    row.innerHTML = '<img alt=""><div><small>' + r.name + '</small><h3>' + r.craft + '</h3><strong>+' + r.pay + ' gold every ' + r.period + 's</strong><div id="status-' + r.id + '"></div></div><button id="hire-' + r.id + '"></button>'
-    row.querySelector('img').src = (r.air ? (dark ? art[30] : eagleArt) : r.water ? corsairArt : wagonArt).src
+    const isMordorWagon = dark && !r.air && !r.water
+    row.innerHTML = (isMordorWagon ? '<canvas class="mwagonPreview" width="216" height="152" aria-hidden="true"></canvas>' : '<img alt="">') + '<div><small>' + r.name + '</small><h3>' + r.craft + '</h3><strong>+' + r.pay + ' gold every ' + r.period + 's</strong><div id="status-' + r.id + '"></div></div><button id="hire-' + r.id + '"></button>'
+    if (!isMordorWagon) row.querySelector('img').src = (r.air ? (dark ? art[30] : eagleArt) : r.water ? corsairArt : wagonArt).src
     row.querySelector('button').onclick = () => {
       if (!r.hired) return hireRoute(r)
       board.close(); tour = null; tracking = r; zoom = 1.5; followTrade(); view()
     }
     $('routes').append(row)
+  }
+  drawTradePreviews()
+}
+
+function drawTradePreviews() {
+  if (!board.open || boardSide !== 'mordor') return
+  const cv = board.querySelector('canvas.mwagonPreview')
+  if (!cv || !mordorWagonArt?.naturalWidth) return
+  const ctx = cv.getContext('2d')
+  ctx.clearRect(0, 0, cv.width, cv.height)
+  const fit = .84 * Math.min(cv.width / mordorWagonArt.naturalWidth, cv.height / mordorWagonArt.naturalHeight)
+  const w = fit * mordorWagonArt.naturalWidth, h = fit * mordorWagonArt.naturalHeight
+  const x = (cv.width - w) / 2, y = (cv.height - h) / 2
+  const anim = !(typeof reducedIconMotion !== 'undefined' && reducedIconMotion.matches)
+  const nowS = performance.now() * .001
+  const phase = nowS * .85
+  paintMordorWagonFrame(ctx, phase, x, y, w, h, anim)
+  if (typeof drawCachedGlow === 'function') {
+    const flk = .82 + .18 * Math.sin(nowS * 14)
+    const lanSwingX = anim ? Math.sin(phase * Math.PI * 2 - .7) * w * .009 : 0
+    ctx.save()
+    ctx.globalCompositeOperation = 'lighter'
+    ctx.globalAlpha = .56 * flk
+    drawCachedGlow(ctx, x + w * .459 + lanSwingX, y + h * .320, w * .12 * flk, '#ff6e1a', '#fff4ba')
+    ctx.globalAlpha = .46 * flk
+    drawCachedGlow(ctx, x + w * .052, y + h * .582, w * .030, '#ff4810', '#ffe494')
+    drawCachedGlow(ctx, x + w * .165, y + h * .676, w * .030, '#ff4810', '#ffe494')
+    ctx.restore()
   }
 }
 
@@ -172,6 +248,7 @@ function openTrade() {
   keys = {}; cancelDrag(); setBox(false); mode = ''
   if (boardSide !== activeSide) buildTradeDOM(activeSide)
   tradeHUD(true); board.showModal()
+  drawTradePreviews()
 }
 creditButton.setAttribute('role', 'button'); creditButton.tabIndex = 0
 creditButton.title = 'Gold · open Supply & Tribute routes'

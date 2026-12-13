@@ -5,7 +5,7 @@ const field = $('field'), c = field.getContext('2d', { alpha: false }), m = $('m
 const img = src => Object.assign(new Image(), { src: typeof embeddedArt === 'undefined' ? src : embeddedArt[src] })
 const art = Array.from({ length: 42 }, (_, i) => img(i + '.png'))
 const chasmFrontRimArt = img('chasm_front_rim.png')
-const eagleArt = img('eagle.png'), wagonArt = img('wagon.png'), corsairArt = img('corsair.png'), ironIconArt = img('iron-ingot.png')
+const eagleArt = img('eagle.png'), wagonArt = img('wagon.png'), mordorWagonArt = img('mordor_wagon.png'), mordorWagonMotion = img('motion_mordor_wagon.webp'), corsairArt = img('corsair.png'), ironIconArt = img('iron-ingot.png')
 
 // Unit & Building Database D[k]:
 // [0:name, 1:drawWidth, 2:maxHP, 3:moveSpeed, 4:range, 5:damage, 6:goldCost, 7:ironCost, 8:buildSecs]
@@ -2824,7 +2824,7 @@ function hud() {
         mode = mode === 'barge' ? '' : 'barge'
         if (mode) say('Click any landing shore along the River Anduin / Ruins of Osgiliath')
       }, 'Send an Orc War Barge across the surrounding lakes with 1 Pioneer, 2 Warriors & 1 Archer', 'card' + (mode === 'barge' ? ' active' : ''), bCd > 0)
-      btn('<img alt="" src="' + corsairArt.src + '">Black Sails<span>Earn gold</span>', openTrade, 'Commission Mordor & Corsair lake tribute routes', 'card')
+      btn('<img alt="" src="' + mordorWagonArt.src + '">War Tribute<span>Earn gold</span>', openTrade, 'Commission Mordor supply trains & Corsair lake tribute routes', 'card')
       addUpgradeAndHeroCards(btn, u, 'mordor')
     }
     // ---- NAZGÛL AERIE (k=11) ----

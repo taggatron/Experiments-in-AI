@@ -108,21 +108,14 @@ def build_mordor_wagon():
     # =========================================================================
     # 1. SURGICAL SEGMENTATION (verified on qc_mordor_wagon_grid.jpg!)
     # =========================================================================
-    # A. Three 3/4 isometric spoked wheels (cx%, cy%, rx%, ry%, tilt_deg)
-    # Note: rx% is fraction of w, ry% is fraction of h!
-    rear_w_spec = (90.0, 58.6, 8.0, 13.7, 15.0)
-    front_w_spec = (66.0, 72.1, 7.1, 11.4, 15.0)
-    far_w_spec = (46.8, 57.5, 6.2, 10.2, 15.0)
-
-    rear_w_m = ellipse_mask_arr((w, h), *rear_w_spec, blur=1.2)
-    front_w_m = ellipse_mask_arr((w, h), *front_w_spec, blur=1.2)
-    # Far wheel only visible under the front wooden dashboard lip
-    far_w_m = ellipse_mask_arr((w, h), *far_w_spec, blur=1.2) * poly_mask_arr((w, h), [
-        (40, 46), (52, 46), (52, 70), (40, 70)
-    ], blur=1.0)
+    # A. Two crisp near-side 3/4 isometric spoked wheels (cx%, cy%, rx%, ry%, tilt_deg)
+    # Plus exact far-wheel crescent strictly BELOW the wooden footboard so footboard NEVER spins!
+    rear_w_spec = (90.0, 58.6, 8.15, 13.85, 15.0)
+    front_w_spec = (66.0, 72.1, 7.25, 11.55, 15.0)
+    rear_w_m = ellipse_mask_arr((w, h), *rear_w_spec, blur=1.1)
+    front_w_m = ellipse_mask_arr((w, h), *front_w_spec, blur=1.1)
     rear_wheel = apply_mask(base, rear_w_m)
     front_wheel = apply_mask(base, front_w_m)
-    far_wheel = apply_mask(base, far_w_m)
 
     # B. Swinging ember brazier lantern
     lantern_piv = pt((45.9, 24.4))
@@ -131,19 +124,17 @@ def build_mordor_wagon():
     ], blur=0.9)
     lantern_lyr = apply_mask(base, lantern_m)
 
-    # C. Split Wagon + Shafts vs Twin Ringwraith Destriers!
-    # Wagon region sits cleanly to the right of x ~ 41% (with far shaft going to ~38%, chains to ~33%)
-    # Keep chains attached cleanly to the horses' flanks & drawbar tip!
+    # C. Split Wagon + Shafts + Iron Trace Chain vs Twin Ringwraith Destriers!
     wagon_reg = poly_mask_arr((w, h), [
         (37.5, 53.0), (41.0, 44.0), (43.0, 0.0), (100.0, 0.0), (100.0, 100.0),
-        (56.0, 100.0), (54.0, 74.0), (44.0, 66.0), (37.0, 58.0)
-    ], blur=1.2)
+        (56.0, 100.0), (54.0, 76.5), (47.0, 76.5), (45.0, 73.5), (43.5, 65.5), (37.0, 58.0)
+    ], blur=1.1)
     wagon_raw = apply_mask(base, wagon_reg)
-    # Erase wheels & lantern from wagon body (leave slight dark hub recess behind spokes, zero green gap!)
+    # Erase near wheels completely (1.03x so zero 1px ghost rim remains!) + lantern from wagon body
     wheel_erase = np.clip(
-        ellipse_mask_arr((w, h), rear_w_spec[0], rear_w_spec[1], rear_w_spec[2] * 0.94, rear_w_spec[3] * 0.94, rear_w_spec[4], blur=1.4) +
-        ellipse_mask_arr((w, h), front_w_spec[0], front_w_spec[1], front_w_spec[2] * 0.94, front_w_spec[3] * 0.94, front_w_spec[4], blur=1.4) +
-        far_w_m * 0.95 + lantern_m,
+        ellipse_mask_arr((w, h), rear_w_spec[0], rear_w_spec[1], rear_w_spec[2] * 1.03, rear_w_spec[3] * 1.03, rear_w_spec[4], blur=1.2) +
+        ellipse_mask_arr((w, h), front_w_spec[0], front_w_spec[1], front_w_spec[2] * 1.03, front_w_spec[3] * 1.03, front_w_spec[4], blur=1.2) +
+        lantern_m,
         0.0, 1.0
     )
     wagon_body = erase_mask(wagon_raw, wheel_erase)
@@ -151,13 +142,18 @@ def build_mordor_wagon():
     # D. Twin Ringwraith Black Destriers region (complement of wagon)
     horses_full = erase_mask(base, wagon_reg)
 
-    # Separate Near Foreground Destrier vs Far Background Destrier cleanly along their diagonal overlap!
+    # Separate Near Foreground Destrier cleanly (tight around head/chest so zero far-horse fragment leaks!)
     near_horse_reg = poly_mask_arr((w, h), [
-        (11.5, 62.0), (19.0, 59.0), (32.0, 60.5), (43.0, 58.5), (57.5, 69.0),
-        (57.5, 80.0), (51.0, 96.0), (15.0, 100.0), (11.5, 76.0)
-    ], blur=1.1)
+        (14.0, 61.5), (21.0, 59.0), (32.5, 60.5), (43.0, 58.5), (50.0, 66.0),
+        (50.5, 95.0), (15.0, 100.0), (15.0, 76.5), (11.5, 74.5), (11.8, 66.0)
+    ], blur=1.0)
     near_horse_all = apply_mask(horses_full, near_horse_reg)
-    far_horse_all = erase_mask(horses_full, near_horse_reg)
+    # Far horse keeps an extra 4% solid overlap strip UNDER the near horse's spine/back so staggered bob NEVER opens a gap!
+    far_erase = poly_mask_arr((w, h), [
+        (14.5, 66.5), (22.0, 64.5), (34.0, 66.0), (44.0, 64.5), (50.0, 70.0),
+        (50.5, 95.0), (15.0, 100.0), (15.0, 78.0), (12.0, 74.5)
+    ], blur=1.1)
+    far_horse_all = erase_mask(horses_full, far_erase)
 
     # Helper to split a 2-segment horse leg cleanly into upper + lower with rounded knee overlap
     def cut_horse_leg(src_im, reg_poly, top_p, mid_p, bot_p, r_up, r_lo):
@@ -209,10 +205,11 @@ def build_mordor_wagon():
         near_horse_all, [(30.2, 77.0), (39.5, 77.0), (37.0, 92.5), (30.2, 92.5)],
         n_hl_top, n_hl_mid, n_hl_bot, w * 0.034, w * 0.023
     )
-    n_hr_top, n_hr_mid, n_hr_bot = pt((41.4, 75.5)), pt((44.6, 80.8)), pt((47.2, 86.8))
+    # Near-hindleg starts cleanly BELOW the horizontal iron trace chain (y >= 77.2%) so chain links stay intact!
+    n_hr_top, n_hr_mid, n_hr_bot = pt((41.4, 77.2)), pt((44.6, 81.4)), pt((47.2, 86.8))
     n_hr_up, n_hr_lo, n_hr_reg = cut_horse_leg(
-        near_horse_all, [(39.5, 75.0), (49.5, 75.0), (49.5, 90.0), (39.5, 88.0)],
-        n_hr_top, n_hr_mid, n_hr_bot, w * 0.036, w * 0.024
+        near_horse_all, [(39.5, 77.0), (49.5, 77.0), (49.5, 90.0), (39.5, 88.0)],
+        n_hr_top, n_hr_mid, n_hr_bot, w * 0.032, w * 0.023
     )
 
     n_body_cut = np.clip(np.maximum.reduce([
@@ -269,7 +266,6 @@ def build_mordor_wagon():
         lpanel.alpha_composite(lyr, (cx, cy))
         if lbl == 'wheels+lantern':
             lpanel.alpha_composite(front_wheel, (cx, cy))
-            lpanel.alpha_composite(far_wheel, (cx, cy))
             lpanel.alpha_composite(lantern_lyr, (cx, cy))
         elif lbl == 'near_legs':
             for sub in (n_fl_lo, n_fr_up, n_fr_lo, n_hl_up, n_hl_lo, n_hr_up, n_hr_lo):
@@ -345,16 +341,15 @@ def build_mordor_wagon():
 
         out = Image.new('RGBA', (fw, fh), (0, 0, 0, 0))
 
-        # --- 1. Far Background Wheel (spinning CCW = rolling LEFT!) ---
-        w_bob = np.array([0.0, 1.35 * sin(2.0 * a + 0.4)]) * (h / 100.0)
-        w_pitch = np.deg2rad(0.55 * cos(2.0 * a + 0.4))
+        # --- 1. Wagon suspension bob & wheel rotation angles (rolling LEFT / CCW!) ---
+        w_bob = np.array([0.0, 1.15 * sin(2.0 * a + 0.4)]) * (h / 100.0)
+        w_pitch = np.deg2rad(0.48 * cos(2.0 * a + 0.4))
         theta_rear = -TAU * (ph * 0.25)   # 90 deg = exact 2-spoke pitch seamless loop!
         theta_front = -TAU * (ph * 0.375) # 135 deg = exact 3-spoke pitch seamless loop (smaller wheel spins faster!)
-        out.alpha_composite(place_iso_wheel(far_wheel, far_w_spec, w_bob * 0.4, theta_front))
 
         # --- 2. Far Background Ringwraith Black Destrier ---
-        f_bob = np.array([0.4 * sin(a_far), -1.75 * cos(a_far) + 0.8]) * (h / 100.0)
-        f_tilt = np.deg2rad(2.2 * sin(a_far))
+        f_bob = np.array([0.3 * sin(a_far), -1.15 * cos(a_far) + 0.4]) * (h / 100.0)
+        f_tilt = np.deg2rad(1.6 * sin(a_far))
         f_Rt = rot2(f_tilt)
         # Far destrier tail & legs
         f_tail_now = (f_pelvis + f_bob) + f_Rt @ (f_tail_piv - f_pelvis)
@@ -375,8 +370,8 @@ def build_mordor_wagon():
         out.alpha_composite(place_rigid(f_head, f_head_piv, f_hd_now, f_tilt + np.deg2rad(-5.5 * cos(a_far - 0.4))))
 
         # --- 3. Near Foreground Ringwraith Black Destrier ---
-        n_bob = np.array([0.4 * sin(a), -1.85 * cos(a) + 0.8]) * (h / 100.0)
-        n_tilt = np.deg2rad(2.4 * sin(a))
+        n_bob = np.array([0.3 * sin(a), -1.25 * cos(a) + 0.4]) * (h / 100.0)
+        n_tilt = np.deg2rad(1.8 * sin(a))
         n_Rt = rot2(n_tilt)
         # Far-side legs drawn BEHIND barrel
         place_horse_leg(

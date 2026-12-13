@@ -443,6 +443,7 @@ function renderUnitIcon(canvas, u, source) {
 }
 
 function drawUnitIcons() {
+  if (typeof drawTradePreviews === 'function') drawTradePreviews()
   const unit = sel[0]
   if (unit && portraitCanvas.offsetWidth) {
     const source = art[unit.k]
