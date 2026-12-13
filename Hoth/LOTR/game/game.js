@@ -494,16 +494,19 @@ function setupBattlefield(newMode = 'mordor') {
   if (typeof view === 'function' && W) view()
 }
 
-function startMatch(newMode) {
+function startMatch(newMode, opts) {
+  _awaitingStartMenu = false
   ensureGroundPrebakedSync()
+  dismissLoader(!opts?.fade)
   cheatPrefix = ''
   if ($('panel')?.open) $('panel').close()
   if (typeof board !== 'undefined' && board?.open) board.close()
   setupBattlefield(newMode)
+  const diffLabel = typeof aiDiffCfg === 'function' ? aiDiffCfg().label + ' AI' : 'Normal AI'
   say(newMode === 'mordor'
-    ? '1P Armies of Sauron · War Barges crossing the River Anduin into Osgiliath — fortify your War Camp!'
+    ? '1P Armies of Sauron (' + diffLabel + ') · War Barges crossing the River Anduin into Osgiliath — fortify your War Camp!'
     : newMode === 'gondor'
-      ? '1P Gondor & Rohan · Build Barracks, Archery Range & Stables across the levels of Minas Tirith!'
+      ? '1P Gondor & Rohan (' + diffLabel + ') · Build Barracks, Archery Range & Stables across the levels of Minas Tirith!'
       : '2P Human Battle · Sauron vs Gondor · Press Tab to switch commander')
   if (typeof draw === 'function' && W) draw()
 }
@@ -827,9 +830,11 @@ function tick(dt) {
   for (const side of ['mordor', 'gondor']) {
     if (side === 'mordor' && !started) continue
     const rate = incomeRates(side)
-    eco[side].cash += dt * rate.cash
-    eco[side].metal += dt * rate.metal
-    if (eco[side].stats) { eco[side].stats.goldEarned += dt * rate.cash; eco[side].stats.ironEarned += dt * rate.metal }
+    const aiMul = isAISide(side) && typeof aiDiffCfg === 'function' ? aiDiffCfg().incomeMul : 1
+    const dc = dt * rate.cash * aiMul, dm = dt * rate.metal * aiMul
+    eco[side].cash += dc
+    eco[side].metal += dm
+    if (eco[side].stats) { eco[side].stats.goldEarned += dc; eco[side].stats.ironEarned += dm }
   }
   tickTrade(dt)
   if (typeof tickBaseUpgrades === 'function') tickBaseUpgrades(dt)
@@ -1533,7 +1538,7 @@ const groundBaseCols = Math.ceil(MW / groundTilePixels), groundBaseRows = Math.c
 const groundBaseTotal = groundBaseCols * groundBaseRows
 const groundBaseD1 = new Array(groundBaseTotal)
 let groundMip05 = null, groundMip025 = null
-let groundPrebakeIdx = 0, groundPrebakeDone = false, groundPending = false, _worldLoading = true
+let groundPrebakeIdx = 0, groundPrebakeDone = false, groundPending = false, _worldLoading = true, _awaitingStartMenu = true, startSelectedMode = 'mordor'
 const GROUND_MASK_W = 72, GROUND_MASK_H = 40
 let groundBiomeBits = null, groundRoadCache = null
 
@@ -2033,12 +2038,88 @@ function updateLoaderUI(pct, text) {
   if (st) st.textContent = text
 }
 
+function setStartMenuReady(ready) {
+  const btn = $('startBattleBtn')
+  if (!btn) return
+  btn.disabled = !ready
+  btn.classList.toggle('ready', !!ready)
+  btn.textContent = ready ? '⚔  Begin Battle' : 'Preparing Battlefield…'
+}
+
+function syncStartMenuMode() {
+  const ldr = $('loader')
+  if (!ldr) return
+  ldr.classList.toggle('gondorTheme', startSelectedMode === 'gondor')
+  ldr.classList.toggle('versusTheme', startSelectedMode === 'versus')
+  for (const b of ldr.querySelectorAll('[data-start-mode]')) {
+    b.classList.toggle('active', b.dataset.startMode === startSelectedMode)
+  }
+  const crest = $('startCrest')
+  if (crest) {
+    if (startSelectedMode === 'gondor') {
+      crest.innerHTML = '<circle cx="50" cy="50" r="46" fill="#111d2b" stroke="#d8e3ee" stroke-width="3.5"/><path d="M50 82V42M50 64Q34 56 26 42M50 64Q66 56 74 42M50 52Q38 42 33 29M50 52Q62 42 67 29M50 42L50 26" stroke="#f0f5fa" stroke-width="3.4" stroke-linecap="round" fill="none"/><g fill="#ffe28a"><circle cx="50" cy="17" r="2.6"/><circle cx="34" cy="21" r="2.2"/><circle cx="66" cy="21" r="2.2"/><circle cx="23" cy="32" r="2.1"/><circle cx="77" cy="32" r="2.1"/></g>'
+    } else if (startSelectedMode === 'versus') {
+      crest.innerHTML = '<circle cx="50" cy="50" r="46" fill="#18161a" stroke="#e4bc72" stroke-width="3.5"/><path d="M24 76L76 24M76 76L24 24" stroke="#f0d290" stroke-width="5" stroke-linecap="round"/><path d="M18 66L34 82M82 66L66 82" stroke="#c89448" stroke-width="4" stroke-linecap="round"/><circle cx="50" cy="50" r="10" fill="#e84b1c" stroke="#ffe09e" stroke-width="2.5"/>'
+    } else {
+      crest.innerHTML = '<circle cx="50" cy="50" r="46" fill="#180a0b" stroke="#ff8234" stroke-width="3.5"/><path d="M12 50Q50 14 88 50Q50 86 12 50Z" fill="#e84214"/><path d="M24 50Q50 26 76 50Q50 74 24 50Z" fill="#ffb838"/><ellipse cx="50" cy="50" rx="6" ry="22" fill="#140607"/>'
+    }
+  }
+  const hints = {
+    mordor: 'Command War Barges, Siege Towers, GROND, Nazgûl & the Witch-king',
+    gondor: 'Defend Minas Tirith with Archers, Trebuchets, Rohirrim, Eagles & Heroes',
+    versus: 'Local 2-Player battle · Press Tab to switch between Sauron & Gondor'
+  }
+  if ($('startModeHint')) $('startModeHint').textContent = hints[startSelectedMode] || hints.mordor
+  const diffSec = $('startDiffSection')
+  if (diffSec) diffSec.classList.toggle('disabled', startSelectedMode === 'versus')
+  syncDifficultyUI()
+}
+
+function syncDifficultyUI() {
+  const cfg = typeof aiDiffCfg === 'function' ? aiDiffCfg() : { id: 'normal', label: 'Normal', desc: '' }
+  for (const b of document.querySelectorAll('[data-diff]')) {
+    b.classList.toggle('active', b.dataset.diff === cfg.id)
+  }
+  const sHint = $('startDiffHint')
+  if (sHint) sHint.textContent = startSelectedMode === 'versus' ? 'AI disabled in 2-Player Human Battle' : cfg.desc
+  const pHint = $('panelDiffHint')
+  if (pHint) pHint.textContent = cfg.desc
+}
+
+function initStartMenu() {
+  const ldr = $('loader')
+  if (!ldr) return
+  for (const b of ldr.querySelectorAll('[data-start-mode]')) {
+    b.onclick = () => {
+      startSelectedMode = b.dataset.startMode || 'mordor'
+      if (typeof SFX !== 'undefined') SFX.ui('click')
+      syncStartMenuMode()
+    }
+  }
+  for (const b of ldr.querySelectorAll('[data-diff]')) {
+    b.onclick = () => {
+      if (typeof setAIDifficulty === 'function') setAIDifficulty(b.dataset.diff, true)
+      if (typeof SFX !== 'undefined') SFX.ui('click')
+    }
+  }
+  const btn = $('startBattleBtn')
+  if (btn) {
+    btn.onclick = () => {
+      if (!groundPrebakeDone) return
+      if (typeof SFX !== 'undefined') SFX.ui('click')
+      startMatch(startSelectedMode, { fade: true })
+    }
+  }
+  syncStartMenuMode()
+  setStartMenuReady(groundPrebakeDone)
+}
+
 function dismissLoader(instant = false) {
   const el = $('loader')
   if (!el) return
   if (instant) { el.classList.add('done'); el.hidden = true; return }
   el.classList.add('done')
-  setTimeout(() => { el.hidden = true }, 340)
+  setTimeout(() => { if (!_awaitingStartMenu) el.hidden = true }, 340)
 }
 
 function stepGroundPrebake(budgetMs = 26) {
@@ -2066,7 +2147,8 @@ function stepGroundPrebake(budgetMs = 26) {
     _worldLoading = false
     _bgKey = ''
     updateLoaderUI(100, 'Pelennor Fields forged · Ready for battle!')
-    dismissLoader(budgetMs <= 0)
+    setStartMenuReady(true)
+    if (!_awaitingStartMenu || budgetMs <= 0) dismissLoader(budgetMs <= 0)
     return true
   }
   const pct = 5 + Math.round((groundPrebakeIdx / groundBaseTotal) * 92)
@@ -2076,7 +2158,12 @@ function stepGroundPrebake(budgetMs = 26) {
 
 function ensureGroundPrebakedSync() {
   if (groundPrebakeDone) return true
-  if (!groundAssetsReady()) { _worldLoading = false; dismissLoader(true); return false }
+  if (!groundAssetsReady()) {
+    _worldLoading = false
+    setStartMenuReady(true)
+    if (!_awaitingStartMenu) dismissLoader(true)
+    return false
+  }
   return stepGroundPrebake(0)
 }
 
@@ -2973,7 +3060,8 @@ function hud() {
     put('vs-gondor', 'Lv' + eco.gondor.baseLevel + ' · ◉' + Math.floor(eco.gondor.cash) + ' ◈' + Math.floor(eco.gondor.metal))
   }
 
-  put('objLabel', matchMode === 'versus' ? '◆  2-Player Human Battle' : dark ? '◆  Eye of Sauron' : '◆  White City Defence')
+  const diffTag = typeof aiDiffCfg === 'function' ? ' · ' + aiDiffCfg().label + ' AI' : ''
+  put('objLabel', matchMode === 'versus' ? '◆  2-Player Human Battle' : (dark ? '◆  Eye of Sauron' : '◆  White City Defence') + diffTag)
   put('objTitle', matchMode === 'versus' ? (dark ? 'P1 · Conquer Minas Tirith' : 'P2 · Hold Minas Tirith') : dark ? 'Conquer Minas Tirith' : 'Defend Minas Tirith')
   if (dark) {
     const chainDone = BARGE_CHAIN.filter(k => units.some(u => u.k === k && !u.build && u.h > 0)).length
@@ -3697,16 +3785,28 @@ function panel() {
     ['gondor', '1P Gondor & Rohan', 'Construct Barracks, Archery Range, Rohan Stables & Eyrie in Minas Tirith; rally Gimli, Legolas, Aragorn & Eagles!'],
     ['versus', '2P Human Battle', 'Two commanders: Sauron vs Gondor · Press Tab to switch sides']
   ]
+  const dOrder = typeof AI_DIFF_ORDER !== 'undefined' ? AI_DIFF_ORDER : ['easy', 'normal', 'hard', 'legendary']
+  const dCfg = typeof aiDiffCfg === 'function' ? aiDiffCfg() : { id: 'normal', label: 'Normal', desc: '' }
+  const diffHtml = '<div class="panelDiffHead"><small>Opponent AI Difficulty</small><span id="panelDiffHint">' + dCfg.desc + '</span></div>'
+    + '<div class="diffGrid">' + dOrder.map(id => {
+      const c = typeof AI_DIFFICULTIES !== 'undefined' ? AI_DIFFICULTIES[id] : { id, label: id, short: '' }
+      return '<button data-diff="' + id + '" class="' + (dCfg.id === id ? 'active' : '') + '"><strong>' + c.label + '</strong><i>' + c.short + '</i></button>'
+    }).join('') + '</div>'
   const dlg = $('panel')
   dlg.classList.toggle('ended', !!end)
   dlg.innerHTML = '<small>The Return of the King · ' + (end ? 'Chronicle of Battle' : 'Command & Modes') + '</small><h2>' + (end || 'Battle of Minas Tirith') + '</h2>'
     + '<p>' + (end ? (end.includes('Sauron') || end.includes('fallen') ? 'Shadow falls over the White City of Gondor.' : 'The White City stands unbroken upon the Pelennor Fields!') : 'Command the <b>Armies of Sauron</b> arriving across the surrounding lakes in War Barges — load Orc Archers &amp; troops onto <b>Mûmakil transports</b>, shatter the Great Gate with <b>GROND</b>, and unleash <b>Nazgûl</b> &amp; the <b>Witch-king of Angmar</b>. Or defend Minas Tirith by building city facilities for Pikemen, Archers, <b>Riders of Rohan</b>, <b>Great Eagles</b>, <b>Gimli</b>, <b>Legolas</b> &amp; <b>Aragorn</b>!') + '</p>'
     + (end ? renderScoreCard(endScore) : '')
     + '<div class="modeGrid">' + modes.map(([id, title, desc]) => '<button data-mode="' + id + '" class="' + (matchMode === id ? 'active' : '') + '"><strong>' + title + '</strong>' + desc + '</button>').join('') + '</div>'
-    + (end ? '' : '<p><b>Controls:</b> Drag to pan · Click to select · Double-click troop for nearby group · Shift-drag box select · Right-click to move, attack, board Mûmakil, gather Iron or fortify Barges · <b>[Q]</b> Hero Power / Tower Volley · <b>[E]/[R]</b> Mûmakil Deploy / Board · <b>[Tab]</b> 2P Switch · <b>[M]</b> Mute · <b>[Home]</b> HQ · <b>[Space]</b> Pause.</p>')
+    + diffHtml
+    + (end ? '' : '<p><b>Controls:</b> Drag to pan · Click to select · Double-click troop for nearby group · Shift-drag box select · Right-click to move, attack, board Mûmakil, gather Iron or fortify Barges · <b>[Q]</b> Hero Power / Tower Volley · <b>[V]</b> Formation · <b>[E]/[R]</b> Mûmakil Deploy / Board · <b>[Tab]</b> 2P Switch · <b>[M]</b> Mute · <b>[Home]</b> HQ · <b>[Space]</b> Pause.</p>')
     + (end ? '' : '<button id="resume">Resume</button>') + '<button id="reset">Restart current mode</button>'
   dlg.showModal()
   for (const b of dlg.querySelectorAll('[data-mode]')) b.onclick = () => startMatch(b.dataset.mode)
+  for (const b of dlg.querySelectorAll('[data-diff]')) b.onclick = () => {
+    if (typeof setAIDifficulty === 'function') setAIDifficulty(b.dataset.diff)
+    if (typeof SFX !== 'undefined') SFX.ui('click')
+  }
   if (!end) $('resume').onclick = closePanel
   $('reset').onclick = () => startMatch(matchMode)
 }
@@ -4038,6 +4138,13 @@ field.onwheel = e => { e.preventDefault(); scale(e.deltaY < 0 ? 1.12 : 1 / 1.12,
 const CHEAT_CODES = ['sauron', 'smeagol']
 let cheatPrefix = ''
 onkeydown = e => {
+  if (_awaitingStartMenu) {
+    if (e.code === 'Enter' && groundPrebakeDone && !e.repeat) {
+      e.preventDefault()
+      $('startBattleBtn')?.click()
+    }
+    return
+  }
   if ($('panel').open || (typeof board !== 'undefined' && board.open)) return
   let suppressShortcut = false
   if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !end && !document.querySelector('dialog[open]') && !e.target?.closest?.('input, textarea, [contenteditable=true]')) {
@@ -4136,16 +4243,22 @@ onkeyup = e => keys[e.code] = false
 onblur = () => { keys = {}; cancelDrag() }
 onresize = resize
 
-// Start in default mode: 1P Armies of Sauron!
+// Start in default mode: 1P Armies of Sauron (with Start Menu + Loading Screen!)
 window.addEventListener('DOMContentLoaded', () => {
   setupBattlefield('mordor')
   resize()
+  initStartMenu()
   let last = performance.now()
   function frame(now) {
     if (_worldLoading) {
       stepGroundPrebake(26)
       last = performance.now()
       if (!_worldLoading) draw(true)
+      requestAnimationFrame(frame)
+      return
+    }
+    if (_awaitingStartMenu) {
+      last = now
       requestAnimationFrame(frame)
       return
     }
@@ -4166,7 +4279,7 @@ function advance(ms, forceUI = true) {
 window.advanceTime = advance
 window.render_game_to_text = () => JSON.stringify({
   coordinates: '7200x4000, upper left (0,0), Minas Tirith at (2000,1070)',
-  matchMode, activeSide, t, wave, next, paused, end,
+  matchMode, activeSide, aiDifficulty: typeof aiDifficulty !== 'undefined' ? aiDifficulty : 'normal', startMenuOpen: _awaitingStartMenu, t, wave, next, paused, end,
   greatGates: greatGates().length,
   wallsBuilt: units.filter(u => u.k === 37 && !u.build && u.h > 0).length,
   mountedArchers: units.filter(u => u.mountedWallId && u.h > 0).length,

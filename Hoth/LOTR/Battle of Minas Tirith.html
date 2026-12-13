@@ -83,6 +83,20 @@ dialog::backdrop{background:#060c14a6}dialog button{margin:6px 6px 0 0}
 .modeGrid button strong{display:block;font-size:13.5px;color:var(--gold);margin-bottom:2px}
 .modeGrid button.active{border-color:var(--gold);background:#2e4252}
 body.mordor .modeGrid button.active{background:#4d231b}
+.panelDiffHead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:10px 0 6px;flex-wrap:wrap}
+.panelDiffHead span{font-size:11.5px;color:#c7d4df}
+.diffGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:0 0 12px}
+.diffGrid button{margin:0;padding:8px 7px;text-align:left;font-size:11.5px;line-height:1.3;position:relative}
+.diffGrid button strong{display:block;font-size:13px;color:#f6ebd6;margin-bottom:1px}
+.diffGrid button i{display:block;font-style:normal;font-size:10.5px;color:#b8c7d4}
+.diffGrid button.active[data-diff="easy"]{border-color:#74d89e;background:#1a3629;box-shadow:0 0 10px #54c98633}
+.diffGrid button.active[data-diff="easy"] strong{color:#9bf0be}
+.diffGrid button.active[data-diff="normal"]{border-color:#f0ca78;background:#3a2f1a;box-shadow:0 0 10px #e8be6633}
+.diffGrid button.active[data-diff="normal"] strong{color:#ffe4a0}
+.diffGrid button.active[data-diff="hard"]{border-color:#ff8b42;background:#482418;box-shadow:0 0 10px #ff7a2b38}
+.diffGrid button.active[data-diff="hard"] strong{color:#ffc292}
+.diffGrid button.active[data-diff="legendary"]{border-color:#ff4c36;background:#4c1518;box-shadow:0 0 12px #ff3a2444}
+.diffGrid button.active[data-diff="legendary"] strong{color:#ff9e8e}
 .scoreBox{margin:12px 0 10px;padding:13px 14px;background:linear-gradient(155deg,#172634,#0d1722);border:1px solid var(--edge);border-radius:3px}
 body.mordor .scoreBox{background:linear-gradient(155deg,#2a1816,#120b0c)}
 .scoreTop{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid #3c4d5b}
@@ -132,17 +146,71 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
 #routes button:disabled{color:#a4b0ba;border-color:#475661;cursor:default;background:#1c242c}
 #tradeTotal{border-top:1px solid var(--edge);padding-top:13px}
 #following:not([hidden]){display:block;font-size:13px;margin-top:6px;color:#ffe0a4}
-#loader{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(circle at 50% 42%,#2c1714 0%,#140b0c 58%,#090608 100%);color:#f6ebd6;transition:opacity .32s ease;pointer-events:all}
+#loader{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;padding:18px;background:radial-gradient(circle at 50% 34%,#321713 0%,#140b0d 56%,#070507 100%);color:#f6ebd6;transition:opacity .32s ease,background .35s ease;pointer-events:all}
+#loader.gondorTheme{background:radial-gradient(circle at 50% 34%,#182d42 0%,#0d1723 56%,#060a10 100%)}
+#loader.versusTheme{background:radial-gradient(circle at 50% 34%,#2a2018 0%,#121319 56%,#07080c 100%)}
 #loader.done{opacity:0;pointer-events:none}
 #loader[hidden]{display:none}
-#loader h2{font:bold 26px Georgia,'Palatino Linotype',serif;letter-spacing:2.4px;text-transform:uppercase;color:#ffd8a6;text-shadow:0 2px 18px #ff5c1844;margin:4px 0 0}
-#loader .loadSub{font:bold 11.5px Arial;letter-spacing:2px;text-transform:uppercase;color:#e6a862}
-#loadBarWrap{width:min(380px,80vw);height:10px;background:#0e0809;border:1px solid #9c5234;border-radius:5px;overflow:hidden;box-shadow:0 0 18px #ff4c1428,inset 0 1px 4px #000}
+.startCard{width:min(710px,95vw);max-height:94dvh;overflow-y:auto;padding:22px 26px 20px;border-radius:6px;background:linear-gradient(155deg,#241515f5,#110a0cf8 68%,#170d0ef8);border:1px solid #a85b3b;box-shadow:0 22px 60px #000c,0 0 42px #ff5a1c1e,inset 0 1px 0 #ffbf7828;display:flex;flex-direction:column;gap:16px}
+#loader.gondorTheme .startCard{background:linear-gradient(155deg,#182839f5,#0d1622f8 68%,#101b28f8);border-color:#9b885b;box-shadow:0 22px 60px #000c,0 0 42px #6cb8ff1c,inset 0 1px 0 #e6d0962a}
+#loader.versusTheme .startCard{background:linear-gradient(155deg,#201d22f5,#101218f8 68%,#181415f8);border-color:#9e8152;box-shadow:0 22px 60px #000c,0 0 42px #e6b86a1a,inset 0 1px 0 #f2d49624}
+.startHead{display:flex;align-items:center;gap:15px;padding-bottom:13px;border-bottom:1px solid #ffffff1c}
+.startHead svg{flex-shrink:0;filter:drop-shadow(0 0 14px #ff6e2444)}
+#loader.gondorTheme .startHead svg{filter:drop-shadow(0 0 14px #8bd3ff44)}
+#loader h2{font:bold 26px Georgia,'Palatino Linotype',serif;letter-spacing:2.2px;text-transform:uppercase;color:#ffe0b0;text-shadow:0 2px 18px #ff5c1844;margin:0}
+#loader.gondorTheme h2{color:#f5ecd6;text-shadow:0 2px 18px #6bbaff38}
+#loader .loadSub{font:bold 11px Arial;letter-spacing:2px;text-transform:uppercase;color:#e6a862;margin-top:4px}
+#loader.gondorTheme .loadSub{color:#a9cde8}
+.startSec{display:flex;flex-direction:column;gap:8px;transition:opacity .2s ease}
+.startSec.disabled{opacity:.42;pointer-events:none}
+.startSecHead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.startSecHead small{font:bold 11px Arial;letter-spacing:1.7px;text-transform:uppercase;color:#f0be74}
+#loader.gondorTheme .startSecHead small{color:#e6c478}
+.startSecHead span{font-size:12px;color:#cfbda8}
+#loader.gondorTheme .startSecHead span{color:#b9ccdc}
+.startModeGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.startModeGrid button{margin:0;padding:11px 11px 10px;text-align:left;background:#190f10d8;border:1px solid #5c3a32;border-radius:4px;color:#f4e9d6;line-height:1.35;transition:border-color .16s,background .16s,transform .12s,box-shadow .16s}
+#loader.gondorTheme .startModeGrid button{background:#12202ed8;border-color:#44596d}
+.startModeGrid button:hover{border-color:#e8ab62;background:#2e1a18;transform:translateY(-1px)}
+#loader.gondorTheme .startModeGrid button:hover{border-color:#e6c478;background:#1c3145}
+.startModeGrid button.active{border-color:#ff9b4e;background:linear-gradient(160deg,#4a2018,#261110);box-shadow:0 0 16px #ff6e2438,inset 0 0 0 1px #ffb46e44}
+#loader.gondorTheme .startModeGrid button.active{border-color:#e8c77b;background:linear-gradient(160deg,#213c54,#132434);box-shadow:0 0 16px #78c6ff32,inset 0 0 0 1px #f0d48a44}
+.startModeGrid button strong{display:block;font:bold 13.5px Georgia,serif;color:#ffdca2;margin-bottom:3px;letter-spacing:.3px}
+#loader.gondorTheme .startModeGrid button strong{color:#f5e2b0}
+.startModeGrid button span{display:block;font-size:11.3px;color:#cbbba8}
+#loader.gondorTheme .startModeGrid button span{color:#b8cbda}
+.startDiffGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.startDiffGrid button{margin:0;padding:9px 9px 8px;text-align:left;background:#170e10d8;border:1px solid #523834;border-radius:4px;color:#f4e9d6;line-height:1.3;position:relative;transition:border-color .16s,background .16s,transform .12s,box-shadow .16s}
+#loader.gondorTheme .startDiffGrid button{background:#111d2ad8;border-color:#3d5062}
+.startDiffGrid button:hover{border-color:#d8b377;transform:translateY(-1px)}
+.startDiffGrid button strong{display:block;font:bold 13.5px Georgia,serif;color:#f6ebd6;margin-bottom:2px}
+.startDiffGrid button i{display:block;font-style:normal;font-size:10.8px;color:#bcae9e}
+#loader.gondorTheme .startDiffGrid button i{color:#a9bdd0}
+.diffRec{display:inline-block;margin-left:5px;padding:1px 5px;border-radius:2px;background:#e6c478;color:#18130a;font:bold 8.5px Arial;letter-spacing:.6px;text-transform:uppercase;vertical-align:middle}
+.startDiffGrid button.active[data-diff="easy"]{border-color:#74d89e;background:linear-gradient(160deg,#1c3b2c,#11231b);box-shadow:0 0 14px #52cf8836}
+.startDiffGrid button.active[data-diff="easy"] strong{color:#9bf0be}
+.startDiffGrid button.active[data-diff="normal"]{border-color:#f0ca78;background:linear-gradient(160deg,#443419,#241b0e);box-shadow:0 0 14px #e8be663a}
+.startDiffGrid button.active[data-diff="normal"] strong{color:#ffe6a3}
+.startDiffGrid button.active[data-diff="hard"]{border-color:#ff8b42;background:linear-gradient(160deg,#4d2416,#26120d);box-shadow:0 0 14px #ff7a2b3d}
+.startDiffGrid button.active[data-diff="hard"] strong{color:#ffc292}
+.startDiffGrid button.active[data-diff="legendary"]{border-color:#ff4c36;background:linear-gradient(160deg,#521619,#270b0d);box-shadow:0 0 16px #ff3a2448}
+.startDiffGrid button.active[data-diff="legendary"] strong{color:#ffa090}
+.startFooter{display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:12px;border-top:1px solid #ffffff1c}
+.startLoadRow{width:100%;display:flex;flex-direction:column;align-items:center;gap:6px}
+#loadBarWrap{width:100%;height:9px;background:#0e0809;border:1px solid #8a4b32;border-radius:5px;overflow:hidden;box-shadow:0 0 16px #ff4c1422,inset 0 1px 4px #000}
+#loader.gondorTheme #loadBarWrap{background:#09111a;border-color:#6e684c;box-shadow:0 0 16px #6cb8ff20,inset 0 1px 4px #000}
 #loadFill{height:100%;width:0%;background:linear-gradient(90deg,#c93e12,#ff8528 65%,#ffe28a);box-shadow:0 0 12px #ff7822aa;transition:width .08s linear}
-#loadStatus{font:12.5px 'Trebuchet MS',Arial,sans-serif;color:#d6c2ac;letter-spacing:.4px}
+#loader.gondorTheme #loadFill{background:linear-gradient(90deg,#3d7eb0,#76c4eb 65%,#f3dfa4);box-shadow:0 0 12px #78c6ff88}
+#loadStatus{font:12px 'Trebuchet MS',Arial,sans-serif;color:#d6c2ac;letter-spacing:.35px}
+#loader.gondorTheme #loadStatus{color:#bfd0de}
+#startBattleBtn{margin:2px 0 0;min-width:248px;padding:12px 30px;font:bold 15px Georgia,'Palatino Linotype',serif;letter-spacing:1.8px;text-transform:uppercase;border-radius:4px;border:1px solid #745548;background:#261a18;color:#baa999;transition:all .18s ease}
+#startBattleBtn.ready{cursor:pointer;border-color:#ffbe68;background:linear-gradient(180deg,#b84418,#76220e);color:#fff2d6;box-shadow:0 6px 24px #ff5c1848,inset 0 1px 0 #ffd89866}
+#startBattleBtn.ready:hover{background:linear-gradient(180deg,#d2531f,#8a2910);border-color:#ffe19c;transform:translateY(-1px);box-shadow:0 8px 28px #ff6e2466}
+#loader.gondorTheme #startBattleBtn.ready{border-color:#f0d285;background:linear-gradient(180deg,#2c5b82,#18354e);color:#fff7e2;box-shadow:0 6px 24px #63b5ff40,inset 0 1px 0 #ffe6a655}
+#loader.gondorTheme #startBattleBtn.ready:hover{background:linear-gradient(180deg,#366d9b,#1f4464);border-color:#ffebb0}
 @media(max-width:1120px){#modeSwitch button{padding:4px 6px;font-size:10px}}
 @media(max-width:970px){#portrait,header small{display:none}footer{gap:10px;padding:8px}#map{width:165px}#info{width:165px}section{padding-left:10px}header{gap:6px;padding:6px}#stock{gap:12px}}
-@media(max-width:720px){body{--dock:138px}h1,#time,#info label,#details,header>svg,#modeSwitch{display:none}#stock b{font-size:14px;gap:2px}#stock svg{width:18px}#map{position:absolute;right:8px;top:-100px;width:130px;height:90px}#zoom{bottom:calc(var(--dock) + 109px);right:8px}aside{left:8px;top:69px;padding:6px 10px}aside h2,#info h2{font-size:16px}#info{width:26%}button.card{min-width:74px;width:82px;font-size:11px}.card :is(img,canvas){height:40px}#actions{overflow:auto;gap:4px}section{min-width:0}#notice{bottom:calc(var(--dock) + 105px)}}
+@media(max-width:720px){body{--dock:138px}h1,#time,#info label,#details,header>svg,#modeSwitch{display:none}#stock b{font-size:14px;gap:2px}#stock svg{width:18px}#map{position:absolute;right:8px;top:-100px;width:130px;height:90px}#zoom{bottom:calc(var(--dock) + 109px);right:8px}aside{left:8px;top:69px;padding:6px 10px}aside h2,#info h2{font-size:16px}#info{width:26%}button.card{min-width:74px;width:82px;font-size:11px}.card :is(img,canvas){height:40px}#actions{overflow:auto;gap:4px}section{min-width:0}#notice{bottom:calc(var(--dock) + 105px)}.startModeGrid{grid-template-columns:1fr}.startDiffGrid,.diffGrid{grid-template-columns:repeat(2,1fr)}.startCard{padding:16px 15px}}
 @media(max-width:540px){#trade{padding:14px}#routes article{grid-template-columns:60px 1fr 74px;gap:8px;padding:9px 0}#routes h3{font-size:16px}.modeGrid,.scoreStats,.scoreVersus{grid-template-columns:1fr}}
 </style>
 <canvas id="field"></canvas>
@@ -185,17 +253,75 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
   <button id="in" title="Zoom in">+</button>
 </div>
 <div id="notice" hidden></div>
-<div id="loader" role="status" aria-live="polite">
-  <svg width="74" height="74" viewBox="0 0 100 100" aria-hidden="true">
-    <circle cx="50" cy="50" r="46" fill="#180a0b" stroke="#ff8234" stroke-width="3.5"/>
-    <path d="M12 50Q50 14 88 50Q50 86 12 50Z" fill="#e84214"/>
-    <path d="M24 50Q50 26 76 50Q50 74 24 50Z" fill="#ffb838"/>
-    <ellipse cx="50" cy="50" rx="6" ry="22" fill="#140607"/>
-  </svg>
-  <h2>Battle of Minas Tirith</h2>
-  <div class="loadSub">Forging the Pelennor Fields</div>
-  <div id="loadBarWrap"><div id="loadFill"></div></div>
-  <div id="loadStatus">Preparing battlefield terrain… 0%</div>
+<div id="loader" role="dialog" aria-modal="true" aria-labelledby="startTitle">
+  <div class="startCard">
+    <div class="startHead">
+      <svg id="startCrest" width="60" height="60" viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="46" fill="#180a0b" stroke="#ff8234" stroke-width="3.5"/>
+        <path d="M12 50Q50 14 88 50Q50 86 12 50Z" fill="#e84214"/>
+        <path d="M24 50Q50 26 76 50Q50 74 24 50Z" fill="#ffb838"/>
+        <ellipse cx="50" cy="50" rx="6" ry="22" fill="#140607"/>
+      </svg>
+      <div>
+        <h2 id="startTitle">Battle of Minas Tirith</h2>
+        <div class="loadSub">The Return of the King · Pelennor Fields RTS</div>
+      </div>
+    </div>
+
+    <div class="startSec">
+      <div class="startSecHead">
+        <small>Choose Your Command</small>
+        <span id="startModeHint">Lead Sauron's War Barges, Trolls, GROND &amp; Witch-king</span>
+      </div>
+      <div class="startModeGrid" role="group" aria-label="Choose campaign mode">
+        <button type="button" data-start-mode="mordor" class="active">
+          <strong>1P Armies of Sauron</strong>
+          <span>Siege Minas Tirith with Barges, Siege Towers, GROND &amp; Nazgûl</span>
+        </button>
+        <button type="button" data-start-mode="gondor">
+          <strong>1P Gondor &amp; Rohan</strong>
+          <span>Hold the White City with Archers, Rohirrim, Eagles &amp; Heroes</span>
+        </button>
+        <button type="button" data-start-mode="versus">
+          <strong>2P Human Battle</strong>
+          <span>Two commanders · Sauron vs Gondor (switch with Tab)</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="startDiffSection" class="startSec">
+      <div class="startSecHead">
+        <small>Opponent AI Difficulty</small>
+        <span id="startDiffHint">Balanced battle · Full HQ upgrades &amp; grouped waves, with fairer economy &amp; breathing room.</span>
+      </div>
+      <div class="startDiffGrid" role="group" aria-label="Choose AI difficulty">
+        <button type="button" data-diff="easy">
+          <strong>Easy</strong>
+          <i>Skirmish · Gentler foe</i>
+        </button>
+        <button type="button" data-diff="normal" class="active">
+          <strong>Normal <span class="diffRec">Rec</span></strong>
+          <i>Balanced · Fair tempo</i>
+        </button>
+        <button type="button" data-diff="hard">
+          <strong>Hard</strong>
+          <i>Relentless siege AI</i>
+        </button>
+        <button type="button" data-diff="legendary">
+          <strong>Legendary</strong>
+          <i>War of the Ring</i>
+        </button>
+      </div>
+    </div>
+
+    <div class="startFooter">
+      <div class="startLoadRow" role="status" aria-live="polite">
+        <div id="loadBarWrap"><div id="loadFill"></div></div>
+        <div id="loadStatus">Preparing battlefield terrain… 0%</div>
+      </div>
+      <button type="button" id="startBattleBtn" disabled>Preparing Battlefield…</button>
+    </div>
+  </div>
 </div>
 <footer>
   <canvas id="map" width="420" height="240" title="Click to centre camera"></canvas>
@@ -1095,16 +1221,19 @@ function setupBattlefield(newMode = 'mordor') {
   if (typeof view === 'function' && W) view()
 }
 
-function startMatch(newMode) {
+function startMatch(newMode, opts) {
+  _awaitingStartMenu = false
   ensureGroundPrebakedSync()
+  dismissLoader(!opts?.fade)
   cheatPrefix = ''
   if ($('panel')?.open) $('panel').close()
   if (typeof board !== 'undefined' && board?.open) board.close()
   setupBattlefield(newMode)
+  const diffLabel = typeof aiDiffCfg === 'function' ? aiDiffCfg().label + ' AI' : 'Normal AI'
   say(newMode === 'mordor'
-    ? '1P Armies of Sauron · War Barges crossing the River Anduin into Osgiliath — fortify your War Camp!'
+    ? '1P Armies of Sauron (' + diffLabel + ') · War Barges crossing the River Anduin into Osgiliath — fortify your War Camp!'
     : newMode === 'gondor'
-      ? '1P Gondor & Rohan · Build Barracks, Archery Range & Stables across the levels of Minas Tirith!'
+      ? '1P Gondor & Rohan (' + diffLabel + ') · Build Barracks, Archery Range & Stables across the levels of Minas Tirith!'
       : '2P Human Battle · Sauron vs Gondor · Press Tab to switch commander')
   if (typeof draw === 'function' && W) draw()
 }
@@ -1428,9 +1557,11 @@ function tick(dt) {
   for (const side of ['mordor', 'gondor']) {
     if (side === 'mordor' && !started) continue
     const rate = incomeRates(side)
-    eco[side].cash += dt * rate.cash
-    eco[side].metal += dt * rate.metal
-    if (eco[side].stats) { eco[side].stats.goldEarned += dt * rate.cash; eco[side].stats.ironEarned += dt * rate.metal }
+    const aiMul = isAISide(side) && typeof aiDiffCfg === 'function' ? aiDiffCfg().incomeMul : 1
+    const dc = dt * rate.cash * aiMul, dm = dt * rate.metal * aiMul
+    eco[side].cash += dc
+    eco[side].metal += dm
+    if (eco[side].stats) { eco[side].stats.goldEarned += dc; eco[side].stats.ironEarned += dm }
   }
   tickTrade(dt)
   if (typeof tickBaseUpgrades === 'function') tickBaseUpgrades(dt)
@@ -2134,7 +2265,7 @@ const groundBaseCols = Math.ceil(MW / groundTilePixels), groundBaseRows = Math.c
 const groundBaseTotal = groundBaseCols * groundBaseRows
 const groundBaseD1 = new Array(groundBaseTotal)
 let groundMip05 = null, groundMip025 = null
-let groundPrebakeIdx = 0, groundPrebakeDone = false, groundPending = false, _worldLoading = true
+let groundPrebakeIdx = 0, groundPrebakeDone = false, groundPending = false, _worldLoading = true, _awaitingStartMenu = true, startSelectedMode = 'mordor'
 const GROUND_MASK_W = 72, GROUND_MASK_H = 40
 let groundBiomeBits = null, groundRoadCache = null
 
@@ -2634,12 +2765,88 @@ function updateLoaderUI(pct, text) {
   if (st) st.textContent = text
 }
 
+function setStartMenuReady(ready) {
+  const btn = $('startBattleBtn')
+  if (!btn) return
+  btn.disabled = !ready
+  btn.classList.toggle('ready', !!ready)
+  btn.textContent = ready ? '⚔  Begin Battle' : 'Preparing Battlefield…'
+}
+
+function syncStartMenuMode() {
+  const ldr = $('loader')
+  if (!ldr) return
+  ldr.classList.toggle('gondorTheme', startSelectedMode === 'gondor')
+  ldr.classList.toggle('versusTheme', startSelectedMode === 'versus')
+  for (const b of ldr.querySelectorAll('[data-start-mode]')) {
+    b.classList.toggle('active', b.dataset.startMode === startSelectedMode)
+  }
+  const crest = $('startCrest')
+  if (crest) {
+    if (startSelectedMode === 'gondor') {
+      crest.innerHTML = '<circle cx="50" cy="50" r="46" fill="#111d2b" stroke="#d8e3ee" stroke-width="3.5"/><path d="M50 82V42M50 64Q34 56 26 42M50 64Q66 56 74 42M50 52Q38 42 33 29M50 52Q62 42 67 29M50 42L50 26" stroke="#f0f5fa" stroke-width="3.4" stroke-linecap="round" fill="none"/><g fill="#ffe28a"><circle cx="50" cy="17" r="2.6"/><circle cx="34" cy="21" r="2.2"/><circle cx="66" cy="21" r="2.2"/><circle cx="23" cy="32" r="2.1"/><circle cx="77" cy="32" r="2.1"/></g>'
+    } else if (startSelectedMode === 'versus') {
+      crest.innerHTML = '<circle cx="50" cy="50" r="46" fill="#18161a" stroke="#e4bc72" stroke-width="3.5"/><path d="M24 76L76 24M76 76L24 24" stroke="#f0d290" stroke-width="5" stroke-linecap="round"/><path d="M18 66L34 82M82 66L66 82" stroke="#c89448" stroke-width="4" stroke-linecap="round"/><circle cx="50" cy="50" r="10" fill="#e84b1c" stroke="#ffe09e" stroke-width="2.5"/>'
+    } else {
+      crest.innerHTML = '<circle cx="50" cy="50" r="46" fill="#180a0b" stroke="#ff8234" stroke-width="3.5"/><path d="M12 50Q50 14 88 50Q50 86 12 50Z" fill="#e84214"/><path d="M24 50Q50 26 76 50Q50 74 24 50Z" fill="#ffb838"/><ellipse cx="50" cy="50" rx="6" ry="22" fill="#140607"/>'
+    }
+  }
+  const hints = {
+    mordor: 'Command War Barges, Siege Towers, GROND, Nazgûl & the Witch-king',
+    gondor: 'Defend Minas Tirith with Archers, Trebuchets, Rohirrim, Eagles & Heroes',
+    versus: 'Local 2-Player battle · Press Tab to switch between Sauron & Gondor'
+  }
+  if ($('startModeHint')) $('startModeHint').textContent = hints[startSelectedMode] || hints.mordor
+  const diffSec = $('startDiffSection')
+  if (diffSec) diffSec.classList.toggle('disabled', startSelectedMode === 'versus')
+  syncDifficultyUI()
+}
+
+function syncDifficultyUI() {
+  const cfg = typeof aiDiffCfg === 'function' ? aiDiffCfg() : { id: 'normal', label: 'Normal', desc: '' }
+  for (const b of document.querySelectorAll('[data-diff]')) {
+    b.classList.toggle('active', b.dataset.diff === cfg.id)
+  }
+  const sHint = $('startDiffHint')
+  if (sHint) sHint.textContent = startSelectedMode === 'versus' ? 'AI disabled in 2-Player Human Battle' : cfg.desc
+  const pHint = $('panelDiffHint')
+  if (pHint) pHint.textContent = cfg.desc
+}
+
+function initStartMenu() {
+  const ldr = $('loader')
+  if (!ldr) return
+  for (const b of ldr.querySelectorAll('[data-start-mode]')) {
+    b.onclick = () => {
+      startSelectedMode = b.dataset.startMode || 'mordor'
+      if (typeof SFX !== 'undefined') SFX.ui('click')
+      syncStartMenuMode()
+    }
+  }
+  for (const b of ldr.querySelectorAll('[data-diff]')) {
+    b.onclick = () => {
+      if (typeof setAIDifficulty === 'function') setAIDifficulty(b.dataset.diff, true)
+      if (typeof SFX !== 'undefined') SFX.ui('click')
+    }
+  }
+  const btn = $('startBattleBtn')
+  if (btn) {
+    btn.onclick = () => {
+      if (!groundPrebakeDone) return
+      if (typeof SFX !== 'undefined') SFX.ui('click')
+      startMatch(startSelectedMode, { fade: true })
+    }
+  }
+  syncStartMenuMode()
+  setStartMenuReady(groundPrebakeDone)
+}
+
 function dismissLoader(instant = false) {
   const el = $('loader')
   if (!el) return
   if (instant) { el.classList.add('done'); el.hidden = true; return }
   el.classList.add('done')
-  setTimeout(() => { el.hidden = true }, 340)
+  setTimeout(() => { if (!_awaitingStartMenu) el.hidden = true }, 340)
 }
 
 function stepGroundPrebake(budgetMs = 26) {
@@ -2667,7 +2874,8 @@ function stepGroundPrebake(budgetMs = 26) {
     _worldLoading = false
     _bgKey = ''
     updateLoaderUI(100, 'Pelennor Fields forged · Ready for battle!')
-    dismissLoader(budgetMs <= 0)
+    setStartMenuReady(true)
+    if (!_awaitingStartMenu || budgetMs <= 0) dismissLoader(budgetMs <= 0)
     return true
   }
   const pct = 5 + Math.round((groundPrebakeIdx / groundBaseTotal) * 92)
@@ -2677,7 +2885,12 @@ function stepGroundPrebake(budgetMs = 26) {
 
 function ensureGroundPrebakedSync() {
   if (groundPrebakeDone) return true
-  if (!groundAssetsReady()) { _worldLoading = false; dismissLoader(true); return false }
+  if (!groundAssetsReady()) {
+    _worldLoading = false
+    setStartMenuReady(true)
+    if (!_awaitingStartMenu) dismissLoader(true)
+    return false
+  }
   return stepGroundPrebake(0)
 }
 
@@ -3574,7 +3787,8 @@ function hud() {
     put('vs-gondor', 'Lv' + eco.gondor.baseLevel + ' · ◉' + Math.floor(eco.gondor.cash) + ' ◈' + Math.floor(eco.gondor.metal))
   }
 
-  put('objLabel', matchMode === 'versus' ? '◆  2-Player Human Battle' : dark ? '◆  Eye of Sauron' : '◆  White City Defence')
+  const diffTag = typeof aiDiffCfg === 'function' ? ' · ' + aiDiffCfg().label + ' AI' : ''
+  put('objLabel', matchMode === 'versus' ? '◆  2-Player Human Battle' : (dark ? '◆  Eye of Sauron' : '◆  White City Defence') + diffTag)
   put('objTitle', matchMode === 'versus' ? (dark ? 'P1 · Conquer Minas Tirith' : 'P2 · Hold Minas Tirith') : dark ? 'Conquer Minas Tirith' : 'Defend Minas Tirith')
   if (dark) {
     const chainDone = BARGE_CHAIN.filter(k => units.some(u => u.k === k && !u.build && u.h > 0)).length
@@ -4298,16 +4512,28 @@ function panel() {
     ['gondor', '1P Gondor & Rohan', 'Construct Barracks, Archery Range, Rohan Stables & Eyrie in Minas Tirith; rally Gimli, Legolas, Aragorn & Eagles!'],
     ['versus', '2P Human Battle', 'Two commanders: Sauron vs Gondor · Press Tab to switch sides']
   ]
+  const dOrder = typeof AI_DIFF_ORDER !== 'undefined' ? AI_DIFF_ORDER : ['easy', 'normal', 'hard', 'legendary']
+  const dCfg = typeof aiDiffCfg === 'function' ? aiDiffCfg() : { id: 'normal', label: 'Normal', desc: '' }
+  const diffHtml = '<div class="panelDiffHead"><small>Opponent AI Difficulty</small><span id="panelDiffHint">' + dCfg.desc + '</span></div>'
+    + '<div class="diffGrid">' + dOrder.map(id => {
+      const c = typeof AI_DIFFICULTIES !== 'undefined' ? AI_DIFFICULTIES[id] : { id, label: id, short: '' }
+      return '<button data-diff="' + id + '" class="' + (dCfg.id === id ? 'active' : '') + '"><strong>' + c.label + '</strong><i>' + c.short + '</i></button>'
+    }).join('') + '</div>'
   const dlg = $('panel')
   dlg.classList.toggle('ended', !!end)
   dlg.innerHTML = '<small>The Return of the King · ' + (end ? 'Chronicle of Battle' : 'Command & Modes') + '</small><h2>' + (end || 'Battle of Minas Tirith') + '</h2>'
     + '<p>' + (end ? (end.includes('Sauron') || end.includes('fallen') ? 'Shadow falls over the White City of Gondor.' : 'The White City stands unbroken upon the Pelennor Fields!') : 'Command the <b>Armies of Sauron</b> arriving across the surrounding lakes in War Barges — load Orc Archers &amp; troops onto <b>Mûmakil transports</b>, shatter the Great Gate with <b>GROND</b>, and unleash <b>Nazgûl</b> &amp; the <b>Witch-king of Angmar</b>. Or defend Minas Tirith by building city facilities for Pikemen, Archers, <b>Riders of Rohan</b>, <b>Great Eagles</b>, <b>Gimli</b>, <b>Legolas</b> &amp; <b>Aragorn</b>!') + '</p>'
     + (end ? renderScoreCard(endScore) : '')
     + '<div class="modeGrid">' + modes.map(([id, title, desc]) => '<button data-mode="' + id + '" class="' + (matchMode === id ? 'active' : '') + '"><strong>' + title + '</strong>' + desc + '</button>').join('') + '</div>'
-    + (end ? '' : '<p><b>Controls:</b> Drag to pan · Click to select · Double-click troop for nearby group · Shift-drag box select · Right-click to move, attack, board Mûmakil, gather Iron or fortify Barges · <b>[Q]</b> Hero Power / Tower Volley · <b>[E]/[R]</b> Mûmakil Deploy / Board · <b>[Tab]</b> 2P Switch · <b>[M]</b> Mute · <b>[Home]</b> HQ · <b>[Space]</b> Pause.</p>')
+    + diffHtml
+    + (end ? '' : '<p><b>Controls:</b> Drag to pan · Click to select · Double-click troop for nearby group · Shift-drag box select · Right-click to move, attack, board Mûmakil, gather Iron or fortify Barges · <b>[Q]</b> Hero Power / Tower Volley · <b>[V]</b> Formation · <b>[E]/[R]</b> Mûmakil Deploy / Board · <b>[Tab]</b> 2P Switch · <b>[M]</b> Mute · <b>[Home]</b> HQ · <b>[Space]</b> Pause.</p>')
     + (end ? '' : '<button id="resume">Resume</button>') + '<button id="reset">Restart current mode</button>'
   dlg.showModal()
   for (const b of dlg.querySelectorAll('[data-mode]')) b.onclick = () => startMatch(b.dataset.mode)
+  for (const b of dlg.querySelectorAll('[data-diff]')) b.onclick = () => {
+    if (typeof setAIDifficulty === 'function') setAIDifficulty(b.dataset.diff)
+    if (typeof SFX !== 'undefined') SFX.ui('click')
+  }
   if (!end) $('resume').onclick = closePanel
   $('reset').onclick = () => startMatch(matchMode)
 }
@@ -4639,6 +4865,13 @@ field.onwheel = e => { e.preventDefault(); scale(e.deltaY < 0 ? 1.12 : 1 / 1.12,
 const CHEAT_CODES = ['sauron', 'smeagol']
 let cheatPrefix = ''
 onkeydown = e => {
+  if (_awaitingStartMenu) {
+    if (e.code === 'Enter' && groundPrebakeDone && !e.repeat) {
+      e.preventDefault()
+      $('startBattleBtn')?.click()
+    }
+    return
+  }
   if ($('panel').open || (typeof board !== 'undefined' && board.open)) return
   let suppressShortcut = false
   if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !end && !document.querySelector('dialog[open]') && !e.target?.closest?.('input, textarea, [contenteditable=true]')) {
@@ -4737,16 +4970,22 @@ onkeyup = e => keys[e.code] = false
 onblur = () => { keys = {}; cancelDrag() }
 onresize = resize
 
-// Start in default mode: 1P Armies of Sauron!
+// Start in default mode: 1P Armies of Sauron (with Start Menu + Loading Screen!)
 window.addEventListener('DOMContentLoaded', () => {
   setupBattlefield('mordor')
   resize()
+  initStartMenu()
   let last = performance.now()
   function frame(now) {
     if (_worldLoading) {
       stepGroundPrebake(26)
       last = performance.now()
       if (!_worldLoading) draw(true)
+      requestAnimationFrame(frame)
+      return
+    }
+    if (_awaitingStartMenu) {
+      last = now
       requestAnimationFrame(frame)
       return
     }
@@ -4767,7 +5006,7 @@ function advance(ms, forceUI = true) {
 window.advanceTime = advance
 window.render_game_to_text = () => JSON.stringify({
   coordinates: '7200x4000, upper left (0,0), Minas Tirith at (2000,1070)',
-  matchMode, activeSide, t, wave, next, paused, end,
+  matchMode, activeSide, aiDifficulty: typeof aiDifficulty !== 'undefined' ? aiDifficulty : 'normal', startMenuOpen: _awaitingStartMenu, t, wave, next, paused, end,
   greatGates: greatGates().length,
   wallsBuilt: units.filter(u => u.k === 37 && !u.build && u.h > 0).length,
   mountedArchers: units.filter(u => u.mountedWallId && u.h > 0).length,
@@ -10702,7 +10941,8 @@ function spawnBargeLanding(x, y, unitKs, opts = {}) {
 }
 
 function dispatch(n) {
-  wave = n; next = t + 58
+  const waveMul = isAISide('mordor') && typeof aiDiffCfg === 'function' ? aiDiffCfg().bargeWaveDelayMul : 1
+  wave = n; next = t + Math.round(58 * waveMul)
   const site = RIVER_SITES[(n - 1) % RIVER_SITES.length]
   const rosters = [
     [22, 22, 23, 23, 23, 23, 23, 23, 24, 24, 24, 25, 25, 25, 26, 26],
@@ -13327,13 +13567,132 @@ function drawHeroFX() {
 <script>
 // Autonomous AI Commanders for 1P Armies of Sauron (Gondor AI) and 1P Gondor & Rohan (Mordor AI).
 // Features:
-//  - Explicit resource budget reservation so both AI factions reliably progress HQ Lv 1 -> 2 -> 3 -> 4 (and Lv 5 for Gondor!)
+//  - 4-tier selectable AI Difficulty: Easy, Normal (default), Hard (full-strength siege AI), Legendary
+//  - Explicit resource budget reservation so AI factions reliably progress HQ upgrades without stalling at Lv 2
 //  - Active trade route / war tribute commissioning & dedicated Iron harvesting for late-game tech
 //  - Combined-arms staging rally & synchronized assault waves (zero single-troop suicide trickling!)
 //  - Smart target priority (Pikemen vs cavalry, Gandalf vs Balrog/Nazgûl, Éowyn vs Witch-king, siege escort cohesion)
 
+const AI_DIFF_ORDER = ['easy', 'normal', 'hard', 'legendary']
+const AI_DIFFICULTIES = {
+  easy: {
+    id: 'easy',
+    label: 'Easy',
+    short: 'Skirmish',
+    desc: 'Relaxed pace · Lower enemy tribute, smaller waves & gentler raids (caps at Lv 3).',
+    tickInterval: 2.75,
+    incomeMul: 0.74,
+    bargeWaveDelayMul: 1.45,
+    maxRoutes: 1,
+    maxWorkers: 2,
+    maxBaseLvlGondor: 3,
+    maxBaseLvlMordor: 3,
+    techDelayMul: 2.05,
+    waveSizeMul: 0.65,
+    waveCooldown: 34,
+    heroPowerMinScore: 4,
+    heroPowerExtraDelay: 16,
+    airExtraCooldown: 32,
+    smartTarget: false,
+    maxTowers: 3,
+    maxTrebs: 2,
+    maxWalls: 10,
+    maxSiegeEngines: 1,
+    trainThrottle: 0.58
+  },
+  normal: {
+    id: 'normal',
+    label: 'Normal',
+    short: 'Recommended',
+    desc: 'Balanced battle · Full HQ upgrades & grouped waves, with fairer economy & breathing room.',
+    tickInterval: 1.85,
+    incomeMul: 0.86,
+    bargeWaveDelayMul: 1.24,
+    maxRoutes: 2,
+    maxWorkers: 3,
+    maxBaseLvlGondor: 5,
+    maxBaseLvlMordor: 4,
+    techDelayMul: 1.48,
+    waveSizeMul: 0.82,
+    waveCooldown: 18,
+    heroPowerMinScore: 3,
+    heroPowerExtraDelay: 7,
+    airExtraCooldown: 14,
+    smartTarget: true,
+    maxTowers: 4,
+    maxTrebs: 3,
+    maxWalls: 11,
+    maxSiegeEngines: 1,
+    trainThrottle: 0.82
+  },
+  hard: {
+    id: 'hard',
+    label: 'Hard',
+    short: 'Siege Master',
+    desc: 'Full-strength AI · Brisk tech upgrades, strong trade economy & relentless combined-arms waves.',
+    tickInterval: 1.15,
+    incomeMul: 1.00,
+    bargeWaveDelayMul: 1.00,
+    maxRoutes: 3,
+    maxWorkers: 4,
+    maxBaseLvlGondor: 5,
+    maxBaseLvlMordor: 4,
+    techDelayMul: 1.00,
+    waveSizeMul: 1.00,
+    waveCooldown: 0,
+    heroPowerMinScore: 2,
+    heroPowerExtraDelay: 0,
+    airExtraCooldown: 0,
+    smartTarget: true,
+    maxTowers: 5,
+    maxTrebs: 4,
+    maxWalls: 13,
+    maxSiegeEngines: 2,
+    trainThrottle: 1.00
+  },
+  legendary: {
+    id: 'legendary',
+    label: 'Legendary',
+    short: 'War of the Ring',
+    desc: 'Overwhelming war machine · Bonus enemy income, rapid tech, all trade routes & massive siege hosts.',
+    tickInterval: 0.85,
+    incomeMul: 1.18,
+    bargeWaveDelayMul: 0.85,
+    maxRoutes: 4,
+    maxWorkers: 4,
+    maxBaseLvlGondor: 5,
+    maxBaseLvlMordor: 4,
+    techDelayMul: 0.72,
+    waveSizeMul: 1.20,
+    waveCooldown: 0,
+    heroPowerMinScore: 2,
+    heroPowerExtraDelay: 0,
+    airExtraCooldown: 0,
+    smartTarget: true,
+    maxTowers: 6,
+    maxTrebs: 5,
+    maxWalls: 14,
+    maxSiegeEngines: 2,
+    trainThrottle: 1.00
+  }
+}
+
+let aiDifficulty = 'normal'
 let aiTimer = 0
 let aiState = null
+
+function aiDiffCfg() {
+  return AI_DIFFICULTIES[aiDifficulty] || AI_DIFFICULTIES.normal
+}
+
+function setAIDifficulty(id, silent = false) {
+  if (!AI_DIFFICULTIES[id]) return false
+  aiDifficulty = id
+  aiTimer = Math.min(aiTimer, aiDiffCfg().tickInterval)
+  if (typeof syncDifficultyUI === 'function') syncDifficultyUI()
+  if (!silent && typeof view === 'function' && typeof W !== 'undefined' && W) view()
+  return true
+}
 
 function makeAISideState() {
   return {
@@ -13343,6 +13702,8 @@ function makeAISideState() {
     gatherStart: 0,
     marchStart: 0,
     assaultStart: 0,
+    lastWaveEnd: -999,
+    nextAirAllowed: 0,
     waveUnits: new Set(),   // unit IDs committed to the active wave
     waveMidPt: null,
     waveTargetPt: null,
@@ -13400,14 +13761,16 @@ function aiCanSpend(side, costG, costI, armyCount, underSiege, isCritical = fals
 // Commission lucrative recurring supply caravans / Corsair & Barad-dûr tribute routes so AI keeps up economically!
 function tickAITrade(side, underSiege) {
   if (typeof factionRoutes !== 'function' || typeof hireRoute !== 'function') return
+  const cfg = aiDiffCfg()
   const st = ensureAIState()[side]
   if (underSiege && st.savingFor) return
   const routes = factionRoutes(side)
   const hiredCount = routes.filter(r => r.hired).length
+  if (hiredCount >= cfg.maxRoutes) return
   // Hire early road/river routes aggressively (huge ROI!), then air/heavy routes as economy scales
   for (const r of routes) {
     if (r.hired || !canRun(r)) continue
-    const fastROI = (r.iron === 0 && r.cost <= 150 && hiredCount < 2) || (r.reqAir && hiredCount < 3 && eco[side].metal >= r.iron + 80)
+    const fastROI = (r.iron === 0 && r.cost <= 150 && hiredCount < Math.min(2, cfg.maxRoutes)) || (r.reqAir && hiredCount < cfg.maxRoutes && eco[side].metal >= r.iron + 80)
     const nearUpgrade = st.savingFor && eco[side].cash >= st.savingFor.gold - 90
     if (fastROI && !nearUpgrade && eco[side].cash >= r.cost + 35) {
       hireRoute(r, true); return
@@ -13438,11 +13801,16 @@ function formationSlot(center, dirX, dirY, u, idx) {
 }
 
 function tickHeroAI(side) {
+  const cfg = aiDiffCfg()
   const heroes = units.filter(u => isHero(u) && unitSide(u) === side && u.h > 0 && !u.stun && !u.emerge)
   const foes = units.filter(u => u.h > 0 && u.k !== 8 && unitSide(u) !== side)
   if (!heroes.length || !foes.length) return
   for (const h of heroes) {
-    if (heroReady(h) > 0) continue
+    if (heroReady(h) > 0) { h._aiPowerHoldUntil = 0; continue }
+    if (cfg.heroPowerExtraDelay > 0) {
+      if (!h._aiPowerHoldUntil) h._aiPowerHoldUntil = t + cfg.heroPowerExtraDelay * (0.65 + Math.random() * 0.65)
+      if (t < h._aiPowerHoldUntil) continue
+    }
     const info = HERO_INFO[h.k]
     let best = null, bestScore = 0
     for (const f of foes) {
@@ -13458,12 +13826,16 @@ function tickHeroAI(side) {
       }
       if (score > bestScore) { bestScore = score; best = f }
     }
-    if (best && bestScore >= 2) castHeroPower(h, best)
+    if (best && bestScore >= cfg.heroPowerMinScore) {
+      castHeroPower(h, best)
+      h._aiPowerHoldUntil = 0
+    }
   }
 }
 
 // Pick smart counter-target for a unit inside an active engagement (Pikemen -> cav/beasts, Gandalf -> Balrog/Nazgûl, etc.)
 function pickSmartCombatTarget(u, foes, maxRange) {
+  const smart = aiDiffCfg().smartTarget
   let best = null, bestScore = -1e9
   const k = u.k
   const isPike = k === 18 || k === 24
@@ -13475,15 +13847,17 @@ function pickSmartCombatTarget(u, foes, maxRange) {
     const d = dist(u, f)
     if (d > maxRange) continue
     let score = 1000 - d
-    if (k === 36 && (f.k === 41 || f.k === 30 || f.k === 35)) score += 650
-    if (k === 43 && (f.k === 35 || f.k === 30)) score += 650
-    if (k === 31 && (f.k === 26 || f.k === 28 || f.k === 29)) score += 350
-    if (k === 32 && (f.k === 28 || f.k === 30 || f.k === 26)) score += 350
-    if (isPike && (CAVALRY_TYPES.has(f.k) || f.k === 28 || f.k === 26)) score += 320
-    if (CAVALRY_TYPES.has(k) && (f.k === 46 || f.k === 27 || f.k === 25 || f.k === 19)) score += 280
-    if (isSiege && !D[f.k][3]) score += 420
-    if (k === 46 && CAVALRY_TYPES.has(f.k)) score -= 500 // Catapults avoid wasting shots on fast horsemen!
-    if (f.k === 29 || f.k === 45 || f.k === 46) score += 220 // Prioritize dangerous enemy siege engines!
+    if (smart) {
+      if (k === 36 && (f.k === 41 || f.k === 30 || f.k === 35)) score += 650
+      if (k === 43 && (f.k === 35 || f.k === 30)) score += 650
+      if (k === 31 && (f.k === 26 || f.k === 28 || f.k === 29)) score += 350
+      if (k === 32 && (f.k === 28 || f.k === 30 || f.k === 26)) score += 350
+      if (isPike && (CAVALRY_TYPES.has(f.k) || f.k === 28 || f.k === 26)) score += 320
+      if (CAVALRY_TYPES.has(k) && (f.k === 46 || f.k === 27 || f.k === 25 || f.k === 19)) score += 280
+      if (isSiege && !D[f.k][3]) score += 420
+      if (k === 46 && CAVALRY_TYPES.has(f.k)) score -= 500 // Catapults avoid wasting shots on fast horsemen!
+      if (f.k === 29 || f.k === 45 || f.k === 46) score += 220 // Prioritize dangerous enemy siege engines!
+    }
     if (score > bestScore) { bestScore = score; best = f }
   }
   return best
@@ -13494,6 +13868,7 @@ function pickSmartCombatTarget(u, foes, maxRange) {
 // ============================================================================
 function tickGondorAI() {
   const ct = citadel(); if (!ct) return
+  const dcfg = aiDiffCfg()
   const st = ensureAIState().gondor
   const gUnits = units.filter(u => !u.enemy && u.k !== 8 && u.h > 0)
   const foes = units.filter(u => u.enemy && u.k !== 8 && u.h > 0)
@@ -13512,14 +13887,15 @@ function tickGondorAI() {
   // 0. Strategic Upgrade Budget Reservation (Guarantees smooth HQ Lv 1 -> 2 -> 3 -> 4 -> 5 progression!)
   st.savingFor = null
   const lvl = eco.gondor.baseLevel
-  if (!eco.gondor.upgrade && lvl < 5) {
+  if (!eco.gondor.upgrade && lvl < dcfg.maxBaseLvlGondor) {
     const nxt = lvl + 1
     const cfg = baseUpgradeConfig('gondor', nxt)
+    const tm = dcfg.techDelayMul
     const wantUpgrade =
-      (nxt === 2 && ((barracks && archery) || t >= 52)) ||
-      (nxt === 3 && (t >= 115 || (stables && combatField.length >= 4))) ||
-      (nxt === 4 && (t >= 195 || (workshop && combatField.length >= 6))) ||
-      (nxt === 5 && (t >= 295 || (eco.gondor.rohirrimSummoned && combatField.length >= 7)))
+      (nxt === 2 && ((dcfg.id === 'legendary' && barracks && archery) || (t >= 32 * tm && ((barracks && archery) || t >= 58 * tm)))) ||
+      (nxt === 3 && (t >= 105 * tm || (stables && combatField.length >= 5 && t >= 82 * tm))) ||
+      (nxt === 4 && (t >= 185 * tm || (workshop && combatField.length >= 7 && t >= 150 * tm))) ||
+      (nxt === 5 && (t >= 285 * tm || (eco.gondor.rohirrimSummoned && combatField.length >= 7 && t >= 245 * tm)))
     if (cfg && wantUpgrade) {
       if (eco.gondor.cash >= cfg.gold && eco.gondor.metal >= cfg.iron) {
         startBaseUpgrade('gondor', true)
@@ -13570,21 +13946,21 @@ function tickGondorAI() {
         if (w) assignBuild(w, b, false)
       }
     } else if (!st.savingFor) {
-      if (towers.length < 5 && typeof MT_TOWER_SLOTS !== 'undefined' && aiCanSpend('gondor', D[2][6] + 40, D[2][7] + 20, combatField.length, underSiege)) {
+      if (towers.length < dcfg.maxTowers && typeof MT_TOWER_SLOTS !== 'undefined' && aiCanSpend('gondor', D[2][6] + 40, D[2][7] + 20, combatField.length, underSiege)) {
         const openWt = MT_TOWER_SLOTS.find(ts => !towerUnitOnSlot(ts.id) && ts.wallIds.some(isWallSlotBuilt)) || MT_TOWER_SLOTS.find(ts => !towerUnitOnSlot(ts.id))
         if (openWt && pay(2, 'gondor', true)) {
           const b = placeWallTowerOnSlot(openWt, true)
           const w = masons.find(e => !e.workSite && !e.jobs?.length) || masons[0]
           if (w && b) assignBuild(w, b, false)
         }
-      } else if (workshop && typeof MT_TREB_SLOTS !== 'undefined' && gUnits.filter(u => u.k === 38).length < 4 && aiCanSpend('gondor', D[38][6] + 40, D[38][7] + 20, combatField.length, underSiege)) {
+      } else if (workshop && typeof MT_TREB_SLOTS !== 'undefined' && gUnits.filter(u => u.k === 38).length < dcfg.maxTrebs && aiCanSpend('gondor', D[38][6] + 40, D[38][7] + 20, combatField.length, underSiege)) {
         const openTs = MT_TREB_SLOTS.find(ts => isWallSlotBuilt(ts.wallSlotId) && !trebUnitOnSlot(ts.id))
         if (openTs && pay(38, 'gondor', true)) {
           const tr = placeTrebuchetOnSlot(openTs, true)
           const w = masons.find(e => !e.workSite && !e.jobs?.length) || masons[0]
           if (w && tr) assignBuild(w, tr, false)
         }
-      } else if (typeof MT_WALL_SLOTS !== 'undefined' && gUnits.filter(u => u.k === 37).length < 13 && aiCanSpend('gondor', D[37][6] + 60, D[37][7] + 30, combatField.length, underSiege)) {
+      } else if (typeof MT_WALL_SLOTS !== 'undefined' && gUnits.filter(u => u.k === 37).length < dcfg.maxWalls && aiCanSpend('gondor', D[37][6] + 60, D[37][7] + 30, combatField.length, underSiege)) {
         const openWs = MT_WALL_SLOTS.find(sl => !wallUnitOnSlot(sl.id))
         if (openWs && pay(37, 'gondor', true)) {
           const wl = placeWallOnSlot(openWs, true)
@@ -13602,9 +13978,9 @@ function tickGondorAI() {
     }
   }
 
-  // 3. Train Masons (up to 4 for steady Iron!) & Iconic Heroes (Gimli, Legolas, Gandalf)
+  // 3. Train Masons (scaled by difficulty!) & Iconic Heroes (Gimli, Legolas, Gandalf)
   if (ct.queue.length < 1 && pop('gondor') + queuedCount('gondor') < cap('gondor')) {
-    if (masons.length < 4 && eco.gondor.cash >= D[16][6] && (!st.savingFor || masons.length < 2)) {
+    if (masons.length < dcfg.maxWorkers && eco.gondor.cash >= D[16][6] && (!st.savingFor || masons.length < 2)) {
       train(16, ct, 'gondor', true)
     } else if (lvl >= 3 && !canTrainHero('gondor', 36) && aiCanSpend('gondor', D[36][6], D[36][7], combatField.length, underSiege, true)) {
       train(36, ct, 'gondor', true)
@@ -13615,22 +13991,23 @@ function tickGondorAI() {
     }
   }
 
-  // 4. Train Balanced Combined-Arms Garrison & Strike Force (respecting upgrade savings!)
+  // 4. Train Balanced Combined-Arms Garrison & Strike Force (respecting upgrade savings & difficulty pacing!)
   if (pop('gondor') + queuedCount('gondor') < cap('gondor')) {
     const nArch = gUnits.filter(u => u.k === 19).length
     const nCav  = gUnits.filter(u => u.k === 20).length
     const nBal  = gUnits.filter(u => u.k === 21).length
     const nInf  = gUnits.filter(u => u.k === 17 || u.k === 18).length
-    if (barracks && barracks.queue.length < 1 && (nInf < 8 || !st.savingFor) && aiCanSpend('gondor', D[18][6], D[18][7], combatField.length, underSiege)) {
+    const maxQ  = dcfg.id === 'legendary' ? 2 : 1
+    if (barracks && barracks.queue.length < maxQ && (nInf < 8 || !st.savingFor) && (dcfg.trainThrottle >= 1 || Math.random() < dcfg.trainThrottle) && aiCanSpend('gondor', D[18][6], D[18][7], combatField.length, underSiege)) {
       train(Math.random() < .52 ? 18 : 17, barracks, 'gondor', true)
     }
-    if (archery && archery.queue.length < 1 && nArch < 10 && aiCanSpend('gondor', D[19][6], D[19][7], combatField.length, underSiege)) {
+    if (archery && archery.queue.length < maxQ && nArch < 10 && (dcfg.trainThrottle >= 1 || Math.random() < dcfg.trainThrottle) && aiCanSpend('gondor', D[19][6], D[19][7], combatField.length, underSiege)) {
       train(19, archery, 'gondor', true)
     }
-    if (stables && stables.queue.length < 1 && nCav < 6 && aiCanSpend('gondor', D[20][6], D[20][7], combatField.length, underSiege)) {
+    if (stables && stables.queue.length < 1 && nCav < 6 && (dcfg.trainThrottle >= 1 || Math.random() < dcfg.trainThrottle) && aiCanSpend('gondor', D[20][6], D[20][7], combatField.length, underSiege)) {
       train(20, stables, 'gondor', true)
     }
-    if (workshop && workshop.queue.length < 1 && nBal < 2 && aiCanSpend('gondor', D[21][6], D[21][7], combatField.length, underSiege)) {
+    if (workshop && workshop.queue.length < 1 && nBal < dcfg.maxSiegeEngines && (dcfg.trainThrottle >= 1 || Math.random() < dcfg.trainThrottle) && aiCanSpend('gondor', D[21][6], D[21][7], combatField.length, underSiege)) {
       train(21, workshop, 'gondor', true)
     }
   }
@@ -13672,10 +14049,11 @@ function tickGondorAI() {
   } else if (foes.length) {
     // No immediate threat at the walls -> stage a COHESIVE combined-arms counter-sortie before riding out!
     const staged = combatField.filter(u => !st.waveUnits.has(u.id))
-    const sortieMin = st.waveNum === 0 ? 8 : 10
+    const sortieMin = Math.max(5, Math.round((st.waveNum === 0 ? 8 : 10) * dcfg.waveSizeMul))
+    const waveCooldownOk = st.waveNum === 0 || (t - st.lastWaveEnd) >= dcfg.waveCooldown
     const hasDeadOrRohirrim = staged.some(u => u.k === 42 || u.k === 43 || u.k === 44)
     if (st.wavePhase === 'gathering') {
-      if (t >= 90 && (staged.length >= sortieMin || (hasDeadOrRohirrim && staged.length >= 6) || (pop('gondor') >= cap('gondor') - 2 && staged.length >= 6))) {
+      if (waveCooldownOk && t >= Math.round(85 * dcfg.techDelayMul) && (staged.length >= sortieMin || (hasDeadOrRohirrim && staged.length >= 6) || (pop('gondor') >= cap('gondor') - 2 && staged.length >= 6))) {
         // Launch unified Gondor & Rohan sortie TOGETHER!
         st.wavePhase = 'assaulting'
         st.waveNum++
@@ -13695,6 +14073,7 @@ function tickGondorAI() {
       if (st.waveUnits.size < 3 || (t - st.assaultStart > 85 && st.waveUnits.size < 5)) {
         // Surviving remnants pull back cleanly to rally with fresh reinforcements instead of dying 1-by-1!
         st.wavePhase = 'gathering'
+        st.lastWaveEnd = t
         st.waveUnits.clear()
       }
     }
@@ -13730,9 +14109,12 @@ function tickGondorAI() {
   }
 
   // 6. Call Great Eagles Strafing Attack onto high-value Mordor siege & hero clusters!
-  if (eyrie && !airReady('gondor') && foes.length) {
+  if (eyrie && !airReady('gondor') && t >= st.nextAirAllowed && foes.length) {
     const big = foes.find(u => u.k === 29 || u.k === 45 || u.k === 46 || u.k === 28 || u.k === 41 || u.k === 35 || u.k === 10) || nearest(ct, foes, 2400)
-    if (big) requestStrafe({ x: big.x, y: big.y }, 'gondor', true)
+    if (big) {
+      requestStrafe({ x: big.x, y: big.y }, 'gondor', true)
+      st.nextAirAllowed = t + dcfg.airExtraCooldown
+    }
   }
   tickHeroAI('gondor')
 }
@@ -13742,6 +14124,7 @@ function tickGondorAI() {
 // ============================================================================
 function tickMordorAI() {
   if (!started) return
+  const dcfg = aiDiffCfg()
   const st = ensureAIState().mordor
   const mUnits = units.filter(u => u.enemy && u.h > 0)
   const foes = units.filter(u => !u.enemy && u.k !== 8 && u.h > 0)
@@ -13759,20 +14142,21 @@ function tickMordorAI() {
   // 0. Strategic Upgrade Budget Reservation (Guarantees smooth War Camp Lv 1 -> 2 -> 3 -> Fiery Chasm -> Lv 4 -> Balrog!)
   st.savingFor = null
   const lvl = eco.mordor.baseLevel
-  if (camp && !eco.mordor.upgrade && lvl < 4) {
+  if (camp && !eco.mordor.upgrade && lvl < dcfg.maxBaseLvlMordor) {
     const nxt = lvl + 1
     const cfg = baseUpgradeConfig('mordor', nxt)
+    const tm = dcfg.techDelayMul
     if (nxt === 4 && !chasm && !mUnits.some(u => u.k === 40)) {
       // Must construct Fiery Chasm first to unlock Level 4 & the Balrog!
-      if (t >= 185 || combatUnits.length >= 6) {
+      if (t >= 175 * tm || (combatUnits.length >= 7 && t >= 150 * tm)) {
         st.savingFor = { kind: 'chasm', gold: D[40][6], iron: D[40][7] }
       }
     } else if (cfg) {
       const reqOk = !cfg.reqBuilding || !!chasm
       const wantUpgrade =
-        (nxt === 2 && ((pits && foundry) || t >= 58)) ||
-        (nxt === 3 && (t >= 125 || (aerie && combatUnits.length >= 5))) ||
-        (nxt === 4 && reqOk && (t >= 210 || combatUnits.length >= 6))
+        (nxt === 2 && ((dcfg.id === 'legendary' && pits && foundry) || (t >= 38 * tm && ((pits && foundry) || t >= 58 * tm)))) ||
+        (nxt === 3 && (t >= 115 * tm || (aerie && combatUnits.length >= 5 && t >= 92 * tm))) ||
+        (nxt === 4 && reqOk && (t >= 200 * tm || (combatUnits.length >= 7 && t >= 175 * tm)))
       if (reqOk && wantUpgrade) {
         if (eco.mordor.cash >= cfg.gold && eco.mordor.metal >= cfg.iron) {
           startBaseUpgrade('mordor', true)
@@ -13822,14 +14206,15 @@ function tickMordorAI() {
   // Build Dark Forges (up to 2 for Iron & Pop Cap!) and Fiery Chasm (at Lv 3 for Lv 4 & Balrog!)
   if (camp && pioneers.length) {
     const nForges = darkForges().length + mUnits.filter(u => u.k === 15 && u.build > 0).length
-    if (lvl >= 3 && !mUnits.some(u => u.k === 40) && eco.mordor.cash >= D[40][6] && eco.mordor.metal >= D[40][7]) {
+    const maxForges = dcfg.id === 'easy' ? 1 : 2
+    if (lvl >= 3 && dcfg.maxBaseLvlMordor >= 4 && !mUnits.some(u => u.k === 40) && eco.mordor.cash >= D[40][6] && eco.mordor.metal >= D[40][7]) {
       const spot = findClearBuildSpot(camp, 40, 210, 440)
       if (spot && pay(40, 'mordor', true)) {
         const b = add(40, spot.x, spot.y); b.build = D[40][8]
         const w = pioneers.find(e => !e.workSite && !e.jobs?.length) || pioneers[0]
         assignBuild(w, b, false)
       }
-    } else if (nForges < 2 && aiCanSpend('mordor', D[15][6], D[15][7], combatUnits.length, underSiege, nForges === 0 && lvl >= 1)) {
+    } else if (nForges < maxForges && aiCanSpend('mordor', D[15][6], D[15][7], combatUnits.length, underSiege, nForges === 0 && lvl >= 1)) {
       const spot = findClearBuildSpot(camp, 15, 160, 380)
       if (spot && pay(15, 'mordor', true)) {
         const b = add(15, spot.x, spot.y); b.build = D[15][8]
@@ -13839,9 +14224,9 @@ function tickMordorAI() {
     }
   }
 
-  // 3. Train Pioneers (up to 3 for strong Iron flow!) & Mordor Heroes (Gothmog, Witch-king)
+  // 3. Train Pioneers (scaled by difficulty!) & Mordor Heroes (Gothmog, Witch-king)
   if (camp && !camp.queue.length && pop('mordor') + queuedCount('mordor') < cap('mordor')) {
-    if (pioneers.length < 3 && eco.mordor.cash >= D[22][6] && (!st.savingFor || pioneers.length < 2)) {
+    if (pioneers.length < Math.min(3, dcfg.maxWorkers) && eco.mordor.cash >= D[22][6] && (!st.savingFor || pioneers.length < 2)) {
       train(22, camp, 'mordor', true)
     } else if (lvl >= 3 && !canTrainHero('mordor', 35) && aiCanSpend('mordor', D[35][6], D[35][7], combatUnits.length, underSiege, true)) {
       train(35, camp, 'mordor', true)
@@ -13852,7 +14237,8 @@ function tickMordorAI() {
 
   // 4. Train Balanced Combined-Arms Siege Army (respecting HQ upgrade & Balrog budget reservations!)
   if (pop('mordor') + queuedCount('mordor') < cap('mordor')) {
-    if (pits && pits.queue.length < 2) {
+    const pitMaxQ = dcfg.id === 'easy' || dcfg.id === 'normal' ? 1 : 2
+    if (pits && pits.queue.length < pitMaxQ && (dcfg.trainThrottle >= 1 || Math.random() < dcfg.trainThrottle)) {
       const nWar = mUnits.filter(u => u.k === 23).length
       const nPik = mUnits.filter(u => u.k === 24).length
       const nArc = mUnits.filter(u => u.k === 25).length
@@ -13861,24 +14247,25 @@ function tickMordorAI() {
         train(pick, pits, 'mordor', true)
       }
     }
-    if (foundry && foundry.queue.length < 1) {
+    if (foundry && foundry.queue.length < 1 && (dcfg.trainThrottle >= 1 || Math.random() < dcfg.trainThrottle)) {
       const needGrond = greatGates().length > 0 && !mUnits.some(u => u.k === 29)
       const hasOuterWalls = units.some(u => u.k === 37 && u.wallLvl === 1 && !u.build && u.h > 0)
       const nTowers = mUnits.filter(u => u.k === 45).length
       const nCats = mUnits.filter(u => u.k === 46).length
       const nTrolls = mUnits.filter(u => u.k === 26).length
+      const maxSE = dcfg.maxSiegeEngines
       const pick = (hasOuterWalls && nTowers < 1 && st.waveNum >= 1) ? 45
         : (nCats < 1 && lvl >= 2) ? 46
         : (needGrond && lvl >= 2) ? 29
-        : (nCats < 2 && lvl >= 2 && Math.random() < .42) ? 46
-        : (hasOuterWalls && nTowers < 2 && Math.random() < .45) ? 45
-        : (nTrolls < 3 && Math.random() < .55) ? 26
+        : (nCats < maxSE && lvl >= 2 && Math.random() < .42) ? 46
+        : (hasOuterWalls && nTowers < maxSE && Math.random() < .45) ? 45
+        : (nTrolls < (dcfg.id === 'easy' ? 2 : 3) && Math.random() < .55) ? 26
         : (lvl >= 3 && Math.random() < .48) ? 28 : 27
       if (aiCanSpend('mordor', D[pick][6], D[pick][7], combatUnits.length, underSiege)) {
         train(pick, foundry, 'mordor', true)
       }
     }
-    if (aerie && aerie.queue.length < 1 && mUnits.filter(u => u.k === 30).length < 2) {
+    if (aerie && aerie.queue.length < 1 && mUnits.filter(u => u.k === 30).length < (dcfg.id === 'easy' ? 1 : 2) && (dcfg.trainThrottle >= 1 || Math.random() < dcfg.trainThrottle)) {
       if (aiCanSpend('mordor', D[30][6], D[30][7], combatUnits.length, underSiege)) {
         train(30, aerie, 'mordor', true)
       }
@@ -13908,14 +14295,17 @@ function tickMordorAI() {
   if (!st.gatherStart) st.gatherStart = t
   // Only count units NOT already committed deep inside a prior siege as fresh rally reinforcements!
   const staged = combatUnits.filter(u => !st.waveUnits.has(u.id) && !(u.aiOrder === 'assault' && primaryObj && dist(u, primaryObj) < 1350))
-  const waveSizeGoal = Math.min(16, 8 + Math.min(3, st.waveNum) * 2 + (lvl >= 3 ? 2 : 0))
+  const rawWaveGoal = Math.min(16, 8 + Math.min(3, st.waveNum) * 2 + (lvl >= 3 ? 2 : 0))
+  const waveSizeGoal = Math.max(5, Math.round(rawWaveGoal * dcfg.waveSizeMul))
+  const waveCooldownOk = st.waveNum === 0 || (t - st.lastWaveEnd) >= dcfg.waveCooldown
   const hasHeavyCore = staged.some(u => u.k === 26 || u.k === 28 || u.k === 29 || u.k === 45 || u.k === 46 || isHero(u))
 
   if (st.wavePhase === 'gathering') {
+    const timeoutSec = Math.round(48 * Math.max(0.85, dcfg.techDelayMul * 0.85))
     const readyByCount = staged.length >= waveSizeGoal && (!foundry || hasHeavyCore || (t - st.gatherStart) > 28)
     const readyByCap = pop('mordor') >= cap('mordor') - 2 && staged.length >= 6
-    const readyByTimeout = (t - st.gatherStart) >= 48 && staged.length >= 6
-    if (camp && primaryObj && !underSiege && (readyByCount || readyByCap || readyByTimeout)) {
+    const readyByTimeout = (t - st.gatherStart) >= timeoutSec && staged.length >= Math.max(5, Math.min(6, waveSizeGoal))
+    if (camp && primaryObj && !underSiege && waveCooldownOk && (readyByCount || readyByCap || readyByTimeout)) {
       // LAUNCH COORDINATED MORDOR SIEGE WAVE!
       st.wavePhase = 'marching'
       st.waveNum++
@@ -13938,7 +14328,7 @@ function tickMordorAI() {
   } else if (st.wavePhase === 'marching') {
     const waveList = combatUnits.filter(u => st.waveUnits.has(u.id))
     if (waveList.length < 3) {
-      st.wavePhase = 'gathering'; st.gatherStart = t; st.waveUnits.clear()
+      st.wavePhase = 'gathering'; st.gatherStart = t; st.lastWaveEnd = t; st.waveUnits.clear()
     } else {
       let arrivedCount = 0
       for (const u of waveList) if (dist(u, st.waveMidPt) < 340) arrivedCount++
@@ -13952,6 +14342,7 @@ function tickMordorAI() {
     if (st.waveUnits.size < 3 || (t - st.assaultStart > 95 && st.waveUnits.size < 4)) {
       st.wavePhase = 'gathering'
       st.gatherStart = t
+      st.lastWaveEnd = t
       st.waveUnits.clear()
     }
   }
@@ -14017,9 +14408,12 @@ function tickMordorAI() {
   }
 
   // 7. Synchronize Nazgûl Winged Terror Raid with assaulting waves (or enemy siege threats)!
-  if (aerie && !airReady('mordor') && foes.length && (st.wavePhase === 'assaulting' || underSiege)) {
+  if (aerie && !airReady('mordor') && t >= st.nextAirAllowed && foes.length && (st.wavePhase === 'assaulting' || underSiege)) {
     const hitT = campThreat || foes.find(u => u.k === 38 || u.k === 2 || u.k === 1 || u.k === 5) || foes[0]
-    if (hitT) requestStrafe({ x: hitT.x, y: hitT.y }, 'mordor', true)
+    if (hitT) {
+      requestStrafe({ x: hitT.x, y: hitT.y }, 'mordor', true)
+      st.nextAirAllowed = t + dcfg.airExtraCooldown
+    }
   }
   tickHeroAI('mordor')
 }
@@ -14027,7 +14421,7 @@ function tickMordorAI() {
 function tickAI(dt) {
   aiTimer -= dt
   if (aiTimer > 0) return
-  aiTimer = 1.15
+  aiTimer = aiDiffCfg().tickInterval
   if (isAISide('gondor')) tickGondorAI()
   if (isAISide('mordor')) tickMordorAI()
 }

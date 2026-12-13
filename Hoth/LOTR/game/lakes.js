@@ -344,7 +344,8 @@ function spawnBargeLanding(x, y, unitKs, opts = {}) {
 }
 
 function dispatch(n) {
-  wave = n; next = t + 58
+  const waveMul = isAISide('mordor') && typeof aiDiffCfg === 'function' ? aiDiffCfg().bargeWaveDelayMul : 1
+  wave = n; next = t + Math.round(58 * waveMul)
   const site = RIVER_SITES[(n - 1) % RIVER_SITES.length]
   const rosters = [
     [22, 22, 23, 23, 23, 23, 23, 23, 24, 24, 24, 25, 25, 25, 26, 26],

@@ -1,12 +1,131 @@
 // Autonomous AI Commanders for 1P Armies of Sauron (Gondor AI) and 1P Gondor & Rohan (Mordor AI).
 // Features:
-//  - Explicit resource budget reservation so both AI factions reliably progress HQ Lv 1 -> 2 -> 3 -> 4 (and Lv 5 for Gondor!)
+//  - 4-tier selectable AI Difficulty: Easy, Normal (default), Hard (full-strength siege AI), Legendary
+//  - Explicit resource budget reservation so AI factions reliably progress HQ upgrades without stalling at Lv 2
 //  - Active trade route / war tribute commissioning & dedicated Iron harvesting for late-game tech
 //  - Combined-arms staging rally & synchronized assault waves (zero single-troop suicide trickling!)
 //  - Smart target priority (Pikemen vs cavalry, Gandalf vs Balrog/Nazgûl, Éowyn vs Witch-king, siege escort cohesion)
 
+const AI_DIFF_ORDER = ['easy', 'normal', 'hard', 'legendary']
+const AI_DIFFICULTIES = {
+  easy: {
+    id: 'easy',
+    label: 'Easy',
+    short: 'Skirmish',
+    desc: 'Relaxed pace · Lower enemy tribute, smaller waves & gentler raids (caps at Lv 3).',
+    tickInterval: 2.75,
+    incomeMul: 0.74,
+    bargeWaveDelayMul: 1.45,
+    maxRoutes: 1,
+    maxWorkers: 2,
+    maxBaseLvlGondor: 3,
+    maxBaseLvlMordor: 3,
+    techDelayMul: 2.05,
+    waveSizeMul: 0.65,
+    waveCooldown: 34,
+    heroPowerMinScore: 4,
+    heroPowerExtraDelay: 16,
+    airExtraCooldown: 32,
+    smartTarget: false,
+    maxTowers: 3,
+    maxTrebs: 2,
+    maxWalls: 10,
+    maxSiegeEngines: 1,
+    trainThrottle: 0.58
+  },
+  normal: {
+    id: 'normal',
+    label: 'Normal',
+    short: 'Recommended',
+    desc: 'Balanced battle · Full HQ upgrades & grouped waves, with fairer economy & breathing room.',
+    tickInterval: 1.85,
+    incomeMul: 0.86,
+    bargeWaveDelayMul: 1.24,
+    maxRoutes: 2,
+    maxWorkers: 3,
+    maxBaseLvlGondor: 5,
+    maxBaseLvlMordor: 4,
+    techDelayMul: 1.48,
+    waveSizeMul: 0.82,
+    waveCooldown: 18,
+    heroPowerMinScore: 3,
+    heroPowerExtraDelay: 7,
+    airExtraCooldown: 14,
+    smartTarget: true,
+    maxTowers: 4,
+    maxTrebs: 3,
+    maxWalls: 11,
+    maxSiegeEngines: 1,
+    trainThrottle: 0.82
+  },
+  hard: {
+    id: 'hard',
+    label: 'Hard',
+    short: 'Siege Master',
+    desc: 'Full-strength AI · Brisk tech upgrades, strong trade economy & relentless combined-arms waves.',
+    tickInterval: 1.15,
+    incomeMul: 1.00,
+    bargeWaveDelayMul: 1.00,
+    maxRoutes: 3,
+    maxWorkers: 4,
+    maxBaseLvlGondor: 5,
+    maxBaseLvlMordor: 4,
+    techDelayMul: 1.00,
+    waveSizeMul: 1.00,
+    waveCooldown: 0,
+    heroPowerMinScore: 2,
+    heroPowerExtraDelay: 0,
+    airExtraCooldown: 0,
+    smartTarget: true,
+    maxTowers: 5,
+    maxTrebs: 4,
+    maxWalls: 13,
+    maxSiegeEngines: 2,
+    trainThrottle: 1.00
+  },
+  legendary: {
+    id: 'legendary',
+    label: 'Legendary',
+    short: 'War of the Ring',
+    desc: 'Overwhelming war machine · Bonus enemy income, rapid tech, all trade routes & massive siege hosts.',
+    tickInterval: 0.85,
+    incomeMul: 1.18,
+    bargeWaveDelayMul: 0.85,
+    maxRoutes: 4,
+    maxWorkers: 4,
+    maxBaseLvlGondor: 5,
+    maxBaseLvlMordor: 4,
+    techDelayMul: 0.72,
+    waveSizeMul: 1.20,
+    waveCooldown: 0,
+    heroPowerMinScore: 2,
+    heroPowerExtraDelay: 0,
+    airExtraCooldown: 0,
+    smartTarget: true,
+    maxTowers: 6,
+    maxTrebs: 5,
+    maxWalls: 14,
+    maxSiegeEngines: 2,
+    trainThrottle: 1.00
+  }
+}
+
+let aiDifficulty = 'normal'
 let aiTimer = 0
 let aiState = null
+
+function aiDiffCfg() {
+  return AI_DIFFICULTIES[aiDifficulty] || AI_DIFFICULTIES.normal
+}
+
+function setAIDifficulty(id, silent = false) {
+  if (!AI_DIFFICULTIES[id]) return false
+  aiDifficulty = id
+  aiTimer = Math.min(aiTimer, aiDiffCfg().tickInterval)
+  if (typeof syncDifficultyUI === 'function') syncDifficultyUI()
+  if (!silent && typeof view === 'function' && typeof W !== 'undefined' && W) view()
+  return true
+}
 
 function makeAISideState() {
   return {
@@ -16,6 +135,8 @@ function makeAISideState() {
     gatherStart: 0,
     marchStart: 0,
     assaultStart: 0,
+    lastWaveEnd: -999,
+    nextAirAllowed: 0,
     waveUnits: new Set(),   // unit IDs committed to the active wave
     waveMidPt: null,
     waveTargetPt: null,
@@ -73,14 +194,16 @@ function aiCanSpend(side, costG, costI, armyCount, underSiege, isCritical = fals
 // Commission lucrative recurring supply caravans / Corsair & Barad-dûr tribute routes so AI keeps up economically!
 function tickAITrade(side, underSiege) {
   if (typeof factionRoutes !== 'function' || typeof hireRoute !== 'function') return
+  const cfg = aiDiffCfg()
   const st = ensureAIState()[side]
   if (underSiege && st.savingFor) return
   const routes = factionRoutes(side)
   const hiredCount = routes.filter(r => r.hired).length
+  if (hiredCount >= cfg.maxRoutes) return
   // Hire early road/river routes aggressively (huge ROI!), then air/heavy routes as economy scales
   for (const r of routes) {
     if (r.hired || !canRun(r)) continue
-    const fastROI = (r.iron === 0 && r.cost <= 150 && hiredCount < 2) || (r.reqAir && hiredCount < 3 && eco[side].metal >= r.iron + 80)
+    const fastROI = (r.iron === 0 && r.cost <= 150 && hiredCount < Math.min(2, cfg.maxRoutes)) || (r.reqAir && hiredCount < cfg.maxRoutes && eco[side].metal >= r.iron + 80)
     const nearUpgrade = st.savingFor && eco[side].cash >= st.savingFor.gold - 90
     if (fastROI && !nearUpgrade && eco[side].cash >= r.cost + 35) {
       hireRoute(r, true); return
@@ -111,11 +234,16 @@ function formationSlot(center, dirX, dirY, u, idx) {
 }
 
 function tickHeroAI(side) {
+  const cfg = aiDiffCfg()
   const heroes = units.filter(u => isHero(u) && unitSide(u) === side && u.h > 0 && !u.stun && !u.emerge)
   const foes = units.filter(u => u.h > 0 && u.k !== 8 && unitSide(u) !== side)
   if (!heroes.length || !foes.length) return
   for (const h of heroes) {
-    if (heroReady(h) > 0) continue
+    if (heroReady(h) > 0) { h._aiPowerHoldUntil = 0; continue }
+    if (cfg.heroPowerExtraDelay > 0) {
+      if (!h._aiPowerHoldUntil) h._aiPowerHoldUntil = t + cfg.heroPowerExtraDelay * (0.65 + Math.random() * 0.65)
+      if (t < h._aiPowerHoldUntil) continue
+    }
     const info = HERO_INFO[h.k]
     let best = null, bestScore = 0
     for (const f of foes) {
@@ -131,12 +259,16 @@ function tickHeroAI(side) {
       }
       if (score > bestScore) { bestScore = score; best = f }
     }
-    if (best && bestScore >= 2) castHeroPower(h, best)
+    if (best && bestScore >= cfg.heroPowerMinScore) {
+      castHeroPower(h, best)
+      h._aiPowerHoldUntil = 0
+    }
   }
 }
 
 // Pick smart counter-target for a unit inside an active engagement (Pikemen -> cav/beasts, Gandalf -> Balrog/Nazgûl, etc.)
 function pickSmartCombatTarget(u, foes, maxRange) {
+  const smart = aiDiffCfg().smartTarget
   let best = null, bestScore = -1e9
   const k = u.k
   const isPike = k === 18 || k === 24
@@ -148,15 +280,17 @@ function pickSmartCombatTarget(u, foes, maxRange) {
     const d = dist(u, f)
     if (d > maxRange) continue
     let score = 1000 - d
-    if (k === 36 && (f.k === 41 || f.k === 30 || f.k === 35)) score += 650
-    if (k === 43 && (f.k === 35 || f.k === 30)) score += 650
-    if (k === 31 && (f.k === 26 || f.k === 28 || f.k === 29)) score += 350
-    if (k === 32 && (f.k === 28 || f.k === 30 || f.k === 26)) score += 350
-    if (isPike && (CAVALRY_TYPES.has(f.k) || f.k === 28 || f.k === 26)) score += 320
-    if (CAVALRY_TYPES.has(k) && (f.k === 46 || f.k === 27 || f.k === 25 || f.k === 19)) score += 280
-    if (isSiege && !D[f.k][3]) score += 420
-    if (k === 46 && CAVALRY_TYPES.has(f.k)) score -= 500 // Catapults avoid wasting shots on fast horsemen!
-    if (f.k === 29 || f.k === 45 || f.k === 46) score += 220 // Prioritize dangerous enemy siege engines!
+    if (smart) {
+      if (k === 36 && (f.k === 41 || f.k === 30 || f.k === 35)) score += 650
+      if (k === 43 && (f.k === 35 || f.k === 30)) score += 650
+      if (k === 31 && (f.k === 26 || f.k === 28 || f.k === 29)) score += 350
+      if (k === 32 && (f.k === 28 || f.k === 30 || f.k === 26)) score += 350
+      if (isPike && (CAVALRY_TYPES.has(f.k) || f.k === 28 || f.k === 26)) score += 320
+      if (CAVALRY_TYPES.has(k) && (f.k === 46 || f.k === 27 || f.k === 25 || f.k === 19)) score += 280
+      if (isSiege && !D[f.k][3]) score += 420
+      if (k === 46 && CAVALRY_TYPES.has(f.k)) score -= 500 // Catapults avoid wasting shots on fast horsemen!
+      if (f.k === 29 || f.k === 45 || f.k === 46) score += 220 // Prioritize dangerous enemy siege engines!
+    }
     if (score > bestScore) { bestScore = score; best = f }
   }
   return best
@@ -167,6 +301,7 @@ function pickSmartCombatTarget(u, foes, maxRange) {
 // ============================================================================
 function tickGondorAI() {
   const ct = citadel(); if (!ct) return
+  const dcfg = aiDiffCfg()
   const st = ensureAIState().gondor
   const gUnits = units.filter(u => !u.enemy && u.k !== 8 && u.h > 0)
   const foes = units.filter(u => u.enemy && u.k !== 8 && u.h > 0)
@@ -185,14 +320,15 @@ function tickGondorAI() {
   // 0. Strategic Upgrade Budget Reservation (Guarantees smooth HQ Lv 1 -> 2 -> 3 -> 4 -> 5 progression!)
   st.savingFor = null
   const lvl = eco.gondor.baseLevel
-  if (!eco.gondor.upgrade && lvl < 5) {
+  if (!eco.gondor.upgrade && lvl < dcfg.maxBaseLvlGondor) {
     const nxt = lvl + 1
     const cfg = baseUpgradeConfig('gondor', nxt)
+    const tm = dcfg.techDelayMul
     const wantUpgrade =
-      (nxt === 2 && ((barracks && archery) || t >= 52)) ||
-      (nxt === 3 && (t >= 115 || (stables && combatField.length >= 4))) ||
-      (nxt === 4 && (t >= 195 || (workshop && combatField.length >= 6))) ||
-      (nxt === 5 && (t >= 295 || (eco.gondor.rohirrimSummoned && combatField.length >= 7)))
+      (nxt === 2 && ((dcfg.id === 'legendary' && barracks && archery) || (t >= 32 * tm && ((barracks && archery) || t >= 58 * tm)))) ||
+      (nxt === 3 && (t >= 105 * tm || (stables && combatField.length >= 5 && t >= 82 * tm))) ||
+      (nxt === 4 && (t >= 185 * tm || (workshop && combatField.length >= 7 && t >= 150 * tm))) ||
+      (nxt === 5 && (t >= 285 * tm || (eco.gondor.rohirrimSummoned && combatField.length >= 7 && t >= 245 * tm)))
     if (cfg && wantUpgrade) {
       if (eco.gondor.cash >= cfg.gold && eco.gondor.metal >= cfg.iron) {
         startBaseUpgrade('gondor', true)
@@ -243,21 +379,21 @@ function tickGondorAI() {
         if (w) assignBuild(w, b, false)
       }
     } else if (!st.savingFor) {
-      if (towers.length < 5 && typeof MT_TOWER_SLOTS !== 'undefined' && aiCanSpend('gondor', D[2][6] + 40, D[2][7] + 20, combatField.length, underSiege)) {
+      if (towers.length < dcfg.maxTowers && typeof MT_TOWER_SLOTS !== 'undefined' && aiCanSpend('gondor', D[2][6] + 40, D[2][7] + 20, combatField.length, underSiege)) {
         const openWt = MT_TOWER_SLOTS.find(ts => !towerUnitOnSlot(ts.id) && ts.wallIds.some(isWallSlotBuilt)) || MT_TOWER_SLOTS.find(ts => !towerUnitOnSlot(ts.id))
         if (openWt && pay(2, 'gondor', true)) {
           const b = placeWallTowerOnSlot(openWt, true)
           const w = masons.find(e => !e.workSite && !e.jobs?.length) || masons[0]
           if (w && b) assignBuild(w, b, false)
         }
-      } else if (workshop && typeof MT_TREB_SLOTS !== 'undefined' && gUnits.filter(u => u.k === 38).length < 4 && aiCanSpend('gondor', D[38][6] + 40, D[38][7] + 20, combatField.length, underSiege)) {
+      } else if (workshop && typeof MT_TREB_SLOTS !== 'undefined' && gUnits.filter(u => u.k === 38).length < dcfg.maxTrebs && aiCanSpend('gondor', D[38][6] + 40, D[38][7] + 20, combatField.length, underSiege)) {
         const openTs = MT_TREB_SLOTS.find(ts => isWallSlotBuilt(ts.wallSlotId) && !trebUnitOnSlot(ts.id))
         if (openTs && pay(38, 'gondor', true)) {
           const tr = placeTrebuchetOnSlot(openTs, true)
           const w = masons.find(e => !e.workSite && !e.jobs?.length) || masons[0]
           if (w && tr) assignBuild(w, tr, false)
         }
-      } else if (typeof MT_WALL_SLOTS !== 'undefined' && gUnits.filter(u => u.k === 37).length < 13 && aiCanSpend('gondor', D[37][6] + 60, D[37][7] + 30, combatField.length, underSiege)) {
+      } else if (typeof MT_WALL_SLOTS !== 'undefined' && gUnits.filter(u => u.k === 37).length < dcfg.maxWalls && aiCanSpend('gondor', D[37][6] + 60, D[37][7] + 30, combatField.length, underSiege)) {
         const openWs = MT_WALL_SLOTS.find(sl => !wallUnitOnSlot(sl.id))
         if (openWs && pay(37, 'gondor', true)) {
           const wl = placeWallOnSlot(openWs, true)
@@ -275,9 +411,9 @@ function tickGondorAI() {
     }
   }
 
-  // 3. Train Masons (up to 4 for steady Iron!) & Iconic Heroes (Gimli, Legolas, Gandalf)
+  // 3. Train Masons (scaled by difficulty!) & Iconic Heroes (Gimli, Legolas, Gandalf)
   if (ct.queue.length < 1 && pop('gondor') + queuedCount('gondor') < cap('gondor')) {
-    if (masons.length < 4 && eco.gondor.cash >= D[16][6] && (!st.savingFor || masons.length < 2)) {
+    if (masons.length < dcfg.maxWorkers && eco.gondor.cash >= D[16][6] && (!st.savingFor || masons.length < 2)) {
       train(16, ct, 'gondor', true)
     } else if (lvl >= 3 && !canTrainHero('gondor', 36) && aiCanSpend('gondor', D[36][6], D[36][7], combatField.length, underSiege, true)) {
       train(36, ct, 'gondor', true)
@@ -288,22 +424,23 @@ function tickGondorAI() {
     }
   }
 
-  // 4. Train Balanced Combined-Arms Garrison & Strike Force (respecting upgrade savings!)
+  // 4. Train Balanced Combined-Arms Garrison & Strike Force (respecting upgrade savings & difficulty pacing!)
   if (pop('gondor') + queuedCount('gondor') < cap('gondor')) {
     const nArch = gUnits.filter(u => u.k === 19).length
     const nCav  = gUnits.filter(u => u.k === 20).length
     const nBal  = gUnits.filter(u => u.k === 21).length
     const nInf  = gUnits.filter(u => u.k === 17 || u.k === 18).length
-    if (barracks && barracks.queue.length < 1 && (nInf < 8 || !st.savingFor) && aiCanSpend('gondor', D[18][6], D[18][7], combatField.length, underSiege)) {
+    const maxQ  = dcfg.id === 'legendary' ? 2 : 1
+    if (barracks && barracks.queue.length < maxQ && (nInf < 8 || !st.savingFor) && (dcfg.trainThrottle >= 1 || Math.random() < dcfg.trainThrottle) && aiCanSpend('gondor', D[18][6], D[18][7], combatField.length, underSiege)) {
       train(Math.random() < .52 ? 18 : 17, barracks, 'gondor', true)
     }
-    if (archery && archery.queue.length < 1 && nArch < 10 && aiCanSpend('gondor', D[19][6], D[19][7], combatField.length, underSiege)) {
+    if (archery && archery.queue.length < maxQ && nArch < 10 && (dcfg.trainThrottle >= 1 || Math.random() < dcfg.trainThrottle) && aiCanSpend('gondor', D[19][6], D[19][7], combatField.length, underSiege)) {
       train(19, archery, 'gondor', true)
     }
-    if (stables && stables.queue.length < 1 && nCav < 6 && aiCanSpend('gondor', D[20][6], D[20][7], combatField.length, underSiege)) {
+    if (stables && stables.queue.length < 1 && nCav < 6 && (dcfg.trainThrottle >= 1 || Math.random() < dcfg.trainThrottle) && aiCanSpend('gondor', D[20][6], D[20][7], combatField.length, underSiege)) {
       train(20, stables, 'gondor', true)
     }
-    if (workshop && workshop.queue.length < 1 && nBal < 2 && aiCanSpend('gondor', D[21][6], D[21][7], combatField.length, underSiege)) {
+    if (workshop && workshop.queue.length < 1 && nBal < dcfg.maxSiegeEngines && (dcfg.trainThrottle >= 1 || Math.random() < dcfg.trainThrottle) && aiCanSpend('gondor', D[21][6], D[21][7], combatField.length, underSiege)) {
       train(21, workshop, 'gondor', true)
     }
   }
@@ -345,10 +482,11 @@ function tickGondorAI() {
   } else if (foes.length) {
     // No immediate threat at the walls -> stage a COHESIVE combined-arms counter-sortie before riding out!
     const staged = combatField.filter(u => !st.waveUnits.has(u.id))
-    const sortieMin = st.waveNum === 0 ? 8 : 10
+    const sortieMin = Math.max(5, Math.round((st.waveNum === 0 ? 8 : 10) * dcfg.waveSizeMul))
+    const waveCooldownOk = st.waveNum === 0 || (t - st.lastWaveEnd) >= dcfg.waveCooldown
     const hasDeadOrRohirrim = staged.some(u => u.k === 42 || u.k === 43 || u.k === 44)
     if (st.wavePhase === 'gathering') {
-      if (t >= 90 && (staged.length >= sortieMin || (hasDeadOrRohirrim && staged.length >= 6) || (pop('gondor') >= cap('gondor') - 2 && staged.length >= 6))) {
+      if (waveCooldownOk && t >= Math.round(85 * dcfg.techDelayMul) && (staged.length >= sortieMin || (hasDeadOrRohirrim && staged.length >= 6) || (pop('gondor') >= cap('gondor') - 2 && staged.length >= 6))) {
         // Launch unified Gondor & Rohan sortie TOGETHER!
         st.wavePhase = 'assaulting'
         st.waveNum++
@@ -368,6 +506,7 @@ function tickGondorAI() {
       if (st.waveUnits.size < 3 || (t - st.assaultStart > 85 && st.waveUnits.size < 5)) {
         // Surviving remnants pull back cleanly to rally with fresh reinforcements instead of dying 1-by-1!
         st.wavePhase = 'gathering'
+        st.lastWaveEnd = t
         st.waveUnits.clear()
       }
     }
@@ -403,9 +542,12 @@ function tickGondorAI() {
   }
 
   // 6. Call Great Eagles Strafing Attack onto high-value Mordor siege & hero clusters!
-  if (eyrie && !airReady('gondor') && foes.length) {
+  if (eyrie && !airReady('gondor') && t >= st.nextAirAllowed && foes.length) {
     const big = foes.find(u => u.k === 29 || u.k === 45 || u.k === 46 || u.k === 28 || u.k === 41 || u.k === 35 || u.k === 10) || nearest(ct, foes, 2400)
-    if (big) requestStrafe({ x: big.x, y: big.y }, 'gondor', true)
+    if (big) {
+      requestStrafe({ x: big.x, y: big.y }, 'gondor', true)
+      st.nextAirAllowed = t + dcfg.airExtraCooldown
+    }
   }
   tickHeroAI('gondor')
 }
@@ -415,6 +557,7 @@ function tickGondorAI() {
 // ============================================================================
 function tickMordorAI() {
   if (!started) return
+  const dcfg = aiDiffCfg()
   const st = ensureAIState().mordor
   const mUnits = units.filter(u => u.enemy && u.h > 0)
   const foes = units.filter(u => !u.enemy && u.k !== 8 && u.h > 0)
@@ -432,20 +575,21 @@ function tickMordorAI() {
   // 0. Strategic Upgrade Budget Reservation (Guarantees smooth War Camp Lv 1 -> 2 -> 3 -> Fiery Chasm -> Lv 4 -> Balrog!)
   st.savingFor = null
   const lvl = eco.mordor.baseLevel
-  if (camp && !eco.mordor.upgrade && lvl < 4) {
+  if (camp && !eco.mordor.upgrade && lvl < dcfg.maxBaseLvlMordor) {
     const nxt = lvl + 1
     const cfg = baseUpgradeConfig('mordor', nxt)
+    const tm = dcfg.techDelayMul
     if (nxt === 4 && !chasm && !mUnits.some(u => u.k === 40)) {
       // Must construct Fiery Chasm first to unlock Level 4 & the Balrog!
-      if (t >= 185 || combatUnits.length >= 6) {
+      if (t >= 175 * tm || (combatUnits.length >= 7 && t >= 150 * tm)) {
         st.savingFor = { kind: 'chasm', gold: D[40][6], iron: D[40][7] }
       }
     } else if (cfg) {
       const reqOk = !cfg.reqBuilding || !!chasm
       const wantUpgrade =
-        (nxt === 2 && ((pits && foundry) || t >= 58)) ||
-        (nxt === 3 && (t >= 125 || (aerie && combatUnits.length >= 5))) ||
-        (nxt === 4 && reqOk && (t >= 210 || combatUnits.length >= 6))
+        (nxt === 2 && ((dcfg.id === 'legendary' && pits && foundry) || (t >= 38 * tm && ((pits && foundry) || t >= 58 * tm)))) ||
+        (nxt === 3 && (t >= 115 * tm || (aerie && combatUnits.length >= 5 && t >= 92 * tm))) ||
+        (nxt === 4 && reqOk && (t >= 200 * tm || (combatUnits.length >= 7 && t >= 175 * tm)))
       if (reqOk && wantUpgrade) {
         if (eco.mordor.cash >= cfg.gold && eco.mordor.metal >= cfg.iron) {
           startBaseUpgrade('mordor', true)
@@ -495,14 +639,15 @@ function tickMordorAI() {
   // Build Dark Forges (up to 2 for Iron & Pop Cap!) and Fiery Chasm (at Lv 3 for Lv 4 & Balrog!)
   if (camp && pioneers.length) {
     const nForges = darkForges().length + mUnits.filter(u => u.k === 15 && u.build > 0).length
-    if (lvl >= 3 && !mUnits.some(u => u.k === 40) && eco.mordor.cash >= D[40][6] && eco.mordor.metal >= D[40][7]) {
+    const maxForges = dcfg.id === 'easy' ? 1 : 2
+    if (lvl >= 3 && dcfg.maxBaseLvlMordor >= 4 && !mUnits.some(u => u.k === 40) && eco.mordor.cash >= D[40][6] && eco.mordor.metal >= D[40][7]) {
       const spot = findClearBuildSpot(camp, 40, 210, 440)
       if (spot && pay(40, 'mordor', true)) {
         const b = add(40, spot.x, spot.y); b.build = D[40][8]
         const w = pioneers.find(e => !e.workSite && !e.jobs?.length) || pioneers[0]
         assignBuild(w, b, false)
       }
-    } else if (nForges < 2 && aiCanSpend('mordor', D[15][6], D[15][7], combatUnits.length, underSiege, nForges === 0 && lvl >= 1)) {
+    } else if (nForges < maxForges && aiCanSpend('mordor', D[15][6], D[15][7], combatUnits.length, underSiege, nForges === 0 && lvl >= 1)) {
       const spot = findClearBuildSpot(camp, 15, 160, 380)
       if (spot && pay(15, 'mordor', true)) {
         const b = add(15, spot.x, spot.y); b.build = D[15][8]
@@ -512,9 +657,9 @@ function tickMordorAI() {
     }
   }
 
-  // 3. Train Pioneers (up to 3 for strong Iron flow!) & Mordor Heroes (Gothmog, Witch-king)
+  // 3. Train Pioneers (scaled by difficulty!) & Mordor Heroes (Gothmog, Witch-king)
   if (camp && !camp.queue.length && pop('mordor') + queuedCount('mordor') < cap('mordor')) {
-    if (pioneers.length < 3 && eco.mordor.cash >= D[22][6] && (!st.savingFor || pioneers.length < 2)) {
+    if (pioneers.length < Math.min(3, dcfg.maxWorkers) && eco.mordor.cash >= D[22][6] && (!st.savingFor || pioneers.length < 2)) {
       train(22, camp, 'mordor', true)
     } else if (lvl >= 3 && !canTrainHero('mordor', 35) && aiCanSpend('mordor', D[35][6], D[35][7], combatUnits.length, underSiege, true)) {
       train(35, camp, 'mordor', true)
@@ -525,7 +670,8 @@ function tickMordorAI() {
 
   // 4. Train Balanced Combined-Arms Siege Army (respecting HQ upgrade & Balrog budget reservations!)
   if (pop('mordor') + queuedCount('mordor') < cap('mordor')) {
-    if (pits && pits.queue.length < 2) {
+    const pitMaxQ = dcfg.id === 'easy' || dcfg.id === 'normal' ? 1 : 2
+    if (pits && pits.queue.length < pitMaxQ && (dcfg.trainThrottle >= 1 || Math.random() < dcfg.trainThrottle)) {
       const nWar = mUnits.filter(u => u.k === 23).length
       const nPik = mUnits.filter(u => u.k === 24).length
       const nArc = mUnits.filter(u => u.k === 25).length
@@ -534,24 +680,25 @@ function tickMordorAI() {
         train(pick, pits, 'mordor', true)
       }
     }
-    if (foundry && foundry.queue.length < 1) {
+    if (foundry && foundry.queue.length < 1 && (dcfg.trainThrottle >= 1 || Math.random() < dcfg.trainThrottle)) {
       const needGrond = greatGates().length > 0 && !mUnits.some(u => u.k === 29)
       const hasOuterWalls = units.some(u => u.k === 37 && u.wallLvl === 1 && !u.build && u.h > 0)
       const nTowers = mUnits.filter(u => u.k === 45).length
       const nCats = mUnits.filter(u => u.k === 46).length
       const nTrolls = mUnits.filter(u => u.k === 26).length
+      const maxSE = dcfg.maxSiegeEngines
       const pick = (hasOuterWalls && nTowers < 1 && st.waveNum >= 1) ? 45
         : (nCats < 1 && lvl >= 2) ? 46
         : (needGrond && lvl >= 2) ? 29
-        : (nCats < 2 && lvl >= 2 && Math.random() < .42) ? 46
-        : (hasOuterWalls && nTowers < 2 && Math.random() < .45) ? 45
-        : (nTrolls < 3 && Math.random() < .55) ? 26
+        : (nCats < maxSE && lvl >= 2 && Math.random() < .42) ? 46
+        : (hasOuterWalls && nTowers < maxSE && Math.random() < .45) ? 45
+        : (nTrolls < (dcfg.id === 'easy' ? 2 : 3) && Math.random() < .55) ? 26
         : (lvl >= 3 && Math.random() < .48) ? 28 : 27
       if (aiCanSpend('mordor', D[pick][6], D[pick][7], combatUnits.length, underSiege)) {
         train(pick, foundry, 'mordor', true)
       }
     }
-    if (aerie && aerie.queue.length < 1 && mUnits.filter(u => u.k === 30).length < 2) {
+    if (aerie && aerie.queue.length < 1 && mUnits.filter(u => u.k === 30).length < (dcfg.id === 'easy' ? 1 : 2) && (dcfg.trainThrottle >= 1 || Math.random() < dcfg.trainThrottle)) {
       if (aiCanSpend('mordor', D[30][6], D[30][7], combatUnits.length, underSiege)) {
         train(30, aerie, 'mordor', true)
       }
@@ -581,14 +728,17 @@ function tickMordorAI() {
   if (!st.gatherStart) st.gatherStart = t
   // Only count units NOT already committed deep inside a prior siege as fresh rally reinforcements!
   const staged = combatUnits.filter(u => !st.waveUnits.has(u.id) && !(u.aiOrder === 'assault' && primaryObj && dist(u, primaryObj) < 1350))
-  const waveSizeGoal = Math.min(16, 8 + Math.min(3, st.waveNum) * 2 + (lvl >= 3 ? 2 : 0))
+  const rawWaveGoal = Math.min(16, 8 + Math.min(3, st.waveNum) * 2 + (lvl >= 3 ? 2 : 0))
+  const waveSizeGoal = Math.max(5, Math.round(rawWaveGoal * dcfg.waveSizeMul))
+  const waveCooldownOk = st.waveNum === 0 || (t - st.lastWaveEnd) >= dcfg.waveCooldown
   const hasHeavyCore = staged.some(u => u.k === 26 || u.k === 28 || u.k === 29 || u.k === 45 || u.k === 46 || isHero(u))
 
   if (st.wavePhase === 'gathering') {
+    const timeoutSec = Math.round(48 * Math.max(0.85, dcfg.techDelayMul * 0.85))
     const readyByCount = staged.length >= waveSizeGoal && (!foundry || hasHeavyCore || (t - st.gatherStart) > 28)
     const readyByCap = pop('mordor') >= cap('mordor') - 2 && staged.length >= 6
-    const readyByTimeout = (t - st.gatherStart) >= 48 && staged.length >= 6
-    if (camp && primaryObj && !underSiege && (readyByCount || readyByCap || readyByTimeout)) {
+    const readyByTimeout = (t - st.gatherStart) >= timeoutSec && staged.length >= Math.max(5, Math.min(6, waveSizeGoal))
+    if (camp && primaryObj && !underSiege && waveCooldownOk && (readyByCount || readyByCap || readyByTimeout)) {
       // LAUNCH COORDINATED MORDOR SIEGE WAVE!
       st.wavePhase = 'marching'
       st.waveNum++
@@ -611,7 +761,7 @@ function tickMordorAI() {
   } else if (st.wavePhase === 'marching') {
     const waveList = combatUnits.filter(u => st.waveUnits.has(u.id))
     if (waveList.length < 3) {
-      st.wavePhase = 'gathering'; st.gatherStart = t; st.waveUnits.clear()
+      st.wavePhase = 'gathering'; st.gatherStart = t; st.lastWaveEnd = t; st.waveUnits.clear()
     } else {
       let arrivedCount = 0
       for (const u of waveList) if (dist(u, st.waveMidPt) < 340) arrivedCount++
@@ -625,6 +775,7 @@ function tickMordorAI() {
     if (st.waveUnits.size < 3 || (t - st.assaultStart > 95 && st.waveUnits.size < 4)) {
       st.wavePhase = 'gathering'
       st.gatherStart = t
+      st.lastWaveEnd = t
       st.waveUnits.clear()
     }
   }
@@ -690,9 +841,12 @@ function tickMordorAI() {
   }
 
   // 7. Synchronize Nazgûl Winged Terror Raid with assaulting waves (or enemy siege threats)!
-  if (aerie && !airReady('mordor') && foes.length && (st.wavePhase === 'assaulting' || underSiege)) {
+  if (aerie && !airReady('mordor') && t >= st.nextAirAllowed && foes.length && (st.wavePhase === 'assaulting' || underSiege)) {
     const hitT = campThreat || foes.find(u => u.k === 38 || u.k === 2 || u.k === 1 || u.k === 5) || foes[0]
-    if (hitT) requestStrafe({ x: hitT.x, y: hitT.y }, 'mordor', true)
+    if (hitT) {
+      requestStrafe({ x: hitT.x, y: hitT.y }, 'mordor', true)
+      st.nextAirAllowed = t + dcfg.airExtraCooldown
+    }
   }
   tickHeroAI('mordor')
 }
@@ -700,7 +854,7 @@ function tickMordorAI() {
 function tickAI(dt) {
   aiTimer -= dt
   if (aiTimer > 0) return
-  aiTimer = 1.15
+  aiTimer = aiDiffCfg().tickInterval
   if (isAISide('gondor')) tickGondorAI()
   if (isAISide('mordor')) tickMordorAI()
 }
