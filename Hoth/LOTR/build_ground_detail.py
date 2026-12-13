@@ -91,6 +91,18 @@ PELENNOR_ROADS = [
     ]),
 ]
 
+# Legacy blurred spider-like crater smudges from world_painted_backup.jpg:
+#  1. Completely healed out of ground_coverage.png & ground_macro.webp via masked normalized convolution
+#  2. Replaced by razor-sharp 3D heightfield ray-marched PBR siege craters stamped in makeGroundTile()!
+# Format: (wx, wy, heal_rx, heal_ry, variant_idx, draw_w, draw_h, rot_deg)
+PELENNOR_CRATERS = [
+    (3815, 2325, 345, 270, 0, 276, 206, -6),   # Giant central Pelennor spider smudge -> deep trebuchet impact crater
+    (4015, 2095, 215, 168, 1, 210, 158, 11),   # NE dark smoky blotch -> scorched bombardment crater
+    (4175, 2170, 145, 125, 3, 148, 112, -15),  # Far NE dark smudge -> twin small impact pits
+    (3765, 2055, 125, 115, 2, 132, 100, 16),   # NW small blotch -> fresh boulder crater with embedded stone
+    (3565, 2655, 315, 290, 1, 256, 192, 9),    # SW giant spider smudge across SE road -> deep scorched siege crater
+]
+
 # (name, sx, sy, target_rgb_sunlit, sat_mul, detail_boost, allow_rot90)
 # Calibrated to the warm sunlit upper crests (~1.22x) of each biome's Pelennor palette so
 # Canvas2D 'multiply' with 2880x1600 ground_macro.webp reproduces full highlights, foam glints & shadows without clipping!
@@ -280,11 +292,264 @@ def build_road_corridor_mask(w, h, width_scale=1.35, blur_px=5.5):
     return np.asarray(mask_im, dtype=np.float32) / 255.0
 
 
+def heal_crater_smudges(im_rgb: Image.Image) -> Image.Image:
+    """Erase all legacy blurry spider-like blast smudges via multi-scale pyramid normalized diffusion
+    so healthy surrounding Pelennor grass & road illumination seamlessly fills even wide regions."""
+    w, h = im_rgb.size
+    sx, sy = w / MW, h / MH
+    mask_im = Image.new("L", (w, h), 0)
+    dr = ImageDraw.Draw(mask_im)
+    for wx, wy, hrx, hry, *_ in PELENNOR_CRATERS:
+        cx, cy = wx * sx, wy * sy
+        rx, ry = hrx * sx, hry * sy
+        dr.ellipse((cx - rx, cy - ry, cx + rx, cy + ry), fill=255)
+    feather = max(4.0, 28.0 * sx)
+    m_soft = np.asarray(mask_im.filter(ImageFilter.GaussianBlur(feather)), dtype=np.float32) / 255.0
+    m_hard = (m_soft > 0.14).astype(np.float32)
+    keep = 1.0 - m_hard
+
+    arr = np.asarray(im_rgb, dtype=np.float32)
+    # Multi-scale iterative pyramid diffusion at 1/8 resolution: guarantees smooth exact boundary interpolation
+    # with zero dark interior even across 600px+ healed clusters!
+    sw, sh = max(32, w // 8), max(32, h // 8)
+    k_lo = np.asarray(
+        Image.fromarray(np.uint8(np.clip(keep * 255.0, 0, 255)), "L").resize((sw, sh), Image.Resampling.BILINEAR),
+        dtype=np.float32,
+    ) / 255.0
+    c_lo = np.asarray(im_rgb.resize((sw, sh), Image.Resampling.BILINEAR), dtype=np.float32)
+    cur = c_lo * k_lo[:, :, None]
+    wt = k_lo.copy()
+    for _ in range(18):
+        w_blur = np.asarray(Image.fromarray(np.uint8(np.clip(wt * 255.0, 0, 255)), "L").filter(ImageFilter.GaussianBlur(4.5)), dtype=np.float32) / 255.0
+        for ch in range(3):
+            c_blur = np.asarray(Image.fromarray(np.uint8(np.clip(cur[:, :, ch], 0, 255)), "L").filter(ImageFilter.GaussianBlur(4.5)), dtype=np.float32)
+            # Only update pixels inside the hole (where keep < 0.99); lock exact surrounding grass pixels!
+            est = c_blur / np.maximum(1e-4, w_blur)
+            cur[:, :, ch] = np.where(k_lo > 0.98, c_lo[:, :, ch], np.where(w_blur > 0.02, est, cur[:, :, ch]))
+        wt = np.where(k_lo > 0.98, 1.0, np.where(w_blur > 0.02, 1.0, wt))
+
+    filled = np.asarray(
+        Image.fromarray(np.uint8(np.clip(cur, 0, 255)), "RGB").resize((w, h), Image.Resampling.BICUBIC),
+        dtype=np.float32,
+    )
+    # Subtle natural broad Pelennor sunlight/grass tonal drift so healed field blends invisibly
+    fbm = make_macro_fbm(h, w, seed=5419)
+    filled = np.clip(filled * (1.0 + fbm[:, :, None] * 0.045), 0, 255)
+    out = arr * (1.0 - m_soft[:, :, None]) + filled * m_soft[:, :, None]
+    return Image.fromarray(np.uint8(np.clip(out, 0, 255)), "RGB")
+
+
+def build_craters():
+    """Synthesize 4 photorealistic 3D ray-marched PBR siege impact craters (2x2 = 1024x1024 RGBA WebP)
+    using calibrated Pelennor soil, scorched ash, river shingle & 3D shattered limestone shards."""
+    cell = 512
+    sheet = Image.new("RGBA", (cell * 2, cell * 2), (0, 0, 0, 0))
+
+    # Load real PBR surface textures matching Pelennor palette
+    pel = Image.open(RAW / "pelennor-ground-materials.jpg").convert("RGB")
+    soil_raw = pel.crop((pel.width // 2 + 4, 4, pel.width - 4, pel.height - 4)).resize((cell, cell), Image.Resampling.LANCZOS)
+    ash_raw = Image.open(RAW / "ai_tex_scorched_ash.jpg").convert("RGB").resize((cell, cell), Image.Resampling.LANCZOS)
+    shing_raw = Image.open(RAW / "ai_tex_river_shingle.jpg").convert("RGB").resize((cell, cell), Image.Resampling.LANCZOS)
+    boulder_sheet = Image.open(GAME / "boulder_sheet.png").convert("RGBA") if (GAME / "boulder_sheet.png").exists() else None
+
+    def flatten_tex(im, target_rgb, sat_mul=1.0):
+        a = np.asarray(im, dtype=np.float32)
+        b = np.asarray(im.filter(ImageFilter.GaussianBlur(38)), dtype=np.float32)
+        f = a - (b - np.mean(b, axis=(0, 1), keepdims=True)) * 0.88
+        lum = 0.299 * f[:, :, 0:1] + 0.587 * f[:, :, 1:2] + 0.114 * f[:, :, 2:3]
+        f = lum + (f - lum) * sat_mul
+        m = np.maximum(12.0, np.mean(f, axis=(0, 1), keepdims=True))
+        tgt = np.array(target_rgb, dtype=np.float32).reshape(1, 1, 3)
+        return np.clip(f * (tgt / m), 0, 255)
+
+    # Calibrated to match Pelennor sunlit earth, charred crater bowl & warm gravel subsoil
+    tex_soil = flatten_tex(soil_raw, (132, 108, 72), 0.94)
+    tex_ash = flatten_tex(ash_raw, (58, 52, 46), 0.72)
+    tex_shing = flatten_tex(shing_raw, (138, 122, 92), 0.85)
+    soil_bump = (0.299 * tex_soil[:, :, 0] + 0.587 * tex_soil[:, :, 1] + 0.114 * tex_soil[:, :, 2]) / 255.0 - 0.5
+
+    yy, xx = np.mgrid[0:cell, 0:cell].astype(np.float32)
+    # Normalized isometric coords (slightly oval bowl matching 3/4 RTS camera)
+    nx0 = (xx - cell * 0.5) / (cell * 0.44)
+    ny0 = (yy - cell * 0.5) / (cell * 0.36)
+
+    # Pelennor WNW sunlight unit vector (identical to wagon ruts & Minas Tirith!)
+    L = np.array([-0.74, -0.44, 0.51], dtype=np.float32)
+    L /= np.linalg.norm(L)
+
+    variants = [
+        # (seed, bowls[(cx,cy,rx,ry,depth,rim_h)], scorch_strength, n_shards, embed_boulder)
+        (101, [(0.00, 0.00, 0.96, 0.94, 0.44, 0.155)], 0.78, 14, False),  # 0: Deep wide siege boulder crater
+        (202, [(0.00, 0.02, 0.94, 0.92, 0.40, 0.140)], 0.96, 10, False),  # 1: Heavily scorched bombardment crater
+        (303, [(0.00, 0.00, 0.88, 0.88, 0.38, 0.145)], 0.56, 12, True),   # 2: Fresh rocky pit with embedded boulder
+        (404, [(-0.22, -0.05, 0.68, 0.68, 0.36, 0.130), (0.24, 0.11, 0.58, 0.58, 0.32, 0.115)], 0.82, 11, False),  # 3: Twin overlapping pits
+    ]
+
+    for vi, (seed, bowls, scorch_str, n_shards, embed_boulder) in enumerate(variants):
+        rng = np.random.default_rng(seed)
+        fbm_lo = make_macro_fbm(cell, cell, seed=seed + 11)
+        fbm_md = make_macro_fbm(cell, cell, seed=seed + 29)
+        fbm_hi = make_macro_fbm(cell, cell, seed=seed + 53)
+
+        # Roll textures uniquely per variant so zero two craters repeat
+        rx_s, ry_s = int(rng.integers(0, cell)), int(rng.integers(0, cell))
+        t_soil = np.roll(np.roll(tex_soil, rx_s, axis=1), ry_s, axis=0)
+        t_ash = np.roll(np.roll(tex_ash, ry_s, axis=1), rx_s, axis=0)
+        t_shg = np.roll(np.roll(tex_shing, (rx_s * 3) % cell, axis=1), (ry_s * 2) % cell, axis=0)
+        s_bump = np.roll(np.roll(soil_bump, rx_s, axis=1), ry_s, axis=0)
+
+        # Build composite 3D heightfield z (negative inside sunken bowl, positive along raised ejecta berm!)
+        z = np.zeros((cell, cell), dtype=np.float32)
+        pit_w = np.zeros((cell, cell), dtype=np.float32)
+        rim_w = np.zeros((cell, cell), dtype=np.float32)
+        cov_r = np.full((cell, cell), 9.0, dtype=np.float32)
+
+        for bcx, bcy, brx, bry, depth, rim_h in bowls:
+            dx = (nx0 - bcx) / brx
+            dy = (ny0 - bcy) / bry
+            ang = np.arctan2(dy, dx)
+            # Subtle angular irregularity (organic broken earth, ZERO long spider rays!)
+            ang_w = 1.0 + 0.08 * np.sin(ang * 3 + seed) + 0.05 * np.cos(ang * 5 - seed * 0.7) + 0.10 * fbm_lo
+            r = np.hypot(dx, dy) / np.maximum(0.65, ang_w)
+            cov_r = np.minimum(cov_r, r)
+
+            # Deep sunken terraced impact bowl (r < 0.62)
+            in_bowl = np.clip(1.0 - (r / 0.62) ** 2.15, 0.0, 1.0)
+            # Subtle stepped earthen slump rings inside steep inner walls
+            terrace = 0.022 * np.sin(r * 22.0 + fbm_md * 2.2) * smooth(0.18, 0.52, r) * (1.0 - smooth(0.55, 0.66, r))
+            z_bowl = -depth * (in_bowl ** 1.28) + terrace
+
+            # Pushed-up torn-earth ejecta berm (peaking cleanly at r ~ 0.66, tapering softly to 0 by r ~ 0.98)
+            berm_env = np.exp(-((r - 0.67) / 0.145) ** 2) * (0.76 + 0.36 * np.clip(fbm_md + 0.3, 0.0, 1.4))
+            # Short crisp soil-clod radial grooves strictly confined to the raised rim lip (r = 0.56..0.88)
+            clod_grooves = 0.024 * np.sin(ang * 14 + fbm_lo * 5.0) * berm_env
+            z_rim = rim_h * berm_env + clod_grooves
+
+            z = np.minimum(z, z_bowl) + z_rim
+            pit_w = np.maximum(pit_w, smooth(0.62, 0.22, r))
+            rim_w = np.maximum(rim_w, berm_env)
+
+        # Add real soil/gravel micro-relief bump to heightfield so every clod catches sunlight
+        eff_mask = smooth(1.04, 0.76, cov_r)
+        z += (s_bump * 0.042 + fbm_hi * 0.018) * eff_mask
+
+        # Compute exact 3D surface normals (scaled cleanly to world height)
+        grad_y, grad_x = np.gradient(z * 110.0)
+        nz = np.ones_like(grad_x)
+        nlen = np.maximum(1e-6, np.sqrt(grad_x * grad_x + grad_y * grad_y + nz * nz))
+        nx_n, ny_n, nz_n = -grad_x / nlen, -grad_y / nlen, nz / nlen
+
+        # True 3D ray-marched self-shadowing across the crater heightfield along WNW sun!
+        shadow = np.ones((cell, cell), dtype=np.float32)
+        step_dx, step_dy, step_dz = L[0] * 3.8, L[1] * 3.8, L[2] * (3.8 / 110.0)
+        for st in range(1, 16):
+            sx_i = np.clip(np.round(xx + step_dx * st).astype(np.int32), 0, cell - 1)
+            sy_i = np.clip(np.round(yy + step_dy * st).astype(np.int32), 0, cell - 1)
+            occl = (z[sy_i, sx_i] - (z + step_dz * st)) * 9.5
+            shadow = np.minimum(shadow, 1.0 - np.clip(occl, 0.0, 0.85))
+        shadow = np.asarray(Image.fromarray(np.uint8(shadow * 255)).filter(ImageFilter.GaussianBlur(1.4)), dtype=np.float32) / 255.0
+
+        # Lambertian direct sun + sky ambient occlusion inside deep sunken pit
+        ndotl = np.clip(nx_n * L[0] + ny_n * L[1] + nz_n * L[2], 0.0, 1.0)
+        ao = np.clip(1.0 - pit_w * 0.42 + rim_w * 0.10, 0.46, 1.08)
+        # Warm golden Pelennor sunlit rim highlights vs cool earthy shadow inside the pit!
+        sun_light = ndotl * shadow
+        lit_r = (0.44 * ao + 0.84 * sun_light * 1.05)
+        lit_g = (0.44 * ao + 0.84 * sun_light * 1.00)
+        lit_b = (0.46 * ao + 0.84 * sun_light * 0.90)
+
+        # Blend real PBR textures across crater zones (scorched ash core -> rocky gravel walls -> churned Pelennor earth rim)
+        w_ash = np.clip(pit_w * scorch_str * (0.78 + 0.35 * fbm_md) + rim_w * scorch_str * 0.16, 0.0, 0.94)
+        w_shg = np.clip((1.0 - w_ash) * (0.28 + 0.44 * rim_w + 0.25 * smooth(0.45, 0.72, cov_r)), 0.0, 0.75)
+        w_soil = np.clip(1.0 - w_ash - w_shg, 0.0, 1.0)
+        albedo = t_ash * w_ash[:, :, None] + t_shg * w_shg[:, :, None] + t_soil * w_soil[:, :, None]
+
+        # Extra dark charcoal soot right in the deepest blast center (no blurry spider legs!)
+        soot = 1.0 - pit_w * pit_w * (0.42 * scorch_str)
+        rgb = np.zeros((cell, cell, 3), dtype=np.float32)
+        rgb[:, :, 0] = albedo[:, :, 0] * lit_r * soot
+        rgb[:, :, 1] = albedo[:, :, 1] * lit_g * soot
+        rgb[:, :, 2] = albedo[:, :, 2] * lit_b * soot
+
+        # Organic ragged torn-earth outer perimeter alpha (zero smooth oval boundary!)
+        edge_r = cov_r + fbm_md * 0.075 + fbm_hi * 0.045
+        alpha = smooth(1.02, 0.76, edge_r)
+        # Soft outer grounded cast shadow thrown slightly SE by the raised earthen rim!
+        rim_drop_x = np.clip(np.round(xx - 9).astype(np.int32), 0, cell - 1)
+        rim_drop_y = np.clip(np.round(yy - 5).astype(np.int32), 0, cell - 1)
+        ext_shadow = np.clip(rim_w[rim_drop_y, rim_drop_x] * 0.36 * (1.0 - alpha), 0.0, 0.34)
+        final_a = np.clip(alpha + ext_shadow, 0.0, 1.0)
+        # Darken shadow-only fringe pixels
+        sh_only = np.clip(ext_shadow / np.maximum(1e-4, final_a), 0.0, 1.0)
+        rgb = rgb * (1.0 - sh_only[:, :, None]) + np.array([26.0, 24.0, 18.0]) * sh_only[:, :, None]
+
+        crater_im = Image.fromarray(np.dstack([
+            np.uint8(np.clip(rgb[:, :, 0], 0, 255)),
+            np.uint8(np.clip(rgb[:, :, 1], 0, 255)),
+            np.uint8(np.clip(rgb[:, :, 2], 0, 255)),
+            np.uint8(np.clip(final_a * 255.0, 0, 255)),
+        ]), "RGBA")
+
+        # Stamp realistic 3D-lit shattered limestone boulder fragments resting inside pit & on the rim!
+        if boulder_sheet is not None:
+            for si in range(n_shards):
+                ang = float(rng.uniform(0, np.pi * 2))
+                rad = float(rng.uniform(0.10, 0.80))
+                px = int(round(cell * 0.5 + np.cos(ang) * cell * 0.40 * rad))
+                py = int(round(cell * 0.5 + np.sin(ang) * cell * 0.32 * rad))
+                # Use row 1 (y=64..128) shattered limestone shards from boulder_sheet.png!
+                fidx = int(rng.integers(0, 8))
+                shard = boulder_sheet.crop((fidx * 64, 64, (fidx + 1) * 64, 128))
+                sz = int(rng.integers(14, 34)) if rad > 0.35 else int(rng.integers(18, 42))
+                shard = shard.resize((sz, sz), Image.Resampling.LANCZOS).rotate(float(rng.uniform(0, 360)), expand=True, resample=Image.Resampling.BICUBIC)
+                # Desaturate fiery pitch tint into cold weathered limestone & darken slightly if inside charred bowl
+                sa = np.asarray(shard, dtype=np.float32)
+                slum = 0.30 * sa[:, :, 0:1] + 0.59 * sa[:, :, 1:2] + 0.11 * sa[:, :, 2:3]
+                sa[:, :, :3] = slum * np.array([1.02, 0.98, 0.90]) * (0.72 if rad < 0.42 else 0.92)
+                shard = Image.fromarray(np.uint8(np.clip(sa, 0, 255)), "RGBA")
+                # Subtle SE contact shadow beneath each rock shard
+                sh_im = Image.new("RGBA", shard.size, (0, 0, 0, 0))
+                sh_a = np.asarray(shard)[:, :, 3]
+                sh_arr = np.zeros((shard.height, shard.width, 4), dtype=np.uint8)
+                sh_arr[:, :, :3] = (20, 18, 14)
+                sh_arr[:, :, 3] = np.uint8(sh_a * 0.42)
+                sh_im = Image.fromarray(sh_arr, "RGBA").filter(ImageFilter.GaussianBlur(1.2))
+                crater_im.alpha_composite(sh_im, (px - shard.width // 2 + 3, py - shard.height // 2 + 2))
+                crater_im.alpha_composite(shard, (px - shard.width // 2, py - shard.height // 2))
+
+            if embed_boulder:
+                # Half-buried cracked limestone trebuchet boulder resting in the bottom of the pit!
+                b0 = boulder_sheet.crop((128, 0, 192, 64)).resize((62, 62), Image.Resampling.LANCZOS)
+                ba = np.asarray(b0, dtype=np.float32)
+                ba[:, :, :3] *= 0.84
+                b0 = Image.fromarray(np.uint8(np.clip(ba, 0, 255)), "RGBA")
+                bx, by = cell // 2 - 26, cell // 2 - 22
+                sh_b = Image.new("RGBA", (66, 66), (0, 0, 0, 0))
+                ImageDraw.Draw(sh_b).ellipse((6, 18, 62, 58), fill=(16, 14, 10, 125))
+                sh_b = sh_b.filter(ImageFilter.GaussianBlur(3.5))
+                crater_im.alpha_composite(sh_b, (bx + 4, by + 6))
+                crater_im.alpha_composite(b0, (bx, by))
+
+        col, row = vi % 2, vi // 2
+        sheet.alpha_composite(crater_im, (col * cell, row * cell))
+
+    out_path = GAME / "ground_craters.webp"
+    sheet.save(out_path, quality=88, method=6)
+    print(f"Saved {out_path} ({sheet.width}x{sheet.height}, {out_path.stat().st_size // 1024} KB)")
+
+    # QC preview composited on sunlit Pelennor grass so we can inspect edges, lighting & 3D depth!
+    qc = Image.new("RGBA", sheet.size, (128, 124, 66, 255))
+    qc.alpha_composite(sheet)
+    qc.convert("RGB").save(RAW / "qc_ground_craters.jpg", quality=93)
+    return [[c[0], c[1], c[4], c[5], c[6], c[7]] for c in PELENNOR_CRATERS]
+
+
 def build_coverage_and_macro(tile_means: np.ndarray):
     """Build exact partition-of-unity 5x2 splat masks (ground_coverage.png, 900x500/biome) AND
-    crisp 2880x1600 multiplicative macro lighting/trench/crater/river lightmap (ground_macro.webp)
-    with blurry painted road-rut streaks cleaned inside road corridors for crisp tile-space wheel ruts!"""
-    ref_im = Image.open(RAW / "world_painted_backup.jpg").convert("RGB")
+    crisp 2880x1600 multiplicative macro lighting/trench/river lightmap (ground_macro.webp)
+    with blurry painted road-rut streaks AND blurry spider-like crater smudges cleanly healed!"""
+    ref_raw = Image.open(RAW / "world_painted_backup.jpg").convert("RGB")
+    ref_im = heal_crater_smudges(ref_raw)
     bw, bh = COV_W, COV_H
     sample = ref_im.resize((bw, bh), Image.Resampling.LANCZOS)
     rgb = np.asarray(sample, dtype=np.float32)
@@ -699,6 +964,16 @@ def build_mini_and_preview(weights, macro_ratio, mindolluin_meta):
             rdr.line(rpts, fill=(68, 50, 28, 52), width=1)
     mini_im.alpha_composite(rut_ov)
 
+    # Composite crisp 3D siege craters onto ground_mini.webp so minimap matches live tiles!
+    craters_im = Image.open(GAME / "ground_craters.webp").convert("RGBA")
+    ccell = craters_im.width // 2
+    for wx, wy, _hrx, _hry, vidx, cw, ch, rot in PELENNOR_CRATERS:
+        col, row = vidx % 2, vidx // 2
+        cr = craters_im.crop((col * ccell, row * ccell, (col + 1) * ccell, (row + 1) * ccell))
+        dw, dh = max(4, int(round(cw * msx))), max(4, int(round(ch * msy)))
+        cr = cr.resize((dw, dh), Image.Resampling.LANCZOS).rotate(-rot, expand=True, resample=Image.Resampling.BICUBIC)
+        mini_im.alpha_composite(cr, (int(round(wx * msx)) - cr.width // 2, int(round(wy * msy)) - cr.height // 2))
+
     # Composite Mount Mindolluin ridge directly onto ground_mini.webp so minimap shows the peaks!
     mtn = Image.open(GAME / "mt_mindolluin.webp").convert("RGBA")
     mx = int(round(mindolluin_meta["wx"] / MW * bw))
@@ -713,7 +988,7 @@ def build_mini_and_preview(weights, macro_ratio, mindolluin_meta):
     print(f"Saved {out_mini} ({mini_im.width}x{mini_im.height}, {out_mini.stat().st_size // 1024} KB) & qc_tile_only_overview.jpg")
 
 
-def write_ground_meta(mindolluin_meta, props):
+def write_ground_meta(mindolluin_meta, props, craters):
     scales = [[s[1], s[2]] for s in BIOME_SPECS]
     roads_export = [
         {"id": r[0], "hw": r[1], "pairs": r[2], "ts": r[3], "te": r[4], "pts": r[5]}
@@ -725,6 +1000,7 @@ def write_ground_meta(mindolluin_meta, props):
         f"const GROUND_BIOME_SCALES = {json.dumps(scales)};\n"
         f"const MT_MINDOLLUIN_META = {json.dumps(mindolluin_meta)};\n"
         f"const GROUND_PROPS = {json.dumps(props)};\n"
+        f"const GROUND_CRATERS = {json.dumps(craters)};\n"
         f"const GROUND_ROADS = {json.dumps(roads_export)};\n"
     )
     out = GAME / "ground_meta.js"
@@ -735,15 +1011,17 @@ def write_ground_meta(mindolluin_meta, props):
 def main():
     print("1. Building 10-biome full-color seamless PBR material atlas (ground_materials.webp)...")
     tile_means = make_materials()
-    print("2. Building 5x2 partition-of-unity splat masks (900x500) & 1800x1000 macro lightmap...")
+    print("2. Building 5x2 partition-of-unity splat masks (900x500) & healed 2880x1600 macro lightmap...")
     weights, macro_ratio = build_coverage_and_macro(tile_means)
     print("3. Building standalone tight-cropped 3D Mount Mindolluin ridge (mt_mindolluin.webp)...")
     mindolluin_meta = build_mindolluin_ridge()
     print("4. Keying photorealistic Pelennor field props & curating placements (ground_props.webp)...")
     props = build_props_and_placements(weights)
-    print("5. Synthesizing tile-only minimap / pan underfill (ground_mini.webp) & ground_meta.js...")
+    print("5. Building 3D ray-marched PBR Pelennor siege craters (ground_craters.webp)...")
+    craters = build_craters()
+    print("6. Synthesizing tile-only minimap / pan underfill (ground_mini.webp) & ground_meta.js...")
     build_mini_and_preview(weights, macro_ratio, mindolluin_meta)
-    write_ground_meta(mindolluin_meta, props)
+    write_ground_meta(mindolluin_meta, props, craters)
 
 
 if __name__ == "__main__":

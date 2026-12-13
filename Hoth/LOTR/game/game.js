@@ -1268,7 +1268,7 @@ const bgCache = document.createElement('canvas')
 const bgCtx = bgCache.getContext('2d', { alpha: false })
 const groundMaterials = img('ground_materials.webp'), groundCoverage = img('ground_coverage.png')
 const groundMacro = img('ground_macro.webp'), groundMini = img('ground_mini.webp')
-const mindolluinArt = img('mt_mindolluin.webp'), groundPropsArt = img('ground_props.webp')
+const mindolluinArt = img('mt_mindolluin.webp'), groundPropsArt = img('ground_props.webp'), groundCratersArt = img('ground_craters.webp')
 const groundLayer = document.createElement('canvas'), groundCtx = groundLayer.getContext('2d')
 const groundPatternMips = [], groundTiles = new Map()
 const groundTilePixels = 384, groundBorder = 2, groundTileLimit = 224
@@ -1539,7 +1539,8 @@ function groundAssetsReady() {
   return groundMaterials.complete && groundMaterials.naturalWidth > 0 &&
     groundCoverage.complete && groundCoverage.naturalWidth > 0 &&
     groundMacro.complete && groundMacro.naturalWidth > 0 &&
-    groundPropsArt.complete && groundPropsArt.naturalWidth > 0
+    groundPropsArt.complete && groundPropsArt.naturalWidth > 0 &&
+    groundCratersArt.complete && groundCratersArt.naturalWidth > 0
 }
 
 function prepareGroundPatterns() {
@@ -1670,6 +1671,27 @@ function makeGroundTile(col, row, density) {
 
   // 3b. Carve infinite-resolution 3D sun-lit sculpted wagon wheel ruts & berm gravel directly at native tile density!
   if (roads.length) drawWagonRutsOnTile(g, roads, x, y, sw, density)
+
+  // 3c. Stamp razor-sharp 3D ray-marched PBR Pelennor siege craters (replacing legacy blurry spider smudges!)
+  g.globalCompositeOperation = 'source-over'
+  if (typeof GROUND_CRATERS !== 'undefined' && groundCratersArt.complete && groundCratersArt.naturalWidth > 0) {
+    const cCell = groundCratersArt.naturalWidth / 2
+    g.save()
+    g.setTransform(density, 0, 0, density, -x * density, -y * density)
+    for (let ci = 0; ci < GROUND_CRATERS.length; ci++) {
+      const cr = GROUND_CRATERS[ci]
+      const cx = cr[0], cy = cr[1], vidx = cr[2], cw = cr[3], ch = cr[4], rotDeg = cr[5] || 0
+      const hr = Math.max(cw, ch) * 0.72
+      if (cx + hr < x || cx - hr > x + sw || cy + hr < y || cy - hr > y + sw) continue
+      const scol = vidx % 2, srow = (vidx / 2) | 0
+      g.save()
+      g.translate(cx, cy)
+      if (rotDeg) g.rotate(rotDeg * Math.PI / 180)
+      g.drawImage(groundCratersArt, scol * cCell, srow * cCell, cCell, cCell, -cw * 0.5, -ch * 0.5, cw, ch)
+      g.restore()
+    }
+    g.restore()
+  }
 
   // 4. Stamp photorealistic Pelennor field props into the cached tile (organic 3D trench embankments come from groundMacro!)
   g.globalCompositeOperation = 'source-over'
