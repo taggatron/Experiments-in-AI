@@ -906,6 +906,19 @@ function _prepareAnimatedWater() {
   return true
 }
 
+const _waterMat = typeof DOMMatrix !== 'undefined' ? new DOMMatrix() : null
+const _COS_135 = Math.cos(13.5 * Math.PI / 180), _SIN_135 = Math.sin(13.5 * Math.PI / 180)
+function _setWaterPatMat(pat, tx, ty, sx, sy, rotC = 1, rotS = 0) {
+  if (!_waterMat) return
+  _waterMat.a = rotC * sx
+  _waterMat.b = rotS * sx
+  _waterMat.c = -rotS * sy
+  _waterMat.d = rotC * sy
+  _waterMat.e = tx
+  _waterMat.f = ty
+  pat.setTransform(_waterMat)
+}
+
 function drawLakeSparkles() {
   if (!_prepareAnimatedWater()) return
   if (typeof viewRect === 'undefined') return
@@ -925,12 +938,12 @@ function drawLakeSparkles() {
   if (rx1 <= rx0 + 1) return
 
   const rw = rx1 - rx0, rh = ry1 - ry0
-  // Balance razor-sharp close-up detail with locked 60 FPS across Retina & wide views (~<= 0.75 MP cap)
+  // Crisp organic animated river capped at ~0.20 MP so river views stay locked at 60 FPS!
   const pScale = typeof _paintScale !== 'undefined' && _paintScale > 0 ? _paintScale : s
-  const wScale = Math.min(pScale, s * 1.35)
+  const wScale = Math.min(pScale * 0.62, 0.70)
   let bw = Math.max(8, Math.ceil(rw * wScale))
   let bh = Math.max(8, Math.ceil(rh * wScale))
-  const maxDim = 1120, maxPix = 740000
+  const maxDim = 600, maxPix = 200000
   if (bw > maxDim || bh > maxDim) {
     const k = maxDim / Math.max(bw, bh)
     bw = Math.max(8, Math.round(bw * k))
@@ -941,6 +954,23 @@ function drawLakeSparkles() {
     bw = Math.max(8, Math.round(bw * k))
     bh = Math.max(8, Math.round(bh * k))
   }
+
+  // 24 Hz offscreen water synthesis when camera is stationary: zero-cost 0.2ms blit on intermediate frames!
+  const nowMs = performance.now()
+  const rectKey = ((rx0 * 2) | 0) + ',' + ((ry0 * 2) | 0) + ',' + ((rw * 2) | 0) + ',' + ((rh * 2) | 0) + ',' + bw + 'x' + bh
+  const simDelta = Math.abs(t - (_waterState.lastSimT ?? -99))
+  if (_waterState.lastKey === rectKey && simDelta < 0.22 && (nowMs - (_waterState.lastMs || 0)) < 42) {
+    c.save()
+    c.globalCompositeOperation = 'source-over'
+    c.globalAlpha = 1
+    c.drawImage(_waterState.buf, 0, 0, bw, bh, rx0, ry0, rw, rh)
+    c.restore()
+    return
+  }
+  _waterState.lastKey = rectKey
+  _waterState.lastMs = nowMs
+  _waterState.lastSimT = t
+
   if (_waterState.buf.width < bw || _waterState.buf.height < bh) {
     const nw = Math.max(_waterState.buf.width, bw), nh = Math.max(_waterState.buf.height, bh)
     _waterState.buf.width = nw; _waterState.buf.height = nh
@@ -973,7 +1003,7 @@ function drawLakeSparkles() {
   const dOxA = _FLOW_X * wt * 14.5 + _PERP_X * swayA
   const dOyA = _FLOW_Y * wt * 14.5 + _PERP_Y * swayA
   const deepPat = _waterState.deepPats[mIdx]
-  deepPat.setTransform(new DOMMatrix().translate(dOxA, dOyA).scale(dsx * mul, dsy * mul))
+  _setWaterPatMat(deepPat, dOxA, dOyA, dsx * mul, dsy * mul)
   wg.fillStyle = deepPat
   wg.fillRect(rx0, ry0, rw, rh)
 
@@ -981,11 +1011,11 @@ function drawLakeSparkles() {
   const swayB = Math.sin(wt * 0.63 + 1.35) * -5.2
   const dOxB = _FLOW_X * wt * 8.2 + _PERP_X * swayB
   const dOyB = _FLOW_Y * wt * 8.2 + _PERP_Y * swayB
-  deepPat.setTransform(new DOMMatrix().translate(dOxB, dOyB).rotate(13.5).scale(dsx * mul * 0.84, dsy * mul * 0.92))
+  _setWaterPatMat(deepPat, dOxB, dOyB, dsx * mul * 0.84, dsy * mul * 0.92, _COS_135, _SIN_135)
   wg.globalAlpha = 0.45
   wg.fillRect(rx0, ry0, rw, rh)
 
-  // ---- 2. SLOWER LAPPING SHALLOW SHOALS ALONG THE RAGGED BANKS (boundary-layer flow shear!) ----
+  // ---- 2. LAPPING SHALLOW SHOALS ALONG THE RAGGED BANKS (boundary-layer flow shear!) ----
   sg.save()
   sg.setTransform(1, 0, 0, 1, 0, 0)
   sg.globalCompositeOperation = 'source-over'
@@ -996,18 +1026,11 @@ function drawLakeSparkles() {
   sg.setTransform(pxX, 0, 0, pxY, -rx0 * pxX, -ry0 * pxY)
 
   const lapA = Math.sin(wt * 1.35) * 4.2
-  const sOxA = _FLOW_X * wt * 8.0 + _PERP_X * lapA
-  const sOyA = _FLOW_Y * wt * 8.0 + _PERP_Y * lapA
+  const sOxA = _FLOW_X * wt * 7.8 + _PERP_X * lapA
+  const sOyA = _FLOW_Y * wt * 7.8 + _PERP_Y * lapA
   const shoalPat = _waterState.shoalPats[mIdx]
-  shoalPat.setTransform(new DOMMatrix().translate(sOxA, sOyA).scale(ssx * mul, ssy * mul))
+  _setWaterPatMat(shoalPat, sOxA, sOyA, ssx * mul, ssy * mul)
   sg.fillStyle = shoalPat
-  sg.fillRect(rx0, ry0, rw, rh)
-
-  const lapB = Math.cos(wt * 1.05 + 0.8) * 3.6
-  const sOxB = _FLOW_X * wt * 4.8 + _PERP_X * lapB
-  const sOyB = _FLOW_Y * wt * 4.8 + _PERP_Y * lapB
-  shoalPat.setTransform(new DOMMatrix().translate(sOxB, sOyB).rotate(-11.5).scale(ssx * mul * 0.87, ssy * mul * 0.93))
-  sg.globalAlpha = 0.44
   sg.fillRect(rx0, ry0, rw, rh)
 
   // Mask shallow shoals cleanly by exact shallow-fraction mask
@@ -1025,18 +1048,13 @@ function drawLakeSparkles() {
   wg.drawImage(_waterState.sbuf, 0, 0, bw, bh, 0, 0, bw, bh)
 
   // ---- 3. ORGANIC WAVE-CREST SUNLIGHT SHIMMER (pure texture wave ridges, zero ovals!) ----
-  // Applied right before groundMacro multiply so Osgiliath bridge shadows naturally dim glints!
   const specBoost = clamp((effScale - 0.15) / 0.75, 0.35, 1.0)
   wg.setTransform(pxX, 0, 0, pxY, -rx0 * pxX, -ry0 * pxY)
   wg.globalCompositeOperation = 'screen'
   const specPat = _waterState.specPats[mIdx]
-  specPat.setTransform(new DOMMatrix().translate(_FLOW_X * wt * 21.5 + _PERP_X * Math.sin(wt * 0.9) * 3, _FLOW_Y * wt * 21.5 + _PERP_Y * Math.sin(wt * 0.9) * 3).scale(dsx * mul, dsy * mul))
+  _setWaterPatMat(specPat, _FLOW_X * wt * 19.5 + _PERP_X * Math.sin(wt * 0.9) * 3.5, _FLOW_Y * wt * 19.5 + _PERP_Y * Math.sin(wt * 0.9) * 3.5, dsx * mul, dsy * mul)
   wg.fillStyle = specPat
-  wg.globalAlpha = 0.28 * specBoost
-  wg.fillRect(rx0, ry0, rw, rh)
-
-  specPat.setTransform(new DOMMatrix().translate(_FLOW_X * wt * 13.0 - _PERP_X * Math.cos(wt * 0.72) * 4, _FLOW_Y * wt * 13.0 - _PERP_Y * Math.cos(wt * 0.72) * 4).rotate(-16.5).scale(dsx * mul * 0.79, dsy * mul * 0.88))
-  wg.globalAlpha = (0.16 + 0.06 * Math.sin(wt * 1.8)) * specBoost
+  wg.globalAlpha = (0.34 + 0.06 * Math.sin(wt * 1.8)) * specBoost
   wg.fillRect(rx0, ry0, rw, rh)
 
   // ---- 4. MULTIPLY BY 1800x1000 MACRO DEPTH, BRIDGE SHADOWS & SUNLIT BANK LIGHTING ----

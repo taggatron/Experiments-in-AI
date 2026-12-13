@@ -1298,14 +1298,7 @@ function drawFireOverlay(ctx, cx, baseY, w, h, fb, seed) {
   if (ch > 0.04) {
     ctx.globalCompositeOperation = 'source-over'
     ctx.globalAlpha = clamp(ch * (isBld ? 0.68 : 0.36) * fadeOut, 0, 0.72)
-    const cg = ctx.createRadialGradient(cx, baseY - h * .46, w * .08, cx, baseY - h * .46, Math.max(w, h) * .62)
-    cg.addColorStop(0, 'rgba(18, 12, 10, 0.95)')
-    cg.addColorStop(0.62, 'rgba(26, 16, 12, 0.78)')
-    cg.addColorStop(1, 'rgba(22, 14, 10, 0)')
-    ctx.fillStyle = cg
-    ctx.beginPath()
-    ctx.ellipse(cx, baseY - h * .45, w * .56, h * .54, 0, 0, Math.PI * 2)
-    ctx.fill()
+    drawCachedGlow(ctx, cx, baseY - h * .46, Math.max(w, h) * .58, '#1a100c', '#120a08')
   }
 
   // 2. Additive roaring flame glow enveloping the entire struck unit or burning building

@@ -1097,12 +1097,10 @@ function drawWallWatchtower(ctx, u) {
   function paintTower() {
     ctx.save()
     // 1. Grounded elliptical contact shadow seated ONLY on the ground/terrace beneath the drum foot!
-    const shGrad = ctx.createRadialGradient(ts.x - 6, footCenterY + 10, 12, ts.x - 6, footCenterY + 10, 52)
-    shGrad.addColorStop(0, 'rgba(18, 22, 28, 0.36)')
-    shGrad.addColorStop(0.68, 'rgba(18, 22, 28, 0.16)')
-    shGrad.addColorStop(1, 'rgba(18, 22, 28, 0)')
-    ctx.fillStyle = shGrad
-    ctx.beginPath(); ctx.ellipse(ts.x - 6, footCenterY + 10, 52, 26, 0, 0, Math.PI * 2); ctx.fill()
+    ctx.fillStyle = 'rgba(18, 22, 28, 0.24)'
+    ctx.beginPath(); ctx.ellipse(ts.x - 6, footCenterY + 10, 48, 24, 0, 0, Math.PI * 2); ctx.fill()
+    ctx.fillStyle = 'rgba(14, 18, 24, 0.22)'
+    ctx.beginPath(); ctx.ellipse(ts.x - 4, footCenterY + 9, 34, 17, 0, 0, Math.PI * 2); ctx.fill()
 
     // 2. Seamless 9-slice vertical draw of our unified round watchtower + grounded circular bastion drum!
     if (drumH >= 96) {
@@ -1367,18 +1365,13 @@ function drawWhiteTreeOfGondor() {
     const vfx = getVfxSprites()
     const pulse = (0.86 + 0.14 * Math.sin(t * 16.5)) * inten
     // Subtle dark-charred ember shading along the burning trunk & lower boughs
-    c.save()
-    c.globalCompositeOperation = 'source-over'
-    c.globalAlpha = 0.34 * inten
-    const cg = c.createRadialGradient(wx, sy - h * 0.46, 6, wx, sy - h * 0.48, w * 0.52)
-    cg.addColorStop(0, 'rgba(26, 12, 8, 0.85)')
-    cg.addColorStop(0.65, 'rgba(32, 16, 10, 0.55)')
-    cg.addColorStop(1, 'rgba(20, 10, 6, 0)')
-    c.fillStyle = cg
-    c.beginPath()
-    c.ellipse(wx, sy - h * 0.48, w * 0.46, h * 0.46, 0, 0, Math.PI * 2)
-    c.fill()
-    c.restore()
+    if (typeof drawCachedGlow === 'function') {
+      c.save()
+      c.globalCompositeOperation = 'source-over'
+      c.globalAlpha = 0.32 * inten
+      drawCachedGlow(c, wx, sy - h * 0.48, w * 0.50, '#20100a', '#1a0c08')
+      c.restore()
+    }
 
     c.save()
     c.globalCompositeOperation = 'lighter'

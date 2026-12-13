@@ -1898,8 +1898,8 @@ function makeGroundTile(col, row, density) {
   const tile = document.createElement('canvas'), side = groundLayer.width
   tile.width = tile.height = side
   const g = tile.getContext('2d'), sw = side / density
-  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'
-  groundCtx.imageSmoothingEnabled = true; groundCtx.imageSmoothingQuality = 'high'
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'low'
+  groundCtx.imageSmoothingEnabled = true; groundCtx.imageSmoothingQuality = 'low'
   const pats = density <= 0.5 ? groundPatternMips[3] : density <= 1 ? groundPatternMips[2] : density <= 2 ? groundPatternMips[1] : groundPatternMips[0]
   const x = (col * groundTilePixels - groundBorder) / density, y = (row * groundTilePixels - groundBorder) / density
   const mw = groundCoverage.naturalWidth / cols
@@ -2179,7 +2179,7 @@ function stepGroundPrebake(budgetMs = 26) {
     buildGroundMipsFromBase()
     groundPrebakeDone = true
     _worldLoading = false
-    _bgKey = ''
+    _bgKey = ''; _bgCachedKey = ''
     updateLoaderUI(100, 'Pelennor Fields forged · Ready for battle!')
     setStartMenuReady(true)
     if (!_awaitingStartMenu || budgetMs <= 0) dismissLoader(budgetMs <= 0)
@@ -2241,14 +2241,14 @@ function drawGroundDetail(g, rect, scale, camMoved = false, sync = false) {
   // This guarantees ZERO raw blurry groundMini patches EVER appear during zooming or panning!
   drawGroundBaseD1(g, rect, camera)
 
-  // At standard/mid zoom (scale <= 1.25), the pre-baked 1:1 (7200x4000) terrain is already >= 1:1 native detail!
-  if (scale <= 1.25) {
+  // At standard/mid zoom (scale <= 1.45), the pre-baked 1:1 (7200x4000) terrain is already razor-sharp!
+  if (scale <= 1.45) {
     g.restore()
     return
   }
 
   // 3. Close-up ultra-sharp refinement (density 2 or 4) layered seamlessly over the crisp 1:1 base!
-  let density = scale < 2.35 ? 2 : scale < 4.5 ? 4 : 6
+  let density = scale < 2.65 ? 2 : scale < 4.5 ? 4 : 6
   const width = rect.x1 - rect.x0, height = rect.y1 - rect.y0
   while (density > 1 && (Math.ceil(width * density / groundTilePixels) + 1) * (Math.ceil(height * density / groundTilePixels) + 1) > groundTileLimit - 24) {
     density /= 2
@@ -2306,31 +2306,38 @@ function drawGroundDetail(g, rect, scale, camMoved = false, sync = false) {
     }
   }
 
-  // Build missing visible close-up tiles center-out (never starving the bottom of the screen!)
+  // Build missing visible close-up tiles center-out ONLY after panning settles (zero mid-pan frame drops!)
   if (missing.length) {
-    missing.sort((a, b) => a.d2 - b.d2)
-    const deadline = sync ? Infinity : performance.now() + (camMoved ? 18 : 28)
-    let built = 0
-    for (let i = 0; i < missing.length; i++) {
-      if (!sync && built >= 2 && performance.now() >= deadline) {
-        groundPending = true
-        break
+    if (camMoved && !sync) {
+      groundPending = true
+    } else if (!sync && performance.now() - _lastCamMoveMs < 95) {
+      groundPending = true
+    } else {
+      missing.sort((a, b) => a.d2 - b.d2)
+      const deadline = sync ? Infinity : performance.now() + 4.5
+      let built = 0
+      for (let i = 0; i < missing.length; i++) {
+        if (!sync && built >= 1 && performance.now() >= deadline) {
+          groundPending = true
+          break
+        }
+        const m = missing[i]
+        const tile = makeGroundTile(m.x, m.y, density)
+        evictIfNeeded()
+        groundTiles.set(m.key, tile)
+        blitGroundTile(g, camera, tile, m.x, m.y, span, density)
+        built++
       }
-      const m = missing[i]
-      const tile = makeGroundTile(m.x, m.y, density)
-      evictIfNeeded()
-      groundTiles.set(m.key, tile)
-      blitGroundTile(g, camera, tile, m.x, m.y, span, density)
-      built++
     }
   }
   g.restore()
 }
 
-// Pure cache-only 1-tile border prefetch when camera is resting at close zoom (NEVER touches bgCtx!)
+// Pure cache-only 1-tile border prefetch when camera is resting idle at close zoom (NEVER touches bgCtx!)
 function prefetchGroundBorder(rect, scale) {
-  if (!groundPrebakeDone || groundPending || scale <= 1.25 || !groundAssetsReady()) return
-  let density = scale < 2.35 ? 2 : scale < 4.5 ? 4 : 6
+  if (!groundPrebakeDone || groundPending || scale <= 1.45 || !groundAssetsReady()) return
+  if (performance.now() - _lastCamMoveMs < 240) return
+  let density = scale < 2.65 ? 2 : scale < 4.5 ? 4 : 6
   const width = rect.x1 - rect.x0, height = rect.y1 - rect.y0
   while (density > 1 && (Math.ceil(width * density / groundTilePixels) + 1) * (Math.ceil(height * density / groundTilePixels) + 1) > groundTileLimit - 24) {
     density /= 2
@@ -2361,16 +2368,17 @@ function prefetchGroundBorder(rect, scale) {
     }
   }
 }
-let _bgKey = '', _lastMiniMs = -999, _lastHudMs = -999, _lastSelId = -1, _lastSelLen = -1, _lastMode = ''
+let _bgKey = '', _bgCachedKey = '', _lastCamMoveMs = -999, _lastMiniMs = -999, _lastHudMs = -999, _lastSelId = -1, _lastSelLen = -1, _lastMode = ''
 
 function resize() {
   W = innerWidth; H = innerHeight; T = 62; B = $('info').parentElement.offsetHeight
-  const d = Math.min(devicePixelRatio || 1, 2)
+  // Cap Retina DPR at 1.5x (44% fewer pixels than 2x on MacBook Retina with razor-sharp detail & locked 60 FPS!)
+  const d = Math.min(devicePixelRatio || 1, 1.5)
   field.width = Math.round(W * d); field.height = Math.round(H * d)
   bgCache.width = field.width; bgCache.height = field.height
-  _bgKey = ''
+  _bgKey = ''; _bgCachedKey = ''
   c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'low'
-  bgCtx.imageSmoothingEnabled = true; bgCtx.imageSmoothingQuality = 'high'
+  bgCtx.imageSmoothingEnabled = true; bgCtx.imageSmoothingQuality = 'low'
   view()
 }
 function view() {
@@ -2611,51 +2619,62 @@ function draw(forceUI = true) {
   const miniReady = groundMini.naturalWidth ? 1 : 0
   const bgKey = ((cam.x * 4) | 0) + ',' + ((cam.y * 4) | 0) + ',' + ((s * 10000) | 0) + ',' + field.width + 'x' + field.height + ',' + miniReady + ',' + mtnReady + ',' + propsReady + ',' + mtReady + ',' + groundReady + ',' + prebaked
   const camMoved = _bgKey !== bgKey
-  if (camMoved || groundPending) {
-    _bgKey = bgKey
-    if (bgCache.width !== field.width || bgCache.height !== field.height) {
-      bgCache.width = field.width; bgCache.height = field.height
-    }
-    bgCtx.setTransform(d, 0, 0, d, 0, 0)
-    bgCtx.translate(W / 2, (H + T - B) / 2)
-    bgCtx.scale(s, s)
-    bgCtx.translate(-cam.x, -cam.y)
-    bgCtx.imageSmoothingEnabled = true
-    bgCtx.imageSmoothingQuality = 'high'
+  if (camMoved) { _bgKey = bgKey; _lastCamMoveMs = performance.now() }
+
+  function renderStaticBackdrop(targetCtx) {
+    targetCtx.setTransform(d, 0, 0, d, 0, 0)
+    targetCtx.translate(W / 2, (H + T - B) / 2)
+    targetCtx.scale(s, s)
+    targetCtx.translate(-cam.x, -cam.y)
+    // All ground pyramid & Minas Tirith mipmaps are pre-filtered offline with 'high' quality;
+    // GPU bilinear ('low') avoids CPU Lanczos-3 stalls and keeps panning locked at 60 FPS!
+    targetCtx.imageSmoothingEnabled = true
+    targetCtx.imageSmoothingQuality = 'low'
     const vx0 = viewRect.x0, vy0 = viewRect.y0, vw = viewRect.x1 - vx0, vh = viewRect.y1 - vy0
     if (vw > 0 && vh > 0) {
       if (!groundPrebakeDone) {
         if (groundMini.naturalWidth) {
           const lsw = groundMini.naturalWidth, lsh = groundMini.naturalHeight
-          bgCtx.drawImage(groundMini, vx0 / MW * lsw, vy0 / MH * lsh, vw / MW * lsw, vh / MH * lsh, vx0, vy0, vw, vh)
+          targetCtx.drawImage(groundMini, vx0 / MW * lsw, vy0 / MH * lsh, vw / MW * lsw, vh / MH * lsh, vx0, vy0, vw, vh)
         } else {
-          bgCtx.fillStyle = '#4a542c'
-          bgCtx.fillRect(vx0, vy0, vw, vh)
+          targetCtx.fillStyle = '#4a542c'
+          targetCtx.fillRect(vx0, vy0, vw, vh)
         }
       }
-      drawGroundDetail(bgCtx, viewRect, _paintScale, camMoved, !!forceUI)
+      drawGroundDetail(targetCtx, viewRect, _paintScale, camMoved, !!forceUI)
     }
     // Standalone crisp 3D Mount Mindolluin granite mountain ridge (drawn behind Minas Tirith!)
     if (mindolluinArt.naturalWidth && typeof MT_MINDOLLUIN_META !== 'undefined') {
       const mm = MT_MINDOLLUIN_META
       if (viewRect.x0 < mm.wx + mm.ww && viewRect.x1 > mm.wx && viewRect.y0 < mm.wy + mm.wh && viewRect.y1 > mm.wy) {
         const mSrc = typeof getMipLevel === 'function' ? getMipLevel(mindolluinArt, mm.ww * _paintScale, mm.wh * _paintScale) : mindolluinArt
-        bgCtx.drawImage(mSrc, mm.wx, mm.wy, mm.ww, mm.wh)
+        targetCtx.drawImage(mSrc, mm.wx, mm.wy, mm.ww, mm.wh)
       }
     }
-    if (typeof drawMinasTirithBase === 'function') drawMinasTirithBase(bgCtx, viewRect, _paintScale)
-  } else if (groundPrebakeDone && _paintScale > 1.25) {
-    // Opportunistically prefetch 1 offscreen border tile into cache while idle at close zoom!
-    prefetchGroundBorder(viewRect, _paintScale)
+    if (typeof drawMinasTirithBase === 'function') drawMinasTirithBase(targetCtx, viewRect, _paintScale)
   }
 
-  // 1:1 unscaled integer device-pixel copy of the static world + Minas Tirith base!
-  c.setTransform(1, 0, 0, 1, 0, 0)
-  c.drawImage(bgCache, 0, 0)
-
-  // Restore world camera transform & fast hardware-bilinear filtering for dynamic entities!
-  c.setTransform(d, 0, 0, d, 0, 0); c.translate(W / 2, (H + T - B) / 2); c.scale(s, s); c.translate(-cam.x, -cam.y)
-  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'low'
+  if (camMoved) {
+    // Active pan/zoom: draw static backdrop DIRECTLY to main canvas (eliminates double full-screen bgCache write + copy!)
+    renderStaticBackdrop(c)
+  } else {
+    if (_bgCachedKey !== bgKey || groundPending) {
+      if (bgCache.width !== field.width || bgCache.height !== field.height) {
+        bgCache.width = field.width; bgCache.height = field.height
+      }
+      renderStaticBackdrop(bgCtx)
+      _bgCachedKey = bgKey
+    } else if (groundPrebakeDone && _paintScale > 1.45) {
+      // Opportunistically prefetch 1 offscreen border tile into cache while idle at close zoom!
+      prefetchGroundBorder(viewRect, _paintScale)
+    }
+    // 1:1 unscaled integer device-pixel copy of the static world + Minas Tirith base!
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.drawImage(bgCache, 0, 0)
+    // Restore world camera transform & fast hardware-bilinear filtering for dynamic entities!
+    c.setTransform(d, 0, 0, d, 0, 0); c.translate(W / 2, (H + T - B) / 2); c.scale(s, s); c.translate(-cam.x, -cam.y)
+    c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'low'
+  }
   if (typeof drawLakeSparkles === 'function') drawLakeSparkles()
   drawTracks()
   if (typeof drawCraters === 'function') drawCraters()
@@ -2935,7 +2954,7 @@ function draw(forceUI = true) {
   drawEmbers(d)
   drawUnitIcons()
   const nowMs = performance.now()
-  if (forceUI || camMoved || nowMs - _lastMiniMs >= 66) { _lastMiniMs = nowMs; minimap() }
+  if (forceUI || nowMs - _lastMiniMs >= (camMoved ? 75 : 110)) { _lastMiniMs = nowMs; minimap() }
   const curSelId = sel[0] ? sel[0].id : -1
   if (forceUI || cache === '' || curSelId !== _lastSelId || sel.length !== _lastSelLen || mode !== _lastMode || nowMs - _lastHudMs >= 100) {
     _lastHudMs = nowMs; _lastSelId = curSelId; _lastSelLen = sel.length; _lastMode = mode
@@ -2947,19 +2966,18 @@ const miniLand = document.createElement('canvas')
 function minimap() {
   if (!miniLand.ready && groundMini.naturalWidth) {
     miniLand.width = 420; miniLand.height = 240
-    const g = miniLand.getContext('2d'); g.fillStyle = '#15303d'; g.fillRect(0, 0, 420, 240); g.globalAlpha = .86; g.drawImage(groundMini, 0, 0, 420, 240); miniLand.ready = true
+    const g = miniLand.getContext('2d'); g.fillStyle = '#15303d'; g.fillRect(0, 0, 420, 240); g.globalAlpha = .86; g.drawImage(groundMini, 0, 0, 420, 240)
+    g.globalAlpha = 1
+    if (typeof MT !== 'undefined') {
+      g.strokeStyle = '#efeae0'; g.lineWidth = 1.6; g.fillStyle = 'rgba(235,230,218,0.34)'
+      g.beginPath(); g.moveTo(MT.x * mx, MT.y * my); g.ellipse(MT.x * mx, MT.y * my, 755 * mx, 755 * .72 * my, 0, -0.80, 2.70); g.closePath(); g.fill(); g.stroke()
+      g.beginPath(); g.ellipse(MT.x * mx, MT.y * my, 545 * mx, 545 * .72 * my, 0, -0.80, 2.70); g.stroke()
+      g.beginPath(); g.ellipse(MT.x * mx, MT.y * my, 360 * mx, 360 * .72 * my, 0, -0.80, 2.70); g.stroke()
+      g.beginPath(); g.ellipse(MT.x * mx, MT.y * my, 190 * mx, 190 * .72 * my, 0, 0, Math.PI * 2); g.stroke()
+    }
+    miniLand.ready = true
   }
   m.drawImage(miniLand, 0, 0)
-  // Crisp concentric Expanded Multi-Level Minas Tirith marker on minimap
-  if (typeof MT !== 'undefined') {
-    m.save()
-    m.strokeStyle = '#efeae0'; m.lineWidth = 1.6; m.fillStyle = 'rgba(235,230,218,0.34)'
-    m.beginPath(); m.moveTo(MT.x * mx, MT.y * my); m.ellipse(MT.x * mx, MT.y * my, 755 * mx, 755 * .72 * my, 0, -0.80, 2.70); m.closePath(); m.fill(); m.stroke()
-    m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 545 * mx, 545 * .72 * my, 0, -0.80, 2.70); m.stroke()
-    m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 360 * mx, 360 * .72 * my, 0, -0.80, 2.70); m.stroke()
-    m.beginPath(); m.ellipse(MT.x * mx, MT.y * my, 190 * mx, 190 * .72 * my, 0, 0, Math.PI * 2); m.stroke()
-    m.restore()
-  }
   for (const u of units) {
     m.fillStyle = isHero(u) ? '#ffe04d' : u.enemy ? '#ff552e' : u.k === 8 ? '#ffcf58' : '#7ae8ff'
     const r = isHero(u) ? 4.5 : !D[u.k][3] ? 4.8 : u.k === 28 || u.k === 29 ? 4.2 : 2.8

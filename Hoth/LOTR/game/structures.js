@@ -9,22 +9,31 @@ function structureFX(c, u, x, y, w, h, t) {
   function flame(px, py, r, col = '#ff7b24', a = .72) {
     const flick = .84 + .16 * Math.sin(phase * 15 + px * 19) + .09 * Math.cos(phase * 23 + py * 11)
     const X = px * w, Y = py * h, R = r * w * flick
-    const g = c.createRadialGradient(X, Y, 0, X, Y, R)
-    g.addColorStop(0, '#fff9d6'); g.addColorStop(.26, col); g.addColorStop(1, col + '00')
     c.globalAlpha = alpha * Math.min(1, a * flick)
-    c.fillStyle = g; c.fillRect(X - R, Y - R, 2 * R, 2 * R)
+    if (typeof drawCachedGlow === 'function') {
+      drawCachedGlow(c, X, Y, R, col, '#fff9d6')
+    } else {
+      const g = c.createRadialGradient(X, Y, 0, X, Y, R)
+      g.addColorStop(0, '#fff9d6'); g.addColorStop(.26, col); g.addColorStop(1, col + '00')
+      c.fillStyle = g; c.fillRect(X - R, Y - R, 2 * R, 2 * R)
+    }
   }
 
   function plume(px, py, dark) {
-    for (let i = 0; i < 8; i++) {
-      const q = (phase * (dark ? .34 : .46) + i * .125) % 1
+    const col = dark ? '#1c1816' : '#8a8278'
+    const hasCache = typeof drawCachedGlow === 'function'
+    for (let i = 0; i < 6; i++) {
+      const q = (phase * (dark ? .34 : .46) + i * (1 / 6)) % 1
       const dx = q * (.16 + .04 * Math.sin(i * 11 + phase * 2))
-      const X = (px + dx) * w, Y = (py - q * .36) * h, R = (.018 + q * .08) * w
-      const g = c.createRadialGradient(X, Y, 0, X, Y, R)
-      const col = dark ? '#1c1816' : '#8a8278'
-      g.addColorStop(0, col); g.addColorStop(1, col + '00')
+      const X = (px + dx) * w, Y = (py - q * .36) * h, R = (.022 + q * .085) * w
       c.globalAlpha = alpha * Math.sin(q * Math.PI) * (dark ? .44 : .24)
-      c.fillStyle = g; c.fillRect(X - R, Y - R, 2 * R, 2 * R)
+      if (hasCache) {
+        drawCachedGlow(c, X, Y, R, col, col)
+      } else {
+        const g = c.createRadialGradient(X, Y, 0, X, Y, R)
+        g.addColorStop(0, col); g.addColorStop(1, col + '00')
+        c.fillStyle = g; c.fillRect(X - R, Y - R, 2 * R, 2 * R)
+      }
     }
   }
 
