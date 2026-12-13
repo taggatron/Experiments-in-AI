@@ -949,32 +949,42 @@ function drawGreatGate(ctx, u) {
   const stair = MT_STAIRS[0], tier = MT_WALLS[stair.wallIdx]
   const centre = mtPt((tier.rIn + tier.rOut) / 2, stair.aCenter)
   const mainGate = Math.hypot(u.x - centre.x, u.y - centre.y) < 42
-  const threshold = mainGate ? mtPt(tier.rOut + 5, stair.aCenter) : u
-  const w = mainGate ? 168 : 228, h = w * im.height / im.width
-  // Anchor EXACT center of the arched doorway threshold (0.6811, 0.7119) cleanly on the Pelennor Causeway (u.x, u.y)!
+  const worldAligned = !!MT_GATE_META.worldAligned
   const archCx = (MT_GATE_META.archBottomL[0] + MT_GATE_META.archBottomR[0]) * 0.5
   const archCy = (MT_GATE_META.archBottomL[1] + MT_GATE_META.archBottomR[1]) * 0.5
-  const dx = threshold.x - archCx * w
-  const dy = threshold.y - archCy * h + (mainGate ? 0 : 12)
+  let w, h, dx, dy
+  if (worldAligned && mainGate) {
+    // True 3D ray-cast Great Gatehouse in exact Minas Tirith world space (ZERO shear, ZERO roof gap!)
+    w = MT_GATE_META.worldW
+    h = MT_GATE_META.worldH
+    dx = MT.x + MT_GATE_META.worldX
+    dy = MT.y + MT_GATE_META.worldY
+  } else {
+    const threshold = mainGate ? mtPt(tier.rOut + 5, stair.aCenter) : u
+    w = worldAligned ? MT_GATE_META.worldW : (mainGate ? 168 : 228)
+    h = w * im.height / im.width
+    dx = threshold.x - archCx * w
+    dy = threshold.y - archCy * h + (mainGate ? 0 : 12)
+  }
 
   ctx.save()
-  // Soft grounded isometric shadow along the 45-degree gatehouse wall footprint
-  ctx.fillStyle = 'rgba(18, 22, 14, 0.28)'
+  // Soft grounded isometric shadow along the gatehouse causeway footprint
+  ctx.fillStyle = 'rgba(18, 22, 14, 0.24)'
   ctx.beginPath()
-  ctx.ellipse(u.x - 24, u.y + 18, w * 0.44, 34, -0.62, 0, Math.PI * 2)
+  ctx.ellipse(u.x - 16, u.y + 18, w * 0.42, 30, -0.62, 0, Math.PI * 2)
   ctx.fill()
   if (sel.includes(u)) {
     ctx.strokeStyle = '#7ae2ff'; ctx.fillStyle = '#70d8ff1a'; ctx.lineWidth = 2.2
-    ctx.beginPath(); ctx.ellipse(u.x - 20, u.y + 12, w * 0.50, 42, -0.62, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+    ctx.beginPath(); ctx.ellipse(u.x - 12, u.y + 12, w * 0.48, 40, -0.62, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
   }
 
   const paintGateBody = () => {
-    if (mainGate && mtArt.gateReturns.naturalWidth) {
+    if (!worldAligned && mainGate && mtArt.gateReturns.naturalWidth) {
       ctx.drawImage(mtArt.gateReturns, MT.x + 490, MT.y + 45, 275, 395)
     }
     ctx.save()
-    if (mainGate) {
-      // Match the facade threshold to the local tangent; masonry verticals stay vertical.
+    if (!worldAligned && mainGate) {
+      const threshold = mtPt(tier.rOut + 5, stair.aCenter)
       const tangent = -MT.ry / Math.tan(stair.aCenter)
       const paintedSlope = (MT_GATE_META.archBottomR[1] - MT_GATE_META.archBottomL[1]) * h /
         ((MT_GATE_META.archBottomR[0] - MT_GATE_META.archBottomL[0]) * w)
@@ -997,7 +1007,6 @@ function drawGreatGate(ctx, u) {
       ctx.clip()
 
       // Swing LEFT & RIGHT iron-bound oak leaves INWARD into the shadowed vaulted tunnel around their exact stone jamb hinges!
-      // Doors tuck cleanly inside the recessed tunnel jambs without opaque black overlay boxes or blurry orange blobs.
       const swingCos = Math.max(0.05, Math.cos(e * 1.44))
       const [dlx, dly, dlw, dlh] = MT_GATE_META.doorL
       const [drx, dry, drw, drh] = MT_GATE_META.doorR
