@@ -47,8 +47,8 @@ aside h2{font-size:19px;margin:2px 0 3px}#wave{color:#d5dce3;font-size:13px;marg
 .miniPower.active{border-color:var(--gold);background:#483024;box-shadow:0 0 8px #ffae4455}
 footer{bottom:0;height:var(--dock);border-width:2px 0 0;padding:12px 18px;gap:18px;z-index:5}
 #map{width:228px;height:100%;border:1px solid var(--edge);cursor:pointer;background:#10222e}
-#portrait,.card :is(img,canvas){object-fit:contain;background:radial-gradient(#5c7388,#202d3a 76%);border:1px solid var(--edge)}
-body.mordor #portrait,body.mordor .card :is(img,canvas){background:radial-gradient(#66423d,#1e1112 76%)}
+#portrait,.card :is(img,canvas,svg.formIcon){object-fit:contain;background:radial-gradient(#5c7388,#202d3a 76%);border:1px solid var(--edge)}
+body.mordor #portrait,body.mordor .card :is(img,canvas,svg.formIcon){background:radial-gradient(#66423d,#1e1112 76%)}
 #portrait{width:130px;height:122px}#info{width:236px;line-height:1.48}#info h2{margin:3px 0;font-size:19.5px}
 #bar{background:#090d11;height:7px;margin:6px 0 3px;border-radius:1px}#hp{height:100%;background:#67ca98}
 #details,#health{font-size:12.5px;color:#cad4de}
@@ -62,7 +62,7 @@ button.card{position:relative;padding:4px 5px;width:110px;font-size:11.6px;text-
 #actions:has(> :nth-child(8)){gap:4px}
 #actions:has(> :nth-child(8)) button.card{width:73px;font-size:9.8px;padding:3px 2px}
 #actions:has(> :nth-child(8)) .card span{font-size:9.0px}
-.card :is(img,canvas){display:block;width:100%;height:52px;margin-bottom:4px;border:0}
+.card :is(img,canvas,svg.formIcon){display:block;width:100%;height:52px;margin-bottom:4px;border:0}
 .card span{display:block;color:var(--gold);font-size:10.8px;margin-top:2px;white-space:nowrap}
 .card .badge{position:absolute;top:3px;left:3px;background:#0e1722e6;border:1px solid var(--edge);color:#ffe4a6;font:bold 8.8px Arial;padding:1px 4px;letter-spacing:.4px;text-transform:uppercase;border-radius:2px}
 body.mordor .card .badge{background:#210e0ee6;color:#ffd096}

@@ -5,6 +5,9 @@
 // 90° upright (locked shut with chains during crossing) down to 0° flat onto the Osgiliath shore!
 const bargeHullArt = img('barge_hull.png')
 const bargeArt = img('9.png')
+const bargeBridgeDeckArt = img('barge_bridge_deck.png')
+const bargeBridgeOuterArt = img('barge_bridge_outer.png')
+const bargeHornFrontArt = img('barge_horn_front.png')
 
 // Prime landing slips squarely on the WEST (Pelennor/Osgiliath) shore of the distant River Anduin (7200x4000)!
 const RIVER_SITES = [
@@ -85,48 +88,107 @@ function startTransform(barge, targetK, preferredWorker = null, silent = false) 
   return true
 }
 
-// ---- ARTICULATED 3D UPRIGHT-TO-LOWERED IRON LANDING BRIDGE FOR MORDOR WAR BARGE ----
-// drop = 0.0 -> Upright vertical assault gate locked shut between the iron bow horn-posts!
-// drop = 1.0 -> Fully lowered flat timber-and-iron bridge resting squarely onto the Osgiliath shore!
+// Helper: draw articulated forged-iron chain with individual alternating links & catenary gravity sag!
+function drawIronChain(ctx, p0, p1, sx, slack) {
+  const dx = p1.x - p0.x, dy = p1.y - p0.y
+  const chord = Math.hypot(dx, dy)
+  if (chord < 3) return
+  const mx = (p0.x + p1.x) * 0.5, my = (p0.y + p1.y) * 0.5 + slack * sx
+  const step = Math.max(3.6, 5.4 * sx)
+  const nLinks = Math.max(4, Math.round(chord / step))
+
+  ctx.save()
+  // Soft dark chain silhouette core for crisp readability at any zoom
+  ctx.strokeStyle = 'rgba(18, 18, 20, 0.85)'
+  ctx.lineWidth = Math.max(1.2, 2.2 * sx)
+  ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.quadraticCurveTo(mx, my, p1.x, p1.y); ctx.stroke()
+
+  // Alternating oval forged-iron links (wide face vs edge-on) along exact catenary curve!
+  const linkRx = Math.max(1.8, 3.1 * sx)
+  const linkRyWide = Math.max(1.1, 1.9 * sx)
+  const linkRyEdge = Math.max(0.65, 1.0 * sx)
+  for (let i = 0; i < nLinks; i++) {
+    const u0 = (i + 0.5) / nLinks
+    const inv = 1 - u0
+    const px = inv * inv * p0.x + 2 * inv * u0 * mx + u0 * u0 * p1.x
+    const py = inv * inv * p0.y + 2 * inv * u0 * my + u0 * u0 * p1.y
+    const tx = 2 * inv * (mx - p0.x) + 2 * u0 * (p1.x - mx)
+    const ty = 2 * inv * (my - p0.y) + 2 * u0 * (p1.y - my)
+    const ang = Math.atan2(ty, tx)
+    const ry = (i % 2 === 0) ? linkRyWide : linkRyEdge
+    ctx.save()
+    ctx.translate(px, py)
+    ctx.rotate(ang)
+    ctx.strokeStyle = '#18181b'; ctx.lineWidth = Math.max(1.1, 1.9 * sx)
+    ctx.beginPath(); ctx.ellipse(0, 0, linkRx, ry, 0, 0, Math.PI * 2); ctx.stroke()
+    ctx.strokeStyle = (i % 2 === 0) ? '#8e959e' : '#6a7078'
+    ctx.lineWidth = Math.max(0.65, 0.95 * sx)
+    ctx.beginPath(); ctx.ellipse(-0.3 * sx, -0.35 * sx, linkRx * 0.86, ry * 0.78, 0, Math.PI * 1.05, Math.PI * 1.92); ctx.stroke()
+    ctx.restore()
+  }
+  // Forged iron shackle anchor rings at bow horn post & bridge bracket!
+  for (const pt of [p0, p1]) {
+    ctx.fillStyle = '#2a2c30'; ctx.strokeStyle = '#9aa2ab'; ctx.lineWidth = Math.max(0.7, 1.0 * sx)
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, Math.max(1.6, 2.5 * sx), 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+  }
+  ctx.restore()
+}
+
+// ---- PHOTOREALISTIC 2-SIDED 3D ARTICULATED IRON-AND-OAK LANDING BRIDGE FOR MORDOR WAR BARGE ----
+// drop = 0.0 -> Upright armored Mordor kite-shield assault gate locked shut between twin iron bow horns!
+// drop = 1.0 -> Fully lowered weathered oak & hammered-iron ramp resting solidly onto the Osgiliath shore!
 function drawBargeWithBridge(ctx, w, h, drop, simT, seed = 0) {
   const hull = bargeHullArt.naturalWidth ? bargeHullArt : bargeArt
   if (!hull.naturalWidth) return
   const sx = w / 438, sy = h / 423
   const ox = -w / 2, oy = -h * .72
 
-  // Exact bow sill hinge coordinates in barge_hull.png (438x423)
-  const hingeL = { x: ox + 55 * sx, y: oy + 308 * sy }
-  const hingeR = { x: ox + 114 * sx, y: oy + 344 * sy }
-  // Spiked curved iron horn-post tips where the iron draw-chains anchor!
-  const postL = { x: ox + 39 * sx, y: oy + 266 * sy }
-  const postR = { x: ox + 116 * sx, y: oy + 302 * sy }
+  // Exact bow sill hinge & horn-post chain anchor coordinates matching 9.png / barge_hull.png (438x423)
+  const hingeL = { x: ox + 63 * sx, y: oy + 312 * sy }
+  const hingeR = { x: ox + 131 * sx, y: oy + 351 * sy }
+  const postL  = { x: ox + 43 * sx, y: oy + 275 * sy }
+  const postR  = { x: ox + 118 * sx, y: oy + 308 * sy }
 
-  // 3D Isometric hinge projection:
-  // theta goes from ~92° (upright) down to 0° (lowered flat onto the shore toward lower-left landmass!)
-  const d = clamp(drop, 0, 1)
-  const theta = (1 - d) * (Math.PI * 0.50)
-  const fwd = Math.cos(theta) // forward along bow landing vector (-62, +56)
-  const up = Math.sin(theta)  // vertical height straight up (0, -78)
-  const vx = (-66 * fwd) * sx
-  const vy = (58 * fwd - 82 * up) * sy
+  // Weighted gravity-accelerated drop (0 -> 0.85) + authentic heavy timber shore-impact bounce (0.85 -> 1.0)!
+  const rawD = clamp(drop, 0, 1)
+  let theta
+  if (rawD <= 0.001) {
+    theta = Math.PI * 0.50
+  } else if (rawD < 0.85) {
+    const q = rawD / 0.85
+    const fall = q * q * (1.72 - 0.72 * q)
+    theta = (1 - fall) * (Math.PI * 0.50)
+  } else if (rawD < 0.999) {
+    const b = (rawD - 0.85) / 0.15
+    theta = Math.sin(b * Math.PI) * 0.085 * (1 - b)
+  } else {
+    theta = 0
+  }
+
+  const fwd = Math.cos(theta) // forward along exact bow landing axis (-61, +70)
+  const up  = Math.sin(theta) // vertical height straight up (0, -84)
+  const vx = (-61 * fwd) * sx
+  const vy = (70 * fwd - 84 * up) * sy
 
   const tipL = { x: hingeL.x + vx, y: hingeL.y + vy }
   const tipR = { x: hingeR.x + vx, y: hingeR.y + vy }
 
-  // If bridge is lowered (>0.45), draw ground contact shadow under bridge first, then hull, then bridge!
-  if (d > .35) {
+  // 1. Soft grounded contact shadow thrown onto the Osgiliath mud & river shallows beneath the lowering bridge!
+  if (fwd > 0.25) {
+    const shA = 0.36 * clamp((fwd - 0.25) / 0.75, 0, 1)
+    const shDrop = (5 + 16 * up) * sy
     ctx.save()
-    ctx.fillStyle = `rgba(10,16,14,${0.32 * clamp((d - .35) / .65, 0, 1)})`
+    ctx.fillStyle = `rgba(10, 15, 14, ${shA})`
     ctx.beginPath()
-    ctx.moveTo(hingeL.x + 2, hingeL.y + 8)
-    ctx.lineTo(hingeR.x + 2, hingeR.y + 8)
-    ctx.lineTo(tipR.x + 5, tipR.y + 10)
-    ctx.lineTo(tipL.x + 5, tipL.y + 10)
+    ctx.moveTo(hingeL.x + 2 * sx, hingeL.y + 6 * sy)
+    ctx.lineTo(hingeR.x + 2 * sx, hingeR.y + 6 * sy)
+    ctx.lineTo(hingeR.x - 61 * fwd * sx + 4 * sx, hingeR.y + 70 * fwd * sy + shDrop)
+    ctx.lineTo(hingeL.x - 61 * fwd * sx + 4 * sx, hingeL.y + 70 * fwd * sy + shDrop)
     ctx.closePath(); ctx.fill()
     ctx.restore()
   }
 
-  // Paint the clean ramp-less Mordor War Barge hull!
+  // 2. Paint the clean ramp-less Mordor War Barge hull!
   paintSprite(ctx, hull, ox, oy, w, h)
 
   // Flickering deck fire braziers
@@ -134,63 +196,92 @@ function drawBargeWithBridge(ctx, w, h, drop, simT, seed = 0) {
   glow(ox + 108 * sx, oy + 245 * sy, 20 * flk, '#ff6d1f')
   glow(ox + 372 * sx, oy + 165 * sy, 18 * flk, '#ff7d26')
 
-  // Paint the 3D articulated iron-bound wooden landing bridge!
+  // 3. Paint the 2-sided photorealistic 3D textured bridge slab!
+  // Determine visible face via exact 2D cross product of hinge width vector x hinge-to-tip vector:
+  //   cross < 0 -> camera sees OUTER armored iron kite-shield gate face (upright -> tipping past ~38.5°)
+  //   cross >= 0 -> camera sees INNER weathered oak & hammered iron assault deck (lowering -> flat on shore!)
+  const hwX = hingeR.x - hingeL.x, hwY = hingeR.y - hingeL.y
+  const cross = hwX * vy - hwY * vx
+  const showingDeck = cross >= 0
+  const tex = showingDeck ? bargeBridgeDeckArt : bargeBridgeOuterArt
+
+  // 3D rigid slab thickness vector (exposes heavy forged-iron & charred-oak rim edge at every hinge angle!)
+  const thX = (1.8 * up) * sx
+  const thY = (6.2 * fwd + 4.4 * up) * sy
+
   ctx.save()
-  // Heavy iron frame backing
-  const woodG = ctx.createLinearGradient(hingeL.x, hingeL.y, tipR.x, tipR.y)
-  if (d < .35) {
-    // Upright inner/outer dark iron-shod armor face catching warm brazier & skylight glint
-    woodG.addColorStop(0, '#5a5048'); woodG.addColorStop(.5, '#3a3430'); woodG.addColorStop(1, '#262220')
+  // Heavy dark forged-iron & timber 3D slab side/leading edge walls
+  const drawRimQuad = (p0, p1, col) => {
+    ctx.fillStyle = col
+    ctx.beginPath()
+    ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y)
+    ctx.lineTo(p1.x + thX, p1.y + thY); ctx.lineTo(p0.x + thX, p0.y + thY)
+    ctx.closePath(); ctx.fill()
+  }
+  drawRimQuad(hingeL, tipL, '#23201e')
+  drawRimQuad(hingeR, tipR, '#1b1918')
+  drawRimQuad(tipL, tipR, showingDeck ? '#2d2b2b' : '#3a3b3e')
+
+  // Exact orthographic 2D affine mapping of our 256x320 PBR texture onto the live hinged parallelogram!
+  if (Math.abs(cross) > 4 * sx * sy && tex?.naturalWidth) {
+    ctx.save()
+    const tw = tex.naturalWidth, th = tex.naturalHeight
+    const mA = (tipR.x - tipL.x) / tw, mB = (tipR.y - tipL.y) / tw
+    const mC = (hingeL.x - tipL.x) / th, mD = (hingeL.y - tipL.y) / th
+    ctx.transform(mA, mB, mC, mD, tipL.x, tipL.y)
+    ctx.drawImage(tex, 0, 0, tw, th)
+    // Dynamic angle-dependent ambient shading (darker when steep/edge-on, bright sunlit when flat!)
+    const lightAmt = showingDeck ? clamp(0.42 + 0.58 * fwd, 0.35, 1) : clamp(0.45 + 0.48 * up, 0.35, 0.95)
+    if (lightAmt < 0.96) {
+      ctx.fillStyle = `rgba(12, 10, 12, ${(1 - lightAmt) * 0.52})`
+      ctx.fillRect(0, 0, tw, th)
+    }
+    // Flickering warm orange firelight spill from the two bow deck braziers across the upper oak planks!
+    if (showingDeck && fwd > 0.3) {
+      const bg = ctx.createLinearGradient(0, th, 0, th * 0.32)
+      bg.addColorStop(0, `rgba(255, 118, 36, ${0.22 * flk * fwd})`)
+      bg.addColorStop(1, 'rgba(255, 118, 36, 0)')
+      ctx.globalCompositeOperation = 'lighter'
+      ctx.fillStyle = bg
+      ctx.fillRect(0, th * 0.32, tw, th * 0.68)
+    }
+    ctx.restore()
   } else {
-    // Lowered weathered dark oak planking
-    woodG.addColorStop(0, '#6a5d52'); woodG.addColorStop(.55, '#86786b'); woodG.addColorStop(1, '#584e46')
+    // Near edge-on cross-over (~38.5°): draw solid beveled iron & charred-oak thickness cap cleanly!
+    ctx.fillStyle = '#3b3c40'
+    ctx.beginPath()
+    ctx.moveTo(hingeL.x, hingeL.y); ctx.lineTo(hingeR.x, hingeR.y)
+    ctx.lineTo(tipR.x, tipR.y); ctx.lineTo(tipL.x, tipL.y)
+    ctx.closePath(); ctx.fill()
   }
-  ctx.fillStyle = woodG
-  ctx.strokeStyle = '#1c1816'; ctx.lineWidth = Math.max(1.5, 2.8 * sx)
-  ctx.beginPath()
-  ctx.moveTo(hingeL.x, hingeL.y); ctx.lineTo(hingeR.x, hingeR.y)
-  ctx.lineTo(tipR.x, tipR.y); ctx.lineTo(tipL.x, tipL.y)
-  ctx.closePath(); ctx.fill(); ctx.stroke()
 
-  // Longitudinal oak plank seams & spiked iron cross-straps along the bridge!
-  ctx.strokeStyle = 'rgba(26,22,20,0.72)'; ctx.lineWidth = Math.max(1, 1.8 * sx)
-  for (let i = 1; i <= 5; i++) {
-    const f = i / 6
-    const aX = mix(hingeL.x, tipL.x, f), aY = mix(hingeL.y, tipL.y, f)
-    const bX = mix(hingeR.x, tipR.x, f), bY = mix(hingeR.y, tipR.y, f)
-    ctx.beginPath(); ctx.moveTo(aX, aY); ctx.lineTo(bX, bY); ctx.stroke()
-  }
-  // Center heavy iron spine rib
-  const midH = { x: (hingeL.x + hingeR.x) * .5, y: (hingeL.y + hingeR.y) * .5 }
-  const midT = { x: (tipL.x + tipR.x) * .5, y: (tipL.y + tipR.y) * .5 }
-  ctx.strokeStyle = '#9aa0a6'; ctx.lineWidth = Math.max(1, 2.2 * sx)
-  ctx.beginPath(); ctx.moveTo(midH.x, midH.y); ctx.lineTo(midT.x, midT.y); ctx.stroke()
-
-  // Bright forged-iron side rails & notched landing lip
-  ctx.strokeStyle = '#aeb4ba'; ctx.lineWidth = Math.max(1.2, 2.6 * sx)
+  // Crisp subtle outer silhouette bevel & metallic lip highlight on leading shore wedge
+  ctx.strokeStyle = 'rgba(18, 17, 17, 0.85)'; ctx.lineWidth = Math.max(1.0, 1.6 * sx)
   ctx.beginPath()
   ctx.moveTo(hingeL.x, hingeL.y); ctx.lineTo(tipL.x, tipL.y); ctx.lineTo(tipR.x, tipR.y); ctx.lineTo(hingeR.x, hingeR.y)
   ctx.stroke()
+  ctx.strokeStyle = 'rgba(186, 192, 198, 0.45)'; ctx.lineWidth = Math.max(0.8, 1.2 * sx)
+  ctx.beginPath(); ctx.moveTo(tipL.x, tipL.y); ctx.lineTo(tipR.x, tipR.y); ctx.stroke()
 
-  // Twin heavy forged-iron suspension chains running from bow horn-posts to bridge edges!
-  const attachL = { x: mix(hingeL.x, tipL.x, .78), y: mix(hingeL.y, tipL.y, .78) }
-  const attachR = { x: mix(hingeR.x, tipR.x, .78), y: mix(hingeR.y, tipR.y, .78) }
-  ctx.strokeStyle = '#2c2d30'; ctx.lineWidth = Math.max(1.4, 2.8 * sx)
-  ctx.setLineDash([4 * sx, 2.2 * sx])
-  ctx.beginPath()
-  ctx.moveTo(postL.x, postL.y); ctx.lineTo(attachL.x, attachL.y)
-  ctx.moveTo(postR.x, postR.y); ctx.lineTo(attachR.x, attachR.y)
-  ctx.stroke()
-  ctx.setLineDash([])
-  // Steel link highlights on chains
-  ctx.strokeStyle = '#8b929a'; ctx.lineWidth = Math.max(.8, 1.1 * sx)
-  ctx.setLineDash([2.5 * sx, 3.7 * sx])
-  ctx.beginPath()
-  ctx.moveTo(postL.x, postL.y); ctx.lineTo(attachL.x, attachL.y)
-  ctx.moveTo(postR.x, postR.y); ctx.lineTo(attachR.x, attachR.y)
-  ctx.stroke()
-  ctx.setLineDash([])
+  // Heavy forged-iron hinge barrels seating the bridge seamlessly into the barge bow deck!
+  for (const hf of [0.16, 0.50, 0.84]) {
+    const bx = mix(hingeL.x, hingeR.x, hf), by = mix(hingeL.y, hingeR.y, hf)
+    ctx.fillStyle = '#252629'; ctx.strokeStyle = '#7e848c'; ctx.lineWidth = Math.max(0.6, 0.9 * sx)
+    ctx.beginPath(); ctx.ellipse(bx, by, 3.8 * sx, 2.3 * sy, 0.52, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+  }
   ctx.restore()
+
+  // 4. Composite near-right curved iron prow cheek OVER the right hinge corner so bridge tucks physically inside the bow jaws!
+  if (bargeHornFrontArt.naturalWidth) {
+    paintSprite(ctx, bargeHornFrontArt, ox + 108 * sx, oy + 284 * sy, 56 * sx, 92 * sy)
+  }
+
+  // 5. Twin articulated forged-iron catenary link chains from bow horn-posts to bridge side shackles!
+  const attachL = { x: mix(hingeL.x, tipL.x, 0.78), y: mix(hingeL.y, tipL.y, 0.78) }
+  const attachR = { x: mix(hingeR.x, tipR.x, 0.78), y: mix(hingeR.y, tipR.y, 0.78) }
+  const chainSlack = rawD >= 0.88 ? 5.5 : (rawD < 0.05 ? 2.5 : 3.2)
+  drawIronChain(ctx, postL, attachL, sx, chainSlack)
+  drawIronChain(ctx, postR, attachR, sx, chainSlack)
 }
 
 function drawTransformingBarge(c, u, x, y, w, h, t) {
@@ -225,19 +316,19 @@ function spawnBargeLanding(x, y, unitKs, opts = {}) {
   const beach = typeof accessibleWestBank === 'function' ? accessibleWestBank({ x, y }) : accessible({ x, y })
   const approach = findRiverApproach(beach)
   const cargo = []
-  // Crossing takes 3.7s, bridge lowers from 3.7s to 4.7s -> troops march straight down lowered bridge at 4.85s!
+  // Crossing takes 3.7s, bridge lowers from 3.7s to 4.7s -> troops swarm down lowered bridge at 4.85s!
   let at = 4.85
   unitKs.forEach((k, idx) => {
-    const huge = k === 28 || k === 29, heavy = k === 26 || k === 27
-    const dur = huge ? 2.6 : heavy ? 2.0 : 1.5
-    const lane = ((idx % 3) - 1) * (huge ? 42 : 30)
+    const huge = k === 28 || k === 29, heavy = k === 26 || k === 27 || k === 46
+    const dur = huge ? 2.2 : heavy ? 1.7 : 1.32
+    const lane = huge ? ((idx % 2) - 0.5) * 44 : ((idx % 4) - 1.5) * 22
     cargo.push({
       k, at, duration: dur, lane,
-      id: 9200 + uid * 24 + idx, enemy: true,
+      id: 9200 + uid * 32 + idx, enemy: true,
       facing: Math.atan2(MINAS_TIRITH_CENTER.y - beach.y, MINAS_TIRITH_CENTER.x - beach.x),
       moving: true, stride: 0, flash: 0
     })
-    at += huge ? 1.7 : heavy ? 1.05 : idx % 3 === 2 ? .48 : .18
+    at += huge ? 1.35 : heavy ? 0.78 : idx % 3 === 2 ? .30 : .11
   })
   const close = cargo.length ? Math.max(...cargo.map(q => q.at + q.duration)) + .3 : 5.0
   const L = {
@@ -256,10 +347,10 @@ function dispatch(n) {
   wave = n; next = t + 58
   const site = RIVER_SITES[(n - 1) % RIVER_SITES.length]
   const rosters = [
-    [22, 22, 23, 23, 23, 24, 24, 25, 25, 26],
-    [22, 23, 23, 24, 24, 25, 25, 26, 27, 28],
-    [22, 23, 23, 24, 24, 25, 25, 26, 28, 29],
-    [22, 24, 24, 25, 25, 26, 26, 27, 28, 29]
+    [22, 22, 23, 23, 23, 23, 23, 23, 24, 24, 24, 25, 25, 25, 26, 26],
+    [22, 23, 23, 23, 23, 23, 24, 24, 24, 25, 25, 25, 26, 26, 27, 46, 28],
+    [22, 23, 23, 23, 23, 23, 24, 24, 24, 24, 25, 25, 25, 26, 26, 46, 28, 29],
+    [22, 23, 23, 23, 24, 24, 24, 24, 25, 25, 25, 26, 26, 26, 27, 46, 28, 29]
   ]
   const targetK = BARGE_CHAIN[Math.min(n - 1, 3)]
   const L = spawnBargeLanding(site.x, site.y, rosters[Math.min(n - 1, 3)], {
@@ -286,7 +377,7 @@ function callBarge(side, p, silent = false) {
   if (!validBargeSite(p)) { if (!silent && side === activeSide) say('Choose a clear landing bank along the Osgiliath / River Anduin west shore'); return false }
   if (!paySide('mordor', 140, 65, silent)) return false
   eco.mordor.bargeCooldownAt = t + 12
-  spawnBargeLanding(p.x, p.y, [22, 23, 23, 25], { watch: false, autoTransform: isAISide('mordor') })
+  spawnBargeLanding(p.x, p.y, [22, 23, 23, 23, 23, 24, 24, 25, 25], { watch: false, autoTransform: isAISide('mordor') })
   if (!silent && side === activeSide) say('Mordor War Barge crossing the River Anduin toward Osgiliath!')
   return true
 }
@@ -440,8 +531,18 @@ function drawLandingOne(L) {
   const fSail = ease(clamp(age / 3.7, 0, 1))
   // Barge sails from East Bank across River Anduin directly bow-first onto the Osgiliath West Bank!
   const bx = mix(L.sx, L.x, fSail), by = mix(L.sy, L.y, fSail)
-  // Animated landing bridge: upright (0.0) while crossing -> hinges smoothly down (0->1) on shore!
-  const bridgeDrop = ease(clamp((age - 3.7) / 0.95, 0, 1))
+  // Animated landing bridge: upright armored gate (0.0) while crossing -> weighted gravity drop & shore slam (0->1)!
+  const bridgeDrop = clamp((age - 3.7) / 0.95, 0, 1)
+  if (bridgeDrop >= 0.85 && !L._bridgeSlammed) {
+    L._bridgeSlammed = true
+    if (typeof SFX !== 'undefined') SFX.grond('impact', bx - 95, by + 62)
+    if (typeof spawnSmokePuff === 'function') {
+      for (let p = 0; p < 6; p++) {
+        spawnSmokePuff(bx - 102 + (Math.random() - .5) * 44, by + 58 + (Math.random() - .5) * 20,
+          -24 + (Math.random() - .5) * 30, -14 - Math.random() * 20, 8, 24, 0.78, 'light', 0.42)
+      }
+    }
+  }
   const speedFactor = age < 3.7 ? Math.sin(clamp(age / 3.7, 0, 1) * Math.PI) * .85 + .22 : Math.max(0, 1 - (age - 3.7) * 1.6) * .30
   const bob = Math.sin(t * 3.8 + L.x * .01) * (age < 3.7 ? 3.8 : .8)
   const w = D[9][1], h = w * 423 / 438

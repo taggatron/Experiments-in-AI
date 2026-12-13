@@ -99,8 +99,8 @@ function makeStats() {
 }
 function makeEco() {
   return {
-    mordor: { cash: 460, metal: 260, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, bargeCooldownAt: 0, cam: { x: 5150, y: 2380 }, zoom: 1, sel: [], stats: makeStats() },
-    gondor: { cash: 460, metal: 280, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, cam: { x: 2340, y: 1320 }, zoom: 1, sel: [], rohirrimSummoned: false, blackShipsTriggered: false, denethorTriggered: false, stats: makeStats() }
+    mordor: { cash: 460, metal: 260, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, bargeCooldownAt: 0, cam: { x: 5150, y: 2380 }, zoom: 1, sel: [], formation: 'line', stats: makeStats() },
+    gondor: { cash: 460, metal: 280, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, cam: { x: 2340, y: 1320 }, zoom: 1, sel: [], rohirrimSummoned: false, blackShipsTriggered: false, denethorTriggered: false, formation: 'line', stats: makeStats() }
   }
 }
 let eco = makeEco()
@@ -116,7 +116,7 @@ function getUnitById(id) { return _unitMap.get(id) || null }
 let _tickHeroes = null
 let viewRect = { x0: 0, y0: 0, x1: MW, y1: MH }
 let paused = false, mode = '', cam = { x: 5150, y: 2380 }, zoom = 1, W, H, T, B, s, drag, mouse = { x: 0, y: 0 }, rawMouse = { x: 0, y: 0 }, keys = {}
-let toast, mark, selectPulse = null, lastClick = { time: 0, id: 0, k: -1, x: 0, y: 0, side: '' }, uid = 0, base = null
+let toast, mark, formationMarks = null, selectPulse = null, lastClick = { time: 0, id: 0, k: -1, x: 0, y: 0, side: '' }, uid = 0, base = null
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -404,7 +404,7 @@ function setupBattlefield(newMode = 'mordor') {
   activeSide = newMode === 'gondor' ? 'gondor' : 'mordor'
   eco = makeEco()
   units = []; _unitMap.clear(); sel = []; shots = []; tracks = []; uid = 0; t = 0; wave = 0; next = 0
-  end = ''; endScore = null; paused = false; mode = ''; mark = null; selectPulse = null
+  end = ''; endScore = null; paused = false; mode = ''; mark = null; formationMarks = null; selectPulse = null
   lastClick = { time: 0, id: 0, k: -1, x: 0, y: 0, side: '' }; cache = ''
   if (typeof landings !== 'undefined') { landings.length = 0; tour = null }
   if (typeof blackShip !== 'undefined') blackShip = null
@@ -486,8 +486,8 @@ function setupBattlefield(newMode = 'mordor') {
     eco.gondor.cam = { x: MT.x + 120, y: MT.y + 60 }; eco.gondor.zoom = 1; eco.gondor.sel = [base]
     cam = { ...eco.mordor.cam }; zoom = 1; sel = []
     if (typeof spawnBargeLanding === 'function') {
-      spawnBargeLanding(drop1.x, drop1.y, [22, 22, 23, 23, 23, 24, 25, 25], { watch: false, autoTransform: false, firstMordor: true })
-      spawnBargeLanding(drop2.x, drop2.y, [22, 23, 23, 24, 25, 26], { watch: false, autoTransform: false, firstMordor: false })
+      spawnBargeLanding(drop1.x, drop1.y, [22, 22, 23, 23, 23, 23, 23, 24, 24, 24, 25, 25, 25], { watch: false, autoTransform: false, firstMordor: true })
+      spawnBargeLanding(drop2.x, drop2.y, [22, 23, 23, 23, 23, 24, 24, 25, 25, 26, 26], { watch: false, autoTransform: false, firstMordor: false })
     }
   }
   applyFactionTheme()
@@ -560,13 +560,14 @@ function queuedCount(side = activeSide) {
   return qGlobal + qBld
 }
 function cap(side = activeSide) {
-  const lvlBonus = (eco[side].baseLevel - 1) * 5
+  const lvl = eco[side].baseLevel || 1
+  const lvlBonus = typeof baseLevelCapBonus === 'function' ? baseLevelCapBonus(side, lvl) : (lvl - 1) * (side === 'gondor' ? 12 : 5)
   if (side === 'gondor') {
     const gates = units.filter(u => u.k === 1 && !u.build && u.h > 0).length
     const bar = units.filter(u => u.k === 3 && !u.build && u.h > 0).length
     const arc = units.filter(u => u.k === 4 && !u.build && u.h > 0).length
     const stb = units.filter(u => u.k === 5 && !u.build && u.h > 0).length
-    return 14 + gates * 6 + bar * 10 + arc * 6 + stb * 8 + lvlBonus
+    return 24 + gates * 6 + bar * 10 + arc * 6 + stb * 8 + lvlBonus
   }
   const hasCamp = units.some(u => u.k === 10 && !u.build && u.h > 0)
   const hasBarge = units.some(u => u.k === 9 && u.h > 0)
@@ -574,7 +575,7 @@ function cap(side = activeSide) {
   const foundries = units.filter(u => u.k === 13 && !u.build && u.h > 0).length
   const forges = units.filter(u => u.k === 15 && !u.build && u.h > 0).length
   const chasms = units.filter(u => u.k === 40 && !u.build && u.h > 0).length
-  return (hasCamp ? 18 : hasBarge ? 14 : 10) + pits * 10 + foundries * 8 + forges * 8 + chasms * 4 + lvlBonus
+  return (hasCamp ? 28 : hasBarge ? 24 : 16) + pits * 10 + foundries * 8 + forges * 8 + chasms * 4 + lvlBonus
 }
 
 function say(v) { $('notice').textContent = v; $('notice').hidden = false; clearTimeout(toast); toast = setTimeout(() => $('notice').hidden = true, 3000) }
@@ -697,6 +698,7 @@ function spawnFrom(producer, k) {
     pos = isFlying({ k }) ? { x: producer.x + offX, y: producer.y + offY } : accessible({ x: producer.x + offX, y: producer.y + offY })
   }
   const u = add(k, pos.x, pos.y)
+  if (isAISide(side) && D[k][3] && !isEngineer(u)) u.aiOrder = 'rally'
   if (eco[side]?.stats) eco[side].stats.trained++
   if (side === 'mordor') {
     const rx = pos.x - 58 - (u.id % 5) * 24, ry = pos.y + 28 + (u.id % 3) * 24
@@ -977,9 +979,25 @@ function tick(dt) {
       }
       let dest = u.mountedWallId ? null : u.goal
 
-      // AI combat steering
+      // AI combat steering — strictly honors coordinated rally/march/defend/assault orders from ai.js (no solo suicide trickling!)
       if (sideAI && !isEngineer(u) && speed && !u.mountedWallId) {
-        if (side === 'mordor') {
+        const order = u.aiOrder || 'rally'
+        if (order === 'rally' || order === 'march') {
+          const selfR = Math.max(range + 65, 250)
+          const local = (u.target && u.target.h > 0 && dist(u, u.target) <= selfR + 80) ? u.target : nearest(u, enemies, selfR, noMounted)
+          if (local && u.k !== 45) {
+            target = local
+            dest = null
+          } else {
+            target = null
+            dest = u.goal
+          }
+        } else if (order === 'defend') {
+          const defR = Math.max(range + 180, 520)
+          const nearDef = (u.target && u.target.h > 0) ? u.target : nearest(u, enemies, defR, noMounted)
+          target = nearDef || null
+          dest = target ? null : u.goal
+        } else if (side === 'mordor') {
           if (u.k === 45) {
             if (!u.dockedWallId && !u.siegeTargetWallId && !u.goal && typeof orderSiegeTowerNearestWall === 'function') {
               orderSiegeTowerNearestWall(u, true)
@@ -988,8 +1006,7 @@ function tick(dt) {
           } else {
             const objective = (cachedGates.length ? nearest(u, cachedGates) : null) || cachedCit
             if (objective) {
-              // Find nearest enemy skipping Citadel while Gate stands
-              let nearby = null, nearD2 = Math.max(range + 60, 240) ** 2
+              let nearby = null, nearD2 = Math.max(range + 75, 290) ** 2
               const skipBase = objective !== base
               for (let ei = 0; ei < enemies.length; ei++) {
                 const v = enemies[ei]
@@ -1000,12 +1017,12 @@ function tick(dt) {
               const reachBonus = !D[objective.k][3] ? D[objective.k][1] * .36 : 0
               const objDist = dist(u, objective)
               const inReach = objDist <= range + reachBonus
-              target = (u.k === 29 && objDist < 620) ? objective : (inReach ? objective : nearby)
+              target = (u.k === 29 && objDist < 620) ? objective : (u.target && u.target.h > 0 ? u.target : (inReach ? objective : nearby))
               dest = target ? null : u.goal || objective
             }
           }
         } else {
-          const nearby = nearest(u, enemies, u.k === 20 || isHero(u) ? 720 : Math.max(range + 150, 420), noMounted)
+          const nearby = nearest(u, enemies, Math.max(range + 160, 480), noMounted)
           if (nearby && !u.goal) target = nearby
           else if (u.target && u.target.h > 0) target = u.target
           dest = target ? null : u.goal
@@ -2679,6 +2696,18 @@ function draw(forceUI = true) {
   drawAir()
 
   if (mark && t - mark.t < .8) ellipse(mark.x, mark.y, 20, 10, 'transparent', activeSide === 'mordor' ? '#ff7a33' : '#70dcff')
+  if (formationMarks && t - formationMarks.t < 1.35) {
+    const fAge = (t - formationMarks.t) / 1.35
+    const fCol = formationMarks.side === 'mordor' ? '#ff8b42' : '#7ae8ff'
+    const fFill = formationMarks.side === 'mordor' ? 'rgba(255,122,51,0.22)' : 'rgba(112,220,255,0.22)'
+    c.save()
+    c.globalAlpha = (1 - fAge) * .85
+    for (let i = 0; i < formationMarks.pts.length; i++) {
+      const fp = formationMarks.pts[i]
+      ellipse(fp.x, fp.y, 8, 4.2, fFill, fCol)
+    }
+    c.restore()
+  }
   if (selectPulse) {
     const age = (performance.now() - selectPulse.t) / 500
     if (age >= 1) selectPulse = null
@@ -3034,7 +3063,8 @@ function hud() {
   const pCd = u && isHero(u) ? heroReady(u) : 0
   const cargoSig = u?.k === 28 ? (u.cargo?.length || 0) : u?.k === 45 ? ((u.siegeCrew?.length || 0) * 10 + (u.dockedWallId ? 1 : 0)) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0) + (typeof adjacentOpenArchSlot === 'function' && adjacentOpenArchSlot(u.wallSlotId) ? 1000 : 0)) : u?.mountedWallId ? 99 : 0
   const twSig = (u?.k === 2 || u?.k === 14) ? (u.rapidUntil > t ? 'A' : (u.rapidCd || 0) > t ? Math.ceil(u.rapidCd - t) : 'R') : ''
-  const key = [sel.map(v => v.id).join(','), mode, !!u?.build, u?.transform?.targetK || 0, side, matchMode, eco[side].baseLevel, !!eco[side].upgrade, chainSig, goodSig, heroSig, pCd, airCooldown(side) > 0 ? 1 : 0, cargoSig, twSig].join('-')
+  const formSig = (eco[side].formation || 'line') + ':' + (sel.some(v => D[v.k][3] && !isEngineer(v) && !isHero(v) && isOwned(v, side)) ? 1 : 0) + ':' + (sel.find(v => isHero(v) && isOwned(v, side))?.id || 0)
+  const key = [sel.map(v => v.id).join(','), mode, !!u?.build, u?.transform?.targetK || 0, side, matchMode, eco[side].baseLevel, !!eco[side].upgrade, chainSig, goodSig, heroSig, pCd, airCooldown(side) > 0 ? 1 : 0, cargoSig, twSig, formSig].join('-')
   if (cache === key) return
   cache = key
 
@@ -3230,9 +3260,23 @@ function hud() {
       btn('<span class="badge">Assault</span><img alt="" data-unit="45" src="' + art[45].src + '">' + (u.dockedWallId ? 'Docked on Wall' : 'Storm Outer Wall') + '<span>' + nCrew + '/15 Orcs ready</span>', () => orderSiegeTowerNearestWall(u), 'Order Trolls to push this Siege Tower against the nearest Minas Tirith outer wall and lower the drawbridge!', 'card power' + (u.dockedWallId ? ' active' : ''), !!u.dockedWallId)
     }
     // ---- HERO SPECIAL POWER CARD [Q] ----
-    if (isHero(u) && typeof HERO_INFO !== 'undefined') {
-      const info = HERO_INFO[k], cd = heroReady(u)
-      btn('<span class="badge">[Q] Power</span><img alt="" data-unit="' + k + '" src="' + art[k].src + '">' + info.powerName + '<span>' + (cd ? 'Ready ' + cd + 's' : 'READY · Click / Q') + '</span>', () => triggerHeroPowerMode(u), info.powerDesc, 'card power' + (mode === 'power' ? ' active' : ''), cd > 0)
+    const selHero = sel.find(v => isHero(v) && isOwned(v, side))
+    if (selHero && typeof HERO_INFO !== 'undefined') {
+      const hk = selHero.k, info = HERO_INFO[hk], cd = heroReady(selHero)
+      btn('<span class="badge">[Q] Power</span><img alt="" data-unit="' + hk + '" src="' + art[hk].src + '">' + info.powerName + '<span>' + (cd ? 'Ready ' + cd + 's' : 'READY · Click / Q') + '</span>', () => triggerHeroPowerMode(selHero), info.powerDesc, 'card power' + (mode === 'power' ? ' active' : ''), cd > 0)
+    }
+    // ---- TACTICAL TROOP FORMATIONS (Hero Power slot when 1 normal troop type OR mixed troop types are selected!) ----
+    const hasNormalTroops = sel.some(v => D[v.k][3] && !isEngineer(v) && !isHero(v) && isOwned(v, side))
+    if (hasNormalTroops) {
+      const curForm = getSelectionFormation(sel, side)
+      for (const fm of FORMATIONS) {
+        const active = curForm === fm.id
+        const badge = active ? '<span class="badge">Active</span>' : (fm.id === 'line' ? '<span class="badge">[V] Form</span>' : '<span class="badge">Form</span>')
+        btn(badge + formationIconSvg(fm.id, side) + fm.name + '<span>' + (active ? 'Active · [V]' : fm.sub) + '</span>',
+          () => applyFormationToSelection(fm.id),
+          fm.name + ' Formation · ' + fm.desc + ' (press [V] to cycle)',
+          'card' + (active ? ' power active' : ''))
+      }
     }
     // ---- ARCHER / HERO WALL & ARCHWAY MOUNT BUTTON [G] ----
     if (WALL_MOUNTABLE.has(k) && !u.enemy) {
@@ -3254,6 +3298,252 @@ function hud() {
   if (k !== homeK) btn(side === 'mordor' ? 'War Camp' : 'Minas Tirith', home, 'Return to Command Base')
 }
 
+// ============================================================================
+// TACTICAL TROOP FORMATIONS (Battle Line, Wedge, Shield Box & Loose Skirmish!)
+// Works seamlessly for BOTH single troop types AND mixed combined-arms selections.
+// ============================================================================
+const FORMATIONS = [
+  { id: 'line',  name: 'Battle Line', sub: 'Front / Rear', desc: 'Wide double-rank battle line · melee & shields in front, archers & siege engines behind' },
+  { id: 'wedge', name: 'Wedge',       sub: 'Spearhead',    desc: 'Pointed triangular charge spearhead · heavy vanguard leads the tip, ranged sheltered inside' },
+  { id: 'box',   name: 'Shield Box',  sub: 'Guard Core',   desc: 'Tight protective square · melee & pikemen ring the perimeter guarding archers & artillery inside' },
+  { id: 'loose', name: 'Loose',       sub: 'Anti-Siege',   desc: 'Wide staggered skirmish spread · minimizes Wall Trebuchet & Catapult AoE boulder splash' }
+]
+
+function formationIconSvg(id, side) {
+  const dark = side === 'mordor'
+  const front = dark ? '#ff9f50' : '#8cecff'
+  const rear  = dark ? '#ffdca8' : '#e6f6ff'
+  const lineC = dark ? 'rgba(255,152,72,0.45)' : 'rgba(130,225,255,0.45)'
+  let shapes = ''
+  if (id === 'line') {
+    shapes = `<path d="M50 7 L56 14 H44 Z" fill="${front}" opacity=".85"/>` +
+      `<line x1="16" y1="22" x2="84" y2="22" stroke="${lineC}" stroke-width="1.4"/>` +
+      [20, 32, 44, 56, 68, 80].map(x => `<circle cx="${x}" cy="22" r="3.4" fill="${front}"/>`).join('') +
+      [26, 38, 50, 62, 74].map(x => `<circle cx="${x}" cy="36" r="2.9" fill="${rear}"/>`).join('')
+  } else if (id === 'wedge') {
+    shapes = `<path d="M50 8 L82 40 M50 8 L18 40" stroke="${lineC}" stroke-width="1.6" fill="none"/>` +
+      `<circle cx="50" cy="11" r="3.8" fill="${front}"/>` +
+      [[38,20],[62,20],[28,29],[72,29],[19,38],[81,38]].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="3.2" fill="${front}"/>`).join('') +
+      [[50,24],[41,34],[59,34]].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="2.7" fill="${rear}"/>`).join('')
+  } else if (id === 'box') {
+    shapes = `<rect x="24" y="10" width="52" height="32" rx="2" fill="none" stroke="${lineC}" stroke-width="1.5"/>` +
+      [[24,10],[37,10],[50,10],[63,10],[76,10],[24,26],[76,26],[24,42],[37,42],[50,42],[63,42],[76,42]].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="3.0" fill="${front}"/>`).join('') +
+      [[41,22],[59,22],[41,31],[59,31]].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="2.6" fill="${rear}"/>`).join('')
+  } else {
+    shapes = [[18,13],[44,11],[72,13],[31,26],[59,25],[84,27],[16,39],[45,40],[74,39]].map(([x,y], i) =>
+      `<circle cx="${x}" cy="${y}" r="${i < 3 ? 3.2 : 2.8}" fill="${i < 3 ? front : rear}"/>`
+    ).join('')
+  }
+  return `<svg class="formIcon" viewBox="0 0 100 50" aria-hidden="true">${shapes}</svg>`
+}
+
+function formationRoleRank(u) {
+  const k = u.k
+  if (k === 21 || k === 27 || k === 46) return 3 // Rear siege artillery
+  if (k === 19 || k === 25 || k === 32 || k === 36) return 2 // Archers & ranged heroes
+  if (CAVALRY_TYPES.has(k) || k === 28 || k === 30) return 1 // Cavalry, beasts & flyers
+  return 0 // Melee infantry, shields, Trolls, Grond, Siege Towers & melee heroes
+}
+
+function getSelectionFormation(list, side = activeSide) {
+  const troops = list.filter(v => D[v.k][3] && !isEngineer(v) && isOwned(v, side))
+  if (troops.length) {
+    const first = troops[0].formation
+    if (first && troops.every(v => v.formation === first)) return first
+  }
+  return eco[side]?.formation || 'line'
+}
+
+function computeFormationSlots(group, center, dirAngle, formId) {
+  const out = new Map()
+  if (!group.length) return out
+  const fx = Math.cos(dirAngle), fy = Math.sin(dirAngle)
+  const rx = -fy, ry = fx
+  const sorted = [...group].sort((a, b) => formationRoleRank(a) - formationRoleRank(b) || D[b.k][1] - D[a.k][1] || a.id - b.id)
+  const n = sorted.length
+  const maxW = sorted.reduce((m, u) => Math.max(m, D[u.k][1]), 34)
+  const baseSp = maxW > 110 ? 86 : maxW > 70 ? 58 : 36
+  const toWorld = (u, fwd, lat) => {
+    // Apply slight 0.80 vertical isometric foreshortening so formations read cleanly in 2.5D perspective!
+    const wx = clamp(center.x + fx * fwd + rx * lat, 38, MW - 38)
+    const wy = clamp(center.y + (fy * fwd + ry * lat) * 0.82, 38, MH - 38)
+    return isFlying(u) ? { x: wx, y: wy } : accessible({ x: wx, y: wy })
+  }
+
+  if (n === 1) {
+    out.set(sorted[0], toWorld(sorted[0], 0, 0))
+    return out
+  }
+
+  const uniqueRanks = new Set(sorted.map(formationRoleRank))
+  const mixedRoles = uniqueRanks.size > 1
+
+  if (formId === 'wedge') {
+    // Classic V spearhead: heavy vanguard leads nose, melee wings fan back, ranged/artillery tucked safely inside!
+    const front = sorted.filter(u => formationRoleRank(u) <= 1)
+    const back = sorted.filter(u => formationRoleRank(u) >= 2)
+    const wingList = front.length ? front : sorted
+    const coreList = front.length ? back : []
+    const sp = baseSp * 1.04
+    const maxRing = Math.ceil((wingList.length - 1) / 2)
+    const tipFwd = maxRing * sp * 0.45
+    for (let i = 0; i < wingList.length; i++) {
+      const u = wingList[i]
+      if (i === 0) {
+        out.set(u, toWorld(u, tipFwd, 0))
+      } else {
+        const ring = Math.ceil(i / 2)
+        const sgn = (i % 2 === 1) ? -1 : 1
+        out.set(u, toWorld(u, tipFwd - ring * sp * 0.88, sgn * ring * sp * 0.86))
+      }
+    }
+    for (let i = 0; i < coreList.length; i++) {
+      const u = coreList[i]
+      const row = Math.floor(i / 3)
+      const inRow = Math.min(3, coreList.length - row * 3)
+      const col = (i % 3) - (inRow - 1) / 2
+      out.set(u, toWorld(u, tipFwd - (row + 1.8) * sp * 0.92, col * sp * 0.82))
+    }
+    return out
+  }
+
+  if (formId === 'box') {
+    const sp = baseSp * 0.90
+    if (mixedRoles) {
+      // Protective Shield Box: melee/front units form perimeter ring, ranged/artillery safely inside center!
+      const outer = sorted.filter(u => formationRoleRank(u) <= 1)
+      const inner = sorted.filter(u => formationRoleRank(u) >= 2)
+      const inCols = Math.max(1, Math.ceil(Math.sqrt(inner.length)))
+      const inRows = Math.max(1, Math.ceil(inner.length / inCols))
+      for (let i = 0; i < inner.length; i++) {
+        const u = inner[i]
+        const cI = (i % inCols) - (inCols - 1) / 2
+        const rI = Math.floor(i / inCols) - (inRows - 1) / 2
+        out.set(u, toWorld(u, -rI * sp, cI * sp))
+      }
+      const halfLat = Math.max(sp * 0.95, ((inCols + 1) * 0.5) * sp)
+      const halfFwd = Math.max(sp * 0.95, ((inRows + 1) * 0.5) * sp)
+      const perim = 4 * (halfLat + halfFwd)
+      for (let i = 0; i < outer.length; i++) {
+        const u = outer[i]
+        let s = (i / Math.max(1, outer.length)) * perim
+        let fwd = 0, lat = 0
+        if (s < 2 * halfLat) { fwd = halfFwd; lat = -halfLat + s }
+        else if ((s -= 2 * halfLat) < 2 * halfFwd) { lat = halfLat; fwd = halfFwd - s }
+        else if ((s -= 2 * halfFwd) < 2 * halfLat) { fwd = -halfFwd; lat = halfLat - s }
+        else { s -= 2 * halfLat; lat = -halfLat; fwd = -halfFwd + s }
+        out.set(u, toWorld(u, fwd, lat))
+      }
+    } else {
+      // Compact solid square phalanx for single troop type!
+      const cols = Math.ceil(Math.sqrt(n))
+      const rows = Math.ceil(n / cols)
+      for (let i = 0; i < n; i++) {
+        const u = sorted[i]
+        const rI = Math.floor(i / cols)
+        const inRow = Math.min(cols, n - rI * cols)
+        const cI = (i % cols) - (inRow - 1) / 2
+        out.set(u, toWorld(u, ((rows - 1) / 2 - rI) * sp, cI * sp))
+      }
+    }
+    return out
+  }
+
+  if (formId === 'loose') {
+    // Anti-Siege / Skirmish wide staggered checkerboard spread (~2.15x spacing!)
+    const sp = baseSp * 2.15
+    const cols = clamp(Math.ceil(Math.sqrt(n * 1.45)), 2, 7)
+    const rows = Math.ceil(n / cols)
+    for (let i = 0; i < n; i++) {
+      const u = sorted[i]
+      const rI = Math.floor(i / cols)
+      const inRow = Math.min(cols, n - rI * cols)
+      const stagger = (rI % 2 === 1) ? 0.45 : -0.15
+      const cI = (i % cols) - (inRow - 1) / 2 + stagger
+      out.set(u, toWorld(u, ((rows - 1) / 2 - rI) * sp * 0.85, cI * sp))
+    }
+    return out
+  }
+
+  // Default: 'line' (Battle Line — wide double-rank front; mixed types automatically rank melee front -> cav -> archers -> artillery!)
+  if (mixedRoles) {
+    const groups = [0, 1, 2, 3].map(rk => sorted.filter(u => formationRoleRank(u) === rk)).filter(g => g.length)
+    const rowSpecs = []
+    for (const g of groups) {
+      const maxPerRow = clamp(Math.ceil(g.length / (g.length > 8 ? 2 : 1)), 4, 9)
+      for (let off = 0; off < g.length; off += maxPerRow) {
+        rowSpecs.push(g.slice(off, off + maxPerRow))
+      }
+    }
+    const nRows = rowSpecs.length
+    for (let rI = 0; rI < nRows; rI++) {
+      const row = rowSpecs[rI]
+      const rowW = row.reduce((m, u) => Math.max(m, D[u.k][1]), 34)
+      const rSp = rowW > 110 ? 86 : rowW > 70 ? 58 : 38
+      const fwd = ((nRows - 1) / 2 - rI) * Math.max(baseSp, 44)
+      for (let c = 0; c < row.length; c++) {
+        out.set(row[c], toWorld(row[c], fwd, (c - (row.length - 1) / 2) * rSp))
+      }
+    }
+  } else {
+    const cols = clamp(Math.ceil(n / (n <= 4 ? 1 : 2)), 2, 10)
+    const rows = Math.ceil(n / cols)
+    for (let i = 0; i < n; i++) {
+      const u = sorted[i]
+      const rI = Math.floor(i / cols)
+      const inRow = Math.min(cols, n - rI * cols)
+      const cI = (i % cols) - (inRow - 1) / 2
+      out.set(u, toWorld(u, ((rows - 1) / 2 - rI) * baseSp * 1.05, cI * baseSp * 1.02))
+    }
+  }
+  return out
+}
+
+function applyFormationToSelection(formId) {
+  const side = activeSide
+  const troops = sel.filter(v => D[v.k][3] && !isEngineer(v) && isOwned(v, side) && v.h > 0)
+  if (!troops.length) return
+  eco[side].formation = formId
+  for (const v of troops) v.formation = formId
+
+  // Immediately reform selected ground troops right around their current centroid facing toward the front/enemy!
+  const groundTroops = troops.filter(v => !v.mountedWallId)
+  if (groundTroops.length) {
+    let cx = 0, cy = 0
+    for (const v of groundTroops) { cx += v.x; cy += v.y }
+    cx /= groundTroops.length; cy /= groundTroops.length
+    const center = { x: cx, y: cy }
+    const foes = units.filter(e => isHostile(groundTroops[0], e) && e.h > 0)
+    const refFoe = nearest(center, foes, 2200) || (side === 'mordor' ? citadel() : mordorCamp())
+    const dirAngle = refFoe ? Math.atan2(refFoe.y - cy, refFoe.x - cx) : (side === 'mordor' ? Math.PI : 0)
+    const slots = computeFormationSlots(groundTroops, center, dirAngle, formId)
+    const pts = []
+    for (const v of groundTroops) {
+      const pt = slots.get(v)
+      if (!pt) continue
+      v.target = null; v.boardTarget = null; v.siegeBoardTarget = null
+      v.goal = pt
+      pts.push(pt)
+    }
+    formationMarks = { pts, t, side }
+  }
+  const fm = FORMATIONS.find(f => f.id === formId)
+  say((fm ? fm.name : formId) + ' formation (' + troops.length + ' troop' + (troops.length === 1 ? '' : 's') + ')')
+  if (typeof SFX !== 'undefined') SFX.ui('order', { side })
+  cache = ''
+  hud()
+}
+
+function cycleSelectionFormation() {
+  const side = activeSide
+  if (!sel.some(v => D[v.k][3] && !isEngineer(v) && !isHero(v) && isOwned(v, side))) return false
+  const cur = getSelectionFormation(sel, side)
+  const idx = FORMATIONS.findIndex(f => f.id === cur)
+  const next = FORMATIONS[(idx + 1) % FORMATIONS.length]
+  applyFormationToSelection(next.id)
+  return true
+}
+
 function triggerTowerVolley(u) {
   if (!u || (u.rapidCd || 0) > t) return
   u.rapidUntil = t + 5.0; u.rapidCd = t + 18.0
@@ -3272,7 +3562,7 @@ function addUpgradeAndHeroCards(btn, hq, side) {
       : (nxt === 2 ? 'Gothmog' : nxt === 3 ? 'Witch-king' : 'Balrog (Flame of Udûn)')
     const reqMissing = !!(cfg.reqBuilding && !units.some(v => v.k === cfg.reqBuilding && !v.build && v.h > 0))
     const subTxt = upg ? Math.ceil(upg.left) + 's left' : reqMissing ? 'Needs ' + D[cfg.reqBuilding][0] : '◉ ' + cfg.gold + ' &nbsp; ◈ ' + cfg.iron
-    btn('<span class="badge">Lv ' + nxt + '</span><img alt="" src="' + art[hq.k].src + '">' + (upg ? 'Upgrading...' : 'Upgrade Lv ' + nxt) + '<span>' + subTxt + '</span>', () => startBaseUpgrade(side), (reqMissing ? 'Build ' + D[cfg.reqBuilding][0] + ' first · ' : '') + 'Upgrade to Level ' + nxt + ': +' + cfg.hpBonus + ' HP, faster tribute & unlocks ' + unlockLabel, 'card upgrade' + (reqMissing && !upg ? ' locked' : ''), !!upg || reqMissing)
+    btn('<span class="badge">Lv ' + nxt + '</span><img alt="" src="' + art[hq.k].src + '">' + (upg ? 'Upgrading...' : 'Upgrade Lv ' + nxt) + '<span>' + subTxt + '</span>', () => startBaseUpgrade(side), (reqMissing ? 'Build ' + D[cfg.reqBuilding][0] + ' first · ' : '') + 'Upgrade to Level ' + nxt + ': +' + cfg.hpBonus + ' HP, +' + cfg.capBonus + ' unit cap, faster tribute & unlocks ' + unlockLabel, 'card upgrade' + (reqMissing && !upg ? ' locked' : ''), !!upg || reqMissing)
   }
   // Gondor: Gimli (Lv1), Legolas (Lv2), Gandalf (Lv3). Aragorn is NEVER trained at the Citadel!
   const heroKs = side === 'gondor' ? [31, 32, 36] : [34, 35, 41]
@@ -3614,12 +3904,25 @@ function order(p, v) {
       return
     }
   }
+  // Precompute oriented tactical formation slots when moving ground troops (both single & mixed troop types!)
+  const isGroundMove = !(v && isHostile(group[0], v))
+  const moveFormTroops = isGroundMove ? group.filter(u => !isEngineer(u) && !(onFoot(u) && trenchAt(p, 38))) : []
+  let formSlots = null
+  if (moveFormTroops.length >= 2) {
+    let cx = 0, cy = 0
+    for (const u of moveFormTroops) { cx += u.x; cy += u.y }
+    cx /= moveFormTroops.length; cy /= moveFormTroops.length
+    const moveAng = Math.hypot(p.x - cx, p.y - cy) > 24 ? Math.atan2(p.y - cy, p.x - cx) : (activeSide === 'mordor' ? Math.PI : 0)
+    const formId = getSelectionFormation(moveFormTroops, activeSide)
+    formSlots = computeFormationSlots(moveFormTroops, p, moveAng, formId)
+    formationMarks = { pts: [...formSlots.values()], t, side: activeSide }
+  }
   group.forEach((u, i) => {
     u.boardTarget = null; u.siegeBoardTarget = null
     if (u.k === 45) { u.dockedWallId = null; u.dockAngle = null; u.siegeTargetWallId = null; u.siegeTargetSpot = null; u.siegePhase = null; u.bridgeSlammed = false }
     // If troop is on a wall and ordered to a street/ground destination (or ground melee foe), walk cleanly down the nearest interior stone stairs!
     if (u.mountedWallId && !(v && isHostile(u, v) && (RANGED_TYPES.has(u.k) || (v.mountedWallId && v.wallRing === u.wallRing)))) {
-      const destPt = (v && isHostile(u, v)) ? null : terrainOrder(u, p, i, group.length)
+      const destPt = (v && isHostile(u, v)) ? null : (formSlots?.get(u) || terrainOrder(u, p, i, group.length))
       startWallDescent(u, destPt, (v && isHostile(u, v)) ? v : null)
       return
     }
@@ -3633,7 +3936,7 @@ function order(p, v) {
       clearWork(u)
     }
     u.target = isEngineer(u) ? (v && (v.k === 8 || isOwned(v, activeSide)) && v !== u ? v : null) : (isHostile(u, v) ? v : null)
-    u.goal = u.target || u.mountedWallId ? null : terrainOrder(u, p, i, group.length)
+    u.goal = u.target || u.mountedWallId ? null : (formSlots?.get(u) || terrainOrder(u, p, i, group.length))
   })
   if (group.length) {
     mark = { ...p, t }
@@ -3819,6 +4122,9 @@ onkeydown = e => {
   }
   if (e.code === 'KeyG' && !e.repeat && !paused && !suppressShortcut) {
     if (sel.some(u => WALL_MOUNTABLE.has(u.k) && isOwned(u, 'gondor'))) mountNearestWall(sel)
+  }
+  if (e.code === 'KeyV' && !e.repeat && !paused && !suppressShortcut) {
+    cycleSelectionFormation()
   }
   if (e.code === 'Home') home()
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) { paused = !paused; if (typeof SFX !== 'undefined') SFX.ui('pause') } }

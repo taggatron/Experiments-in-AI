@@ -3,19 +3,35 @@
 //       Aragorn + 3 Army of the Dead clusters (Lv5 + 12:00 disguised enemy Corsair Warship!)
 // Sauron: Gothmog (Lv2 War Camp), Witch-king of Angmar (Lv3 War Camp), Balrog (Lv4 + Fiery Chasm)
 const BASE_UPGRADES = {
-  2: { gold: 220, iron: 110, time: 10, hpBonus: 550, label: 'Tier II Stronghold' },
-  3: { gold: 340, iron: 170, time: 14, hpBonus: 800, label: 'Tier III Sovereign' },
-  4: { gold: 450, iron: 225, time: 15, hpBonus: 1000, label: 'Tier IV Horns of Rohan', mordorGold: 460, mordorIron: 240, mordorTime: 16, mordorHpBonus: 1100, mordorLabel: 'Tier IV Shadow & Flame', reqBuildingMordor: 40 },
-  5: { gold: 560, iron: 290, time: 18, hpBonus: 1250, label: 'Tier V Return of the King' }
+  2: { gold: 220, iron: 110, time: 10, hpBonus: 550, capBonus: 10, mordorCapBonus: 5, label: 'Tier II Stronghold' },
+  3: { gold: 340, iron: 170, time: 14, hpBonus: 800, capBonus: 14, mordorCapBonus: 5, label: 'Tier III Sovereign' },
+  4: { gold: 450, iron: 225, time: 15, hpBonus: 1000, capBonus: 18, mordorGold: 460, mordorIron: 240, mordorTime: 16, mordorHpBonus: 1100, mordorCapBonus: 5, label: 'Tier IV Horns of Rohan', mordorLabel: 'Tier IV Shadow & Flame', reqBuildingMordor: 40 },
+  5: { gold: 560, iron: 290, time: 18, hpBonus: 1250, capBonus: 24, label: 'Tier V Return of the King' }
 }
 function maxBaseLevel(side) { return side === 'gondor' ? 5 : 4 }
 function baseUpgradeConfig(side, lvl) {
   const raw = BASE_UPGRADES[lvl]
   if (!raw) return null
-  if (side === 'mordor' && lvl === 4) {
-    return { gold: raw.mordorGold, iron: raw.mordorIron, time: raw.mordorTime, hpBonus: raw.mordorHpBonus, label: raw.mordorLabel, reqBuilding: raw.reqBuildingMordor }
+  if (side === 'mordor') {
+    return {
+      gold: raw.mordorGold ?? raw.gold,
+      iron: raw.mordorIron ?? raw.iron,
+      time: raw.mordorTime ?? raw.time,
+      hpBonus: raw.mordorHpBonus ?? raw.hpBonus,
+      capBonus: raw.mordorCapBonus ?? 5,
+      label: raw.mordorLabel ?? raw.label,
+      reqBuilding: raw.reqBuildingMordor || 0
+    }
   }
-  return { gold: raw.gold, iron: raw.iron, time: raw.time, hpBonus: raw.hpBonus, label: raw.label, reqBuilding: raw.reqBuilding || 0 }
+  return { gold: raw.gold, iron: raw.iron, time: raw.time, hpBonus: raw.hpBonus, capBonus: raw.capBonus ?? 10, label: raw.label, reqBuilding: raw.reqBuilding || 0 }
+}
+function baseLevelCapBonus(side, lvl) {
+  let sum = 0
+  for (let l = 2; l <= lvl; l++) {
+    const cfg = baseUpgradeConfig(side, l)
+    if (cfg) sum += cfg.capBonus
+  }
+  return sum
 }
 
 const HERO_INFO = {
@@ -132,7 +148,7 @@ function tickBaseUpgrades(dt) {
       const unlocked = side === 'gondor'
         ? (st.baseLevel === 2 ? 'Legolas' : st.baseLevel === 3 ? 'Gandalf the White' : st.baseLevel === 4 ? 'Éomer, Éowyn & Riders of Rohan' : (t >= 720 ? 'Aragorn & the Army of the Dead!' : 'Black Ships ready at 12:00'))
         : (st.baseLevel === 2 ? 'Gothmog' : st.baseLevel === 3 ? 'Witch-king of Angmar' : 'Balrog (Flame of Udûn)')
-      if (side === activeSide) say(D[hq.k][0] + ' Level ' + st.baseLevel + ' complete · ' + unlocked + (side === 'gondor' && st.baseLevel === 5 && t < 720 ? '' : ' unlocked!'))
+      if (side === activeSide) say(D[hq.k][0] + ' Level ' + st.baseLevel + ' complete (+' + cfg.capBonus + ' unit cap) · ' + unlocked + (side === 'gondor' && st.baseLevel === 5 && t < 720 ? '' : ' unlocked!'))
       if (typeof SFX !== 'undefined' && side === activeSide) SFX.ui('upgrade', { side })
       cache = ''
     }

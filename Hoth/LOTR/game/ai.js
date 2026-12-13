@@ -80,8 +80,7 @@ function tickAITrade(side, underSiege) {
   // Hire early road/river routes aggressively (huge ROI!), then air/heavy routes as economy scales
   for (const r of routes) {
     if (r.hired || !canRun(r)) continue
-    // First two cheap routes (90g & 145g, 0 iron!) pay for themselves fast — prioritize even while saving unless almost at upgrade cost!
-    const fastROI = r.iron === 0 && r.cost <= 150 && hiredCount < 2
+    const fastROI = (r.iron === 0 && r.cost <= 150 && hiredCount < 2) || (r.reqAir && hiredCount < 3 && eco[side].metal >= r.iron + 80)
     const nearUpgrade = st.savingFor && eco[side].cash >= st.savingFor.gold - 90
     if (fastROI && !nearUpgrade && eco[side].cash >= r.cost + 35) {
       hireRoute(r, true); return
@@ -541,11 +540,13 @@ function tickMordorAI() {
       const nTowers = mUnits.filter(u => u.k === 45).length
       const nCats = mUnits.filter(u => u.k === 46).length
       const nTrolls = mUnits.filter(u => u.k === 26).length
-      const pick = (needGrond && lvl >= 2) ? 29
-        : (nCats < 2 && lvl >= 2 && Math.random() < .45) ? 46
-        : (hasOuterWalls && nTowers < 2 && Math.random() < .48) ? 45
+      const pick = (hasOuterWalls && nTowers < 1 && st.waveNum >= 1) ? 45
+        : (nCats < 1 && lvl >= 2) ? 46
+        : (needGrond && lvl >= 2) ? 29
+        : (nCats < 2 && lvl >= 2 && Math.random() < .42) ? 46
+        : (hasOuterWalls && nTowers < 2 && Math.random() < .45) ? 45
         : (nTrolls < 3 && Math.random() < .55) ? 26
-        : (lvl >= 3 && Math.random() < .45) ? 28 : 27
+        : (lvl >= 3 && Math.random() < .48) ? 28 : 27
       if (aiCanSpend('mordor', D[pick][6], D[pick][7], combatUnits.length, underSiege)) {
         train(pick, foundry, 'mordor', true)
       }
@@ -578,7 +579,8 @@ function tickMordorAI() {
   const dirToMT = primaryObj ? { x: primaryObj.x - rallyPt.x, y: primaryObj.y - rallyPt.y } : { x: -1, y: -0.35 }
 
   if (!st.gatherStart) st.gatherStart = t
-  const staged = combatUnits.filter(u => !st.waveUnits.has(u.id))
+  // Only count units NOT already committed deep inside a prior siege as fresh rally reinforcements!
+  const staged = combatUnits.filter(u => !st.waveUnits.has(u.id) && !(u.aiOrder === 'assault' && primaryObj && dist(u, primaryObj) < 1350))
   const waveSizeGoal = Math.min(16, 8 + Math.min(3, st.waveNum) * 2 + (lvl >= 3 ? 2 : 0))
   const hasHeavyCore = staged.some(u => u.k === 26 || u.k === 28 || u.k === 29 || u.k === 45 || u.k === 46 || isHero(u))
 
@@ -586,7 +588,7 @@ function tickMordorAI() {
     const readyByCount = staged.length >= waveSizeGoal && (!foundry || hasHeavyCore || (t - st.gatherStart) > 28)
     const readyByCap = pop('mordor') >= cap('mordor') - 2 && staged.length >= 6
     const readyByTimeout = (t - st.gatherStart) >= 48 && staged.length >= 6
-    if (primaryObj && !underSiege && (readyByCount || readyByCap || readyByTimeout)) {
+    if (camp && primaryObj && !underSiege && (readyByCount || readyByCap || readyByTimeout)) {
       // LAUNCH COORDINATED MORDOR SIEGE WAVE!
       st.wavePhase = 'marching'
       st.waveNum++
@@ -663,6 +665,10 @@ function tickMordorAI() {
         const smartTgt = pickSmartCombatTarget(u, foes, 620) || primaryObj
         if (smartTgt) { u.target = smartTgt; u.goal = null }
       }
+    } else if (u.aiOrder === 'assault' && primaryObj && dist(u, primaryObj) < 1350) {
+      // Last 1-2 wounded survivors already fighting at Minas Tirith walls finish their fight instead of walking solo back across Pelennor!
+      const localFoe = pickSmartCombatTarget(u, foes, 620) || primaryObj
+      if (localFoe && u.k !== 45) { u.target = localFoe; u.goal = null }
     } else {
       // Staged reserve / newly trained reinforcements: HOLD at rallyPt (or defend War Camp together if raided!)
       if (underSiege && campThreat) {
