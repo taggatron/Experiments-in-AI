@@ -500,7 +500,7 @@ def render_cylindrical_ashlar_face(arr, r_cyl, a0, a1, elev_top, elev_bot, mat, 
 
         # TRUE 3D SCULPTED ARCHED MACHICOLATION GALLERY & STEPPED TAPERED STONE CORBEL BRACKETS!
         if add_machicolations:
-            bay_w = 12.2  # world units per corbel arch bay (exact match to 1.png & 2.png!)
+            bay_w = 11.6  # world units per corbel arch bay (1:1 synced with fine Minas Tirith scalloped merlons!)
             bay_ph = np.mod(arc_len / bay_w, 1.0)
             in_corb = (v_frac >= mach_bot * 0.18) & (v_frac <= mach_bot * 1.00)
             v_loc = (v_frac - mach_bot * 0.18) / max(1e-4, mach_bot * 0.82)  # 0 at arch crown, 1 at corbel foot
@@ -777,13 +777,13 @@ def render_3d_buttress(arr, r_cyl, a_b, e_cap, e_bot, mat, is_black, ox, oy, sc,
 
 def render_crenellated_parapet_arc(arr, r_outer, a0, a1, e_deck, mat_wall, mat_cap, is_black,
                                    ox, oy, sc, back_side=False, skip_angles=(),
-                                   par_thick=7.5, sill_h=5.8, merlon_h=11.0, merlon_arc_w=13.0, crenel_arc_w=8.5,
+                                   par_thick=6.8, sill_h=5.2, merlon_h=6.2, merlon_arc_w=9.0, crenel_arc_w=2.6,
                                    cast_walkway_shadow=True):
-    """Render a TRUE 3D continuous crenellated Gondorian parapet breastwork matching 37.png & 1.png:
-    - Solid continuous waist-high stone sill wall (zero floating teeth!)
-    - Thick 3D merlon piers with outer curved ashlar face, inner side-jamb reveals inside every crenel,
-      tiny carved vertical arrow-notch meurtriere on wide merlons, & thick overhanging beveled stone coping slabs
-    - Real directional cast shadows thrown by the sill & every merlon across the flagstone wall-walk!"""
+    """Render a TRUE 3D continuous Minas Tirith Gondorian scalloped parapet frieze:
+    - Solid continuous weathered-stone parapet breastwork sill
+    - Tightly-pitched rhythmic row of compact softly-ogival scalloped merlon teeth synced 1:1 to corbels
+    - Crisp narrow V/U embrasure notches & curved sunlit marble coping caps
+    - Real directional cast shadows thrown by the parapet across the flagstone wall-walk!"""
     r_in_par = r_outer - par_thick
     arc_total = (a1 - a0) * r_outer
     pitch = merlon_arc_w + crenel_arc_w
@@ -845,11 +845,12 @@ def render_crenellated_parapet_arc(arr, r_outer, a0, a1, e_deck, mat_wall, mat_c
         def merlon_el(t_u):
             if not is_merlon:
                 return et
-            # Smooth rounded Gondorian arched-cap merlon profile (zero sharp 90-deg box corners!)
-            e_sh = eb + (et - eb) * 0.44
-            e_pk = et + 1.35
-            dome = math.sqrt(max(0.0, 1.0 - (2.0 * t_u - 1.0) ** 2))
-            return e_sh + (e_pk - e_sh) * dome
+            # Compact rhythmic Gondorian rounded-ogival scallop tooth (matching Minas Tirith film battlements!)
+            u_c = abs(2.0 * t_u - 1.0)
+            arch = math.pow(max(0.0, 1.0 - math.pow(u_c, 1.65)), 0.62)
+            e_sh = eb + (et - eb) * 0.20
+            e_pk = et + 0.65
+            return e_sh + (e_pk - e_sh) * arch
 
         def arc_pts(r, el, rev=False, curved_top=False):
             rng_i = range(sub_n, -1, -1) if rev else range(sub_n + 1)
@@ -870,9 +871,9 @@ def render_crenellated_parapet_arc(arr, r_outer, a0, a1, e_deck, mat_wall, mat_c
             n_v = (ca, sa, 0.06)
             u_off = (a_m + math.pi) * r_o * 4.5
 
-        # Visible side-jamb reveal inside crenel gaps (up to rounded shoulder height!)
+        # Visible side-jamb reveal inside narrow crenel notches (up to scallop shoulder height)
         if is_merlon:
-            e_sh = eb + (et - eb) * 0.44
+            e_sh = eb + (et - eb) * 0.20
             p_ti0, p_to0 = pt(r_i, sa0, e_sh), pt(r_o, sa0, e_sh)
             p_bi0, p_bo0 = pt(r_i, sa0, eb), pt(r_o, sa0, eb)
             if -ty > 0.04:
@@ -902,19 +903,9 @@ def render_crenellated_parapet_arc(arr, r_outer, a0, a1, e_deck, mat_wall, mat_c
             ao_mul=0.96, aa_blur=0.28
         )
 
-        # Subtle vertical arrow-slit notch (meurtriere) carved into the center of sunlit front merlons
-        if is_merlon and not back_side and merlon_h >= 9.5:
-            p_mt = pt(r_o + 0.3, a_m, et - 2.0)
-            p_mb = pt(r_o + 0.3, a_m, eb + 2.0)
-            im_n = Image.fromarray(np.uint8(np.clip(arr, 0, 255)), 'RGBA')
-            dr_n = ImageDraw.Draw(im_n)
-            dr_n.line([p_mt, p_mb], fill=(22, 24, 28, 215), width=max(1, int(round(1.4 * sc))))
-            dr_n.line([(p_mt[0] + max(1, int(sc)), p_mt[1]), (p_mb[0] + max(1, int(sc)), p_mb[1])],
-                      fill=(235, 228, 214, 140) if not is_black else (142, 150, 162, 130), width=max(1, int(round(0.8 * sc))))
-            arr[:, :, :] = np.asarray(im_n, dtype=np.float32)
-
-        # Smooth rounded arched stone coping cap wrapping softly over the merlon crown!
-        ov = 0.85 if is_merlon else 0.4
+        # Smooth continuous Gondorian parapet frieze (no dark slits breaking the fine scalloped stone teeth)
+        # Curved arched stone coping cap wrapping softly over each sculpted merlon scallop!
+        ov = 0.65 if is_merlon else 0.35
         if is_merlon:
             # Render the rounded arched coping in smooth curved facets so sunlight rolls over the domed cap!
             for k in range(sub_n):
@@ -1895,13 +1886,13 @@ def build_mt_base(mat_white, mat_black, mat_pave, mat_marble, macro_noise):
                 fill=(244, 238, 224, 230) if not is_black else (148, 156, 168, 220), width=max(1, int(2.0 * SC)))
         arr = np.asarray(im_tmp, dtype=np.float32)
 
-        # 6. LEVEL 4 CITADEL CROWN: TRUE 3D CONTINUOUS CRENELLATED WHITE MARBLE PARAPET!
+        # 6. LEVEL 4 CITADEL CROWN: TRUE 3D FINE SCALLOPED WHITE MARBLE PARAPET!
         if wall_idx == 3:
             render_crenellated_parapet_arc(
                 arr, r_outer - 0.5, CITY_A0, CITY_A1, elev_top, mat_white, mat_marble, is_black=False,
                 ox=OX, oy=OY, sc=SC, back_side=False,
-                skip_angles=[(PROW_ANG, 0.25), (2.18, 0.24)],
-                par_thick=7.0, sill_h=4.5, merlon_h=9.0, merlon_arc_w=11.0, crenel_arc_w=7.5,
+                skip_angles=[(PROW_ANG, 0.37), (2.18, 0.24)],
+                par_thick=6.2, sill_h=4.6, merlon_h=5.8, merlon_arc_w=8.4, crenel_arc_w=2.5,
                 cast_walkway_shadow=True
             )
 
@@ -1951,11 +1942,34 @@ def build_mt_prow_stepped(mat_white, mat_pave, mat_marble, mat_granite, macro_no
     cos_a, sin_a = math.cos(PROW_ANG), math.sin(PROW_ANG)
     nx_v, ny_v = -sin_a, cos_a  # +e_v points SW (toward camera on cliff side)
 
-    def prow_hw_scalar(al):
+    cf_al = 194.0
+    R_rot = 76.0
+
+    def prow_hw_linear_scalar(al):
         return max(10.0, 56.0 * (1.0 - (al - 120.0) / 565.0))
 
-    def prow_hw_arr(al):
+    def prow_hw_linear_arr(al):
         return np.maximum(10.0, 56.0 * (1.0 - (al - 120.0) / 565.0))
+
+    def prow_hw_scalar(al):
+        lin = prow_hw_linear_scalar(al)
+        da = al - cf_al
+        if abs(da) < R_rot:
+            circ = math.sqrt(max(0.0, R_rot * R_rot - da * da))
+            k = 10.0
+            h = max(0.0, k - abs(circ - lin)) / k
+            return max(circ, lin) + h * h * k * 0.25
+        return lin
+
+    def prow_hw_arr(al):
+        lin = prow_hw_linear_arr(al)
+        da = al - cf_al
+        in_c = np.abs(da) < R_rot
+        circ = np.sqrt(np.maximum(0.0, R_rot * R_rot - da * da))
+        k = 10.0
+        h = np.maximum(0.0, k - np.abs(circ - lin)) / k
+        smax = np.maximum(circ, lin) + h * h * k * 0.25
+        return np.where(in_c, smax, lin)
 
     def terrace_elev_vec(wx, wy):
         r = np.hypot(wx, wy)
@@ -2097,7 +2111,7 @@ def build_mt_prow_stepped(mat_white, mat_pave, mat_marble, mat_granite, macro_no
     u_hi = wx_grid * cos_a + wy_hi_est * sin_a
     v_lo = wx_grid * nx_v + wy_lo_est * ny_v
     v_hi = wx_grid * nx_v + wy_hi_est * ny_v
-    cand_mask = (u_hi >= 152.0) & (u_lo <= 675.0) & (v_hi >= -65.0) & (v_lo <= 145.0)
+    cand_mask = (u_hi >= 115.0) & (u_lo <= 675.0) & (v_hi >= -100.0) & (v_lo <= 170.0)
     cy_idx, cx_idx = np.where(cand_mask)
 
     rm_rgba = np.zeros((rh, rw, 4), dtype=np.float32)
@@ -2255,8 +2269,9 @@ def build_mt_prow_stepped(mat_white, mat_pave, mat_marble, mat_granite, macro_no
         rock_rgb[:, 2] += crest_hi * 0.90
 
         # 5. STEPPED DRESSED-LIMESTONE GONDORIAN MASONRY CROWN APRON BUILT DIRECTLY INTO THE LIVING ROCK!
-        # Masonry apron extends ~19u below promenade deck, stepping cleanly onto protruding rocky crags!
-        apron_h = 18.5 + (tri_ridge(u_h / 42.0 + 0.3) - 0.5) * 4.5 - np.clip(v_h - prow_hw_arr(np.minimum(u_h, prow_tip)), 0.0, 12.0) * 0.65
+        # Taller regal curved bastion masonry drum beneath the expanded circular Court of the Fountain rotunda!
+        in_rot_zone = 1.0 - smoothstep(245.0, 275.0, u_h)
+        apron_h = (18.5 + 8.5 * in_rot_zone) + (tri_ridge(u_h / 42.0 + 0.3) - 0.5) * 4.0 - np.clip(v_h - prow_hw_arr(np.minimum(u_h, prow_tip)), 0.0, 12.0) * 0.65
         is_masonry = 1.0 - smoothstep(apron_h - 3.2, apron_h + 2.8, d_below_top)
         if np.any(is_masonry > 0.01):
             alb_w, tnx_w, tny_w, tao_w = mat_white.sample(u_h * 4.5, d_below_top * 5.2)
@@ -2297,7 +2312,7 @@ def build_mt_prow_stepped(mat_white, mat_pave, mat_marble, mat_granite, macro_no
         # Only cast shadows on Levels 1, 2 & 3 (below E_L4) near the prow footprint!
         u_m = wx_m * cos_a + wy_m * sin_a
         v_m = wx_m * nx_v + wy_m * ny_v
-        sh_zone = (zg_m < E_L4 - 4.0) & (u_m >= 165.0) & (u_m <= 668.0) & (v_m >= -35.0) & (v_m <= 135.0)
+        sh_zone = (zg_m < E_L4 - 4.0) & (u_m >= 135.0) & (u_m <= 668.0) & (v_m >= -75.0) & (v_m <= 160.0)
         sz_i = np.where(sh_zone)[0]
         if len(sz_i):
             wxs, wys, zgs = wx_m[sz_i], wy_m[sz_i], zg_m[sz_i]
@@ -2326,173 +2341,442 @@ def build_mt_prow_stepped(mat_white, mat_pave, mat_marble, mat_granite, macro_no
     arr = np.asarray(rm_im, dtype=np.float32)
 
     # ==========================================================================
-    # 3. SCULPTED 3D ARCHED MACHICOLATION CORBEL FRIEZE UNDER THE PROMENADE OVERHANG!
+    # 3. CONTINUOUS RIM GEOMETRY (CIRCULAR ROTUNDA EXPANSION + TAPERING SPINE)
+    #    & 1:1 ALIGNED ARCHED MACHICOLATION CORBEL FRIEZE!
     # ==========================================================================
+    def prow_elev_at(al):
+        # Flat stately elevation across the Court of the Fountain rotunda, then gentle rise out to Prow tip!
+        return E_L4 + 1.0 + max(0.0, (al - 256.0) / (prow_tip - 256.0)) * 4.2
+
+    def build_rim_polyline(side_sgn):
+        """Return dense (wx, wy, elev, al, ac) polyline along the circular rotunda rim & tapering spine
+        starting cleanly at the Level 4 summit wall intersection (r = 202 -> phi = 1.66 rad)."""
+        raw = []
+        # 1. Circular rotunda expansion arc (from Level 4 wall miter phi=1.78 down to spine tangent phi=0.59)
+        phi0, phi1 = 1.78, 0.59
+        n_arc = 36
+        for k in range(n_arc + 1):
+            phi = phi0 + (phi1 - phi0) * (k / n_arc)
+            al = cf_al + R_rot * math.cos(phi)
+            ac = side_sgn * R_rot * math.sin(phi)
+            raw.append((al, ac, prow_elev_at(al)))
+        # 2. Smooth tapering spine straight out to prow_tip
+        al_j = cf_al + R_rot * math.cos(phi1)
+        n_sp = 64
+        for k in range(1, n_sp + 1):
+            al = al_j + (prow_tip - al_j) * (k / n_sp)
+            ac = side_sgn * prow_hw_linear_scalar(al)
+            raw.append((al, ac, prow_elev_at(al)))
+        # Convert to world (wx, wy, el) + cumulative world arc length
+        pts = []
+        cum = 0.0
+        for i, (al, ac, el) in enumerate(raw):
+            wx = cos_a * al + nx_v * ac
+            wy = sin_a * al + ny_v * ac
+            if i > 0:
+                cum += math.hypot(wx - pts[-1][0], wy - pts[-1][1])
+            pts.append((wx, wy, el, cum, al, ac))
+        return pts
+
+    def sample_rim_at_s(pts, s_target, side_sgn):
+        """Interpolate (wx, wy, el, onx, ony, tx, ty) at world arc-length s_target along rim."""
+        s_cl = max(0.0, min(pts[-1][3], s_target))
+        lo, hi = 0, len(pts) - 1
+        while hi - lo > 1:
+            mid = (lo + hi) >> 1
+            if pts[mid][3] <= s_cl:
+                lo = mid
+            else:
+                hi = mid
+        p0, p1 = pts[lo], pts[hi]
+        seg = max(1e-6, p1[3] - p0[3])
+        f = (s_cl - p0[3]) / seg
+        wx = p0[0] + (p1[0] - p0[0]) * f
+        wy = p0[1] + (p1[1] - p0[1]) * f
+        el = p0[2] + (p1[2] - p0[2]) * f
+        # Smooth tangent from neighborhood
+        pa = pts[max(0, lo - 1)]
+        pb = pts[min(len(pts) - 1, hi + 1)]
+        tdx, tdy = pb[0] - pa[0], pb[1] - pa[1]
+        tl = max(1e-6, math.hypot(tdx, tdy))
+        tx, ty = tdx / tl, tdy / tl
+        # Outward normal: side_sgn > 0 (South) points to (-ty, tx); side_sgn < 0 (North) points to (ty, -tx)
+        onx, ony = (-ty * side_sgn, tx * side_sgn)
+        return wx, wy, el, onx, ony, tx, ty
+
+    def w2p(wx, wy, el):
+        return (ox_hi + wx * sc_hi, oy_hi + wy * RY * sc_hi - el * sc_hi)
+
+    rim_south = build_rim_polyline(+1)
+    rim_north = build_rim_polyline(-1)
+    rim_pitch = 11.4  # Matches wall bay_w = 11.6 & Minas Tirith film battlements!
+
+    # Sculpted 1:1 rhythmic arched machicolation corbel frieze curving around the southern circular
+    # rotunda expansion AND all the way down the spine to the tip!
     im_p = Image.fromarray(np.uint8(np.clip(arr, 0, 255)), 'RGBA')
     dr = ImageDraw.Draw(im_p)
-    for i in range(38):
-        f = i / 38.0
-        al = prow_base + 54.0 + (prow_tip + 14.0 - (prow_base + 54.0)) * f
-        hw = prow_hw_scalar(al) if al <= prow_tip else max(1.0, 11.0 * (1.0 - (al - prow_tip) / 20.0))
-        f_full = (al - prow_base) / 498.0
-        cp = prow_pt(al, hw, E_L4 + f_full * 7.5)
-        dr.ellipse((cp[0] - 4.0 * sc_hi, cp[1] + 2.6 * sc_hi, cp[0] + 4.0 * sc_hi, cp[1] + 12.6 * sc_hi), fill=(22, 26, 32, 228))
-        dr.rectangle((cp[0] - 5.2 * sc_hi, cp[1] + 0.8 * sc_hi, cp[0] - 1.8 * sc_hi, cp[1] + 12.2 * sc_hi), fill=(202, 198, 188, 245))
-        dr.line([(cp[0] - 1.8 * sc_hi, cp[1] + 0.8 * sc_hi), (cp[0] - 1.8 * sc_hi, cp[1] + 12.2 * sc_hi)], fill=(246, 240, 226, 215), width=max(1, SS))
-    tR_cor0 = prow_pt(prow_base + 54.0, prow_hw_scalar(prow_base + 54.0), E_L4 + 0.8)
-    dr.line([tR_cor0, tR1, tTip], fill=(82, 86, 90, 245), width=int(5.6 * sc_hi))
-    dr.line([(tR_cor0[0], tR_cor0[1] - 2 * SS), (tR1[0], tR1[1] - 2 * SS), (tTip[0], tTip[1] - 2 * SS)], fill=(246, 240, 226, 250), width=int(3.0 * sc_hi))
+    total_s_south = rim_south[-1][3]
+    n_corbels = max(6, int(round(total_s_south / rim_pitch)))
+    corbel_step = total_s_south / n_corbels
+    cor_line_pts = []
+    for i in range(n_corbels + 1):
+        wx, wy, el, onx, ony, tx, ty = sample_rim_at_s(rim_south, i * corbel_step, +1)
+        cor_line_pts.append(w2p(wx, wy, el))
+        if i < n_corbels:
+            wxm, wym, elm, _, _, _, _ = sample_rim_at_s(rim_south, (i + 0.5) * corbel_step, +1)
+            cp = w2p(wxm, wym, elm)
+            # Deep arched shadow recess + compact stepped limestone corbel bracket (exact film rhythm!)
+            dr.ellipse((cp[0] - 3.1 * sc_hi, cp[1] + 2.2 * sc_hi, cp[0] + 3.1 * sc_hi, cp[1] + 9.4 * sc_hi), fill=(24, 28, 34, 228))
+            dr.rectangle((cp[0] - 4.4 * sc_hi, cp[1] + 0.6 * sc_hi, cp[0] - 1.6 * sc_hi, cp[1] + 9.6 * sc_hi), fill=(204, 200, 190, 245))
+            dr.line([(cp[0] - 1.6 * sc_hi, cp[1] + 0.6 * sc_hi), (cp[0] - 1.6 * sc_hi, cp[1] + 9.6 * sc_hi)], fill=(246, 240, 226, 215), width=max(1, SS))
+    cor_line_pts.append(tTip)
+    dr.line(cor_line_pts, fill=(84, 88, 92, 245), width=int(4.4 * sc_hi))
+    dr.line([(p[0], p[1] - 1.8 * SS) for p in cor_line_pts], fill=(246, 240, 226, 250), width=int(2.4 * sc_hi))
     arr = np.asarray(im_p, dtype=np.float32)
 
     # ==========================================================================
-    # 4. PBR HONED FLAGSTONE PROMENADE DECK + CONTINUOUS 3D CRENELLATED PARAPETS + TIP BEACON!
+    # 4. UNIFIED CIRCULAR ROTUNDA + SPINE FLAGSTONE DECK + REALISTIC COURT OF THE FOUNTAIN!
     # ==========================================================================
-    deck_poly = [tL0, tL1, tTip, tR1, tR0]
+    # Build smooth unified deck polygon expanding into the R_rot=76 circular plaza around cf_al=194!
+    deck_north = [prow_pt(prow_base, -54.0, E_L4 + 1.0)]
+    for al_s in np.linspace(124.0, 272.0, 48):
+        deck_north.append(prow_pt(float(al_s), -prow_hw_scalar(float(al_s)), prow_elev_at(float(al_s))))
+    deck_north.append(prow_pt(prow_tip, -prow_hw_linear_scalar(prow_tip), prow_elev_at(prow_tip)))
+
+    deck_south = [prow_pt(prow_tip, prow_hw_linear_scalar(prow_tip), prow_elev_at(prow_tip))]
+    for al_s in np.linspace(272.0, 124.0, 48):
+        deck_south.append(prow_pt(float(al_s), prow_hw_scalar(float(al_s)), prow_elev_at(float(al_s))))
+    deck_south.append(prow_pt(prow_base, 54.0, E_L4 + 1.0))
+
+    deck_poly = deck_north + [tTip] + deck_south
     composite_pbr_poly(
         arr, deck_poly, mat_pave, N_geom=(0.04, 0.02, 1.0), T_u=(cos_a, sin_a, 0.0), T_v=(nx_v, ny_v, 0.0),
         uv_fn=lambda xx, yy: (
-            ((xx - ox_hi) / sc_hi * cos_a + (yy + E_L4 * sc_hi - oy_hi) / (RY * sc_hi) * sin_a) * 4.5,
-            ((xx - ox_hi) / sc_hi * nx_v + (yy + E_L4 * sc_hi - oy_hi) / (RY * sc_hi) * ny_v) * 4.5
+            ((xx - ox_hi) / sc_hi * cos_a + (yy + (E_L4 + 1.0) * sc_hi - oy_hi) / (RY * sc_hi) * sin_a) * 4.5,
+            ((xx - ox_hi) / sc_hi * nx_v + (yy + (E_L4 + 1.0) * sc_hi - oy_hi) / (RY * sc_hi) * ny_v) * 4.5
         ),
         ao_mul=1.04, aa_blur=0.35
     )
-    cL0, cR0 = prow_pt(prow_base, -22, E_L4), prow_pt(prow_base, 22, E_L4)
-    cL1, cR1 = prow_pt(prow_tip - 10, -4, E_L4 + 5), prow_pt(prow_tip - 10, 4, E_L4 + 5)
+
+    # Central marble ceremonial runner leading from the rotunda out to the Prow tip beacon
+    cL0, cR0 = prow_pt(cf_al + 44.0, -14.0, prow_elev_at(cf_al + 44.0)), prow_pt(cf_al + 44.0, 14.0, prow_elev_at(cf_al + 44.0))
+    cL1, cR1 = prow_pt(prow_tip - 10.0, -4.0, prow_elev_at(prow_tip - 10.0)), prow_pt(prow_tip - 10.0, 4.0, prow_elev_at(prow_tip - 10.0))
     composite_pbr_poly(
         arr, [cL0, cL1, cR1, cR0], mat_marble, N_geom=(0.04, 0.02, 1.0), T_u=(cos_a, sin_a, 0.0), T_v=(nx_v, ny_v, 0.0),
-        uv_fn=lambda xx, yy: (xx / sc_hi * 4.0, yy / sc_hi * 4.0), ao_mul=1.06, aa_blur=0.3
+        uv_fn=lambda xx, yy: (xx / sc_hi * 4.0, yy / sc_hi * 4.0), ao_mul=1.05, aa_blur=0.3
     )
 
-    # ---- PALATIAL COURT OF THE FOUNTAIN AT THE BASE OF THE PROW (TRIANGLE EXTENSION)! ----
-    # Positioned cleanly at al=166 directly in front of the Citadel's arched doorway (unobstructed!)
-    # with emerald grass lawn, Prow-aligned marble cross-walkways (+), circular marble curb & turquoise fountain!
-    cf_al = 166.0
-    cf_el = E_L4 + ((cf_al - prow_base) / 480.0) * 5.0
+    # ---- PALATIAL EXPANDED CIRCULAR COURT OF THE FOUNTAIN PLAZA (R_rot=76, R_garden=46) ----
+    # Radial concentric weathered white-marble courtyard pavement surrounding the realistic garden!
+    cf_el = prow_elev_at(cf_al)
     cx_f, cy_f = prow_pt(cf_al, 0.0, cf_el)
-    r_garden_w = 34.0
+    r_plaza_in = R_rot - 4.0
+    rx_p, ry_p = r_plaza_in * sc_hi, r_plaza_in * RY * sc_hi
+    plaza_m = Image.new('L', (cw_hi, ch_hi), 0)
+    ImageDraw.Draw(plaza_m).ellipse((cx_f - rx_p, cy_f - ry_p, cx_f + rx_p, cy_f + ry_p), fill=255)
+    plaza_m = plaza_m.filter(ImageFilter.GaussianBlur(radius=0.5))
+    pm = np.asarray(plaza_m, dtype=np.float32) / 255.0
+    ys_p, xs_p = np.where(pm > 0.01)
+    if len(ys_p):
+        dx_p = (xs_p - cx_f) / sc_hi
+        dy_p = (ys_p - cy_f) / (RY * sc_hi)
+        r_p = np.hypot(dx_p, dy_p)
+        ang_p = np.arctan2(dy_p, dx_p)
+        # Concentric radial stone paving blocks with real mat_pave/mat_marble texture & weathered seams
+        alb_m, tnx_m, tny_m, tao_m = mat_pave.sample(dx_p * 4.6 + 240.0, dy_p * 4.6 + 240.0)
+        alb_mb, _, _, _ = mat_marble.sample(dx_p * 3.8 + 110.0, dy_p * 3.8 + 110.0)
+        alb_pl = alb_m * 0.58 + alb_mb * 0.42
+        ring_idx = np.floor(r_p / 8.5)
+        ring_f = np.mod(r_p / 8.5, 1.0)
+        n_rad_blocks = np.maximum(12.0, np.round((r_p + 6.0) * 0.55))
+        rad_f = np.mod((ang_p + math.pi) / (2.0 * math.pi) * n_rad_blocks + ring_idx * 0.5, 1.0)
+        seam_r = smoothstep(0.0, 0.08, ring_f) * smoothstep(0.0, 0.08, 1.0 - ring_f)
+        seam_a = smoothstep(0.0, 0.06, rad_f) * smoothstep(0.0, 0.06, 1.0 - rad_f)
+        seam = np.minimum(seam_r, seam_a)
+        # Subtle warm/cool per-stone-block variation so radial paving feels hand-laid!
+        blk_hash = np.sin(ring_idx * 17.3 + np.floor((ang_p + math.pi) / (2.0 * math.pi) * n_rad_blocks) * 43.7)
+        blk_var = 0.965 + 0.045 * blk_hash
+        # Subtle decorative outer inlaid marble band at r=64..68
+        inlay = smoothstep(63.0, 64.2, r_p) * (1.0 - smoothstep(67.2, 68.4, r_p))
+        alb_pl = alb_pl * blk_var[:, None] * (0.82 + 0.18 * seam)[:, None] * (1.0 - inlay[:, None] * 0.14)
+        p_col = shade_pbr(alb_pl, tnx_m * 0.45, tny_m * 0.45, np.ones_like(tnx_m),
+                          ao=tao_m * (0.94 + 0.06 * seam), shadow=np.ones_like(tnx_m),
+                          spec_str=0.11, shininess=18.0)
+        arr[ys_p, xs_p] = alpha_over_arr(arr[ys_p, xs_p], np.clip(p_col, 0, 255), pm[ys_p, xs_p, None])
+
+    # ---- PHOTOREALISTIC COURTYARD GRASS LAWN (sampled from real meadow grass photo!) ----
+    r_garden_w = 45.5
     rx_g, ry_g = r_garden_w * sc_hi, r_garden_w * RY * sc_hi
+    pel_grass_im = Image.open(RAW_DIR / 'pelennor-ground-materials.jpg').convert('RGB')
+    pel_grass_crop = pel_grass_im.crop((8, 8, pel_grass_im.width // 2 - 8, pel_grass_im.height - 8))
+    grass_arr = np.asarray(pel_grass_crop, dtype=np.float32)
+    gh_tex, gw_tex = grass_arr.shape[:2]
+
+    # Soft cast drop-shadow from the raised marble garden curb onto the outer plaza (shifted ESE!)
+    curb_sh_m = Image.new('L', (cw_hi, ch_hi), 0)
+    sh_ox_c, sh_oy_c = 3.2 * sc_hi, 2.2 * sc_hi
+    ImageDraw.Draw(curb_sh_m).ellipse(
+        (cx_f - (r_garden_w + 3.6) * sc_hi + sh_ox_c, cy_f - (r_garden_w + 3.6) * RY * sc_hi + sh_oy_c,
+         cx_f + (r_garden_w + 3.6) * sc_hi + sh_ox_c, cy_f + (r_garden_w + 3.6) * RY * sc_hi + sh_oy_c),
+        fill=140
+    )
+    curb_sh_m = curb_sh_m.filter(ImageFilter.GaussianBlur(radius=1.8 * sc_hi))
+    csm = np.asarray(curb_sh_m, dtype=np.float32) / 255.0
+    ys_cs, xs_cs = np.where((csm > 0.01) & (arr[:, :, 3] > 30))
+    if len(ys_cs):
+        k_cs = 1.0 - csm[ys_cs, xs_cs] * 0.40
+        arr[ys_cs, xs_cs, 0] *= k_cs * 0.96
+        arr[ys_cs, xs_cs, 1] *= k_cs * 0.98
+        arr[ys_cs, xs_cs, 2] *= np.minimum(1.0, k_cs * 1.04)
+
     lawn_m = Image.new('L', (cw_hi, ch_hi), 0)
     ImageDraw.Draw(lawn_m).ellipse((cx_f - rx_g, cy_f - ry_g, cx_f + rx_g, cy_f + ry_g), fill=255)
-    lawn_m = lawn_m.filter(ImageFilter.GaussianBlur(radius=0.6))
+    lawn_m = lawn_m.filter(ImageFilter.GaussianBlur(radius=0.55))
     lm = np.asarray(lawn_m, dtype=np.float32) / 255.0
     ys_l, xs_l = np.where(lm > 0.01)
     if len(ys_l):
         dx_l = (xs_l - cx_f) / sc_hi
         dy_l = (ys_l - cy_f) / (RY * sc_hi)
         r_l = np.hypot(dx_l, dy_l)
-        n_l = sample_noise_bilinear(macro_noise, dx_l * 6.5, dy_l * 6.5)
-        n_l2 = sample_noise_bilinear(macro_noise, dx_l * 18.0, dy_l * 18.0)
-        sun_l = 0.85 + 0.28 * np.clip((dx_l / r_garden_w) * 0.5 + 0.5, 0.0, 1.0)
-        curb_ao = 1.0 - 0.34 * smoothstep(r_garden_w * 0.80, r_garden_w, r_l)
+        # Sample real photographic grass blades seamlessly at crisp courtyard scale!
+        ux_g = np.mod((dx_l * 7.2 + 310.0), gw_tex - 1).astype(np.int32)
+        vy_g = np.mod((dy_l * 7.2 + 240.0), gh_tex - 1).astype(np.int32)
+        g_raw = grass_arr[vy_g, ux_g]
+        # Grade sunlit Pelennor meadow grass gently toward lush watered Gondorian royal courtyard turf
+        g_lum = 0.299 * g_raw[:, 0] + 0.587 * g_raw[:, 1] + 0.114 * g_raw[:, 2]
         g_col = np.stack([
-            (74.0 + n_l * 13.0 + n_l2 * 8.0) * sun_l * curb_ao,
-            (110.0 + n_l * 15.0 + n_l2 * 10.0) * sun_l * curb_ao,
-            (60.0 + n_l * 9.0 + n_l2 * 5.0) * sun_l * curb_ao,
+            g_raw[:, 0] * 0.64 + g_lum * 0.06,
+            g_raw[:, 1] * 0.88 + g_lum * 0.12,
+            g_raw[:, 2] * 0.72 + g_lum * 0.06,
         ], axis=-1)
-        arr[ys_l, xs_l] = alpha_over_arr(arr[ys_l, xs_l], np.clip(g_col, 0, 255), lm[ys_l, xs_l, None] * 0.96)
+        # Natural macro organic turf variation + WNW sunlight + realistic recessed inner curb AO shadow
+        n_l = sample_noise_bilinear(macro_noise, dx_l * 5.2, dy_l * 5.2)
+        sun_l = 0.86 + 0.24 * np.clip((-dx_l * 0.72 - dy_l * 0.65) / r_garden_w * 0.5 + 0.5, 0.0, 1.0)
+        # Deeper shadow on the NW inner curb edge (cast SE into the grass!) + gentle AO around full rim
+        nw_edge = np.clip((-dx_l * 0.75 - dy_l * 0.66) / np.maximum(1.0, r_l), 0.0, 1.0)
+        curb_ao = (1.0 - 0.34 * smoothstep(r_garden_w * 0.78, r_garden_w, r_l)) * (1.0 - 0.28 * nw_edge * smoothstep(r_garden_w * 0.68, r_garden_w * 0.96, r_l))
+        # Subtle shadow cast across grass around the central fountain rim
+        fnt_ao = 1.0 - 0.30 * (1.0 - smoothstep(18.5, 24.5, r_l))
+        g_col = g_col * ((1.0 + n_l * 0.14) * sun_l * curb_ao * fnt_ao)[:, None]
+        arr[ys_l, xs_l] = alpha_over_arr(arr[ys_l, xs_l], np.clip(g_col, 0, 255), lm[ys_l, xs_l, None] * 0.98)
 
-    # Prow-aligned marble cross-walkways (+) connecting Citadel gate cleanly through the garden!
-    w_hw = 4.2
-    cross_along = [
-        prow_pt(cf_al - r_garden_w, -w_hw, cf_el),
-        prow_pt(cf_al + r_garden_w, -w_hw, cf_el),
-        prow_pt(cf_al + r_garden_w,  w_hw, cf_el),
-        prow_pt(cf_al - r_garden_w,  w_hw, cf_el),
-    ]
-    cross_perp = [
-        prow_pt(cf_al - w_hw, -r_garden_w, cf_el),
-        prow_pt(cf_al + w_hw, -r_garden_w, cf_el),
-        prow_pt(cf_al + w_hw,  r_garden_w, cf_el),
-        prow_pt(cf_al - w_hw,  r_garden_w, cf_el),
-    ]
-    for walk_pts in (cross_along, cross_perp):
+    # ---- WEATHERED CARVED WHITE-MARBLE CROSS WALKWAYS (+) WITH STONE PAVER JOINTS & GRASS SHADOWS ----
+    w_hw = 5.0
+    for is_along in (True, False):
+        if is_along:
+            walk_pts = [
+                prow_pt(cf_al - r_garden_w, -w_hw, cf_el),
+                prow_pt(cf_al + r_garden_w, -w_hw, cf_el),
+                prow_pt(cf_al + r_garden_w,  w_hw, cf_el),
+                prow_pt(cf_al - r_garden_w,  w_hw, cf_el),
+            ]
+        else:
+            walk_pts = [
+                prow_pt(cf_al - w_hw, -r_garden_w, cf_el),
+                prow_pt(cf_al + w_hw, -r_garden_w, cf_el),
+                prow_pt(cf_al + w_hw,  r_garden_w, cf_el),
+                prow_pt(cf_al - w_hw,  r_garden_w, cf_el),
+            ]
+        # Subtle raised-stone contact shadow onto adjacent grass
+        sh_w_pts = [(p[0] + 1.4 * sc_hi, p[1] + 1.1 * sc_hi) for p in walk_pts]
+        sh_wm = Image.new('L', (cw_hi, ch_hi), 0)
+        ImageDraw.Draw(sh_wm).polygon(sh_w_pts, fill=95)
+        sh_wm = sh_wm.filter(ImageFilter.GaussianBlur(radius=0.8 * sc_hi))
+        swm = np.asarray(sh_wm, dtype=np.float32) / 255.0
+        ys_ws, xs_ws = np.where(swm > 0.01)
+        if len(ys_ws):
+            arr[ys_ws, xs_ws, :3] *= (1.0 - swm[ys_ws, xs_ws] * 0.34)[:, None]
         composite_pbr_poly(
             arr, walk_pts, mat_marble, N_geom=(0.06, 0.03, 0.99), T_u=(cos_a, sin_a, 0.0), T_v=(nx_v, ny_v, 0.0),
-            uv_fn=lambda xx, yy: (xx / sc_hi * 3.8, yy / sc_hi * 3.8), ao_mul=1.08, aa_blur=0.3
+            uv_fn=lambda xx, yy: (xx / sc_hi * 4.2, yy / sc_hi * 4.2), ao_mul=1.04, aa_blur=0.28
         )
+    # Crisp carved mortar block joints & curb edge lines along the marble cross arms
     im_cf = Image.fromarray(np.uint8(np.clip(arr, 0, 255)), 'RGBA')
     dr_cf = ImageDraw.Draw(im_cf)
-    # Beveled white-marble circular garden curb
-    dr_cf.ellipse((cx_f - rx_g - 1.8 * sc_hi, cy_f - ry_g - 1.3 * sc_hi, cx_f + rx_g + 1.8 * sc_hi, cy_f + ry_g + 1.3 * sc_hi),
-                  outline=(118, 120, 118, 230), width=max(2, int(3.2 * sc_hi)))
-    dr_cf.ellipse((cx_f - rx_g, cy_f - ry_g - 0.8 * sc_hi, cx_f + rx_g, cy_f + ry_g - 0.8 * sc_hi),
-                  outline=(248, 242, 228, 245), width=max(2, int(2.0 * sc_hi)))
-    # Sculpted circular marble fountain basin & shimmering azure water right at cross center!
-    dr_cf.ellipse((cx_f - 14.5 * sc_hi, cy_f - 10.2 * sc_hi, cx_f + 14.5 * sc_hi, cy_f + 10.2 * sc_hi),
-                  fill=(220, 214, 202, 255), outline=(104, 106, 108, 235), width=max(2, int(1.8 * sc_hi)))
-    dr_cf.ellipse((cx_f - 11.4 * sc_hi, cy_f - 8.0 * sc_hi, cx_f + 11.4 * sc_hi, cy_f + 8.0 * sc_hi),
-                  fill=(242, 236, 222, 255), outline=(136, 138, 136, 235), width=max(1, int(1.5 * sc_hi)))
-    dr_cf.ellipse((cx_f - 8.8 * sc_hi, cy_f - 6.2 * sc_hi, cx_f + 8.8 * sc_hi, cy_f + 6.2 * sc_hi),
-                  fill=(56, 132, 158, 252), outline=(40, 68, 86, 210), width=max(1, int(1.2 * sc_hi)))
-    dr_cf.ellipse((cx_f - 5.2 * sc_hi, cy_f - 3.8 * sc_hi, cx_f + 6.0 * sc_hi, cy_f + 3.4 * sc_hi),
-                  fill=(108, 186, 206, 175))
-    dr_cf.ellipse((cx_f - 2.0 * sc_hi, cy_f - 1.6 * sc_hi, cx_f + 2.4 * sc_hi, cy_f + 1.4 * sc_hi),
-                  fill=(224, 248, 255, 225))
+    for d_arm in np.arange(-r_garden_w + 5.0, r_garden_w, 7.2):
+        if abs(d_arm) < 19.5:
+            continue
+        dr_cf.line([prow_pt(cf_al + d_arm, -w_hw, cf_el), prow_pt(cf_al + d_arm, w_hw, cf_el)],
+                   fill=(116, 114, 108, 130), width=max(1, int(0.8 * sc_hi)))
+        dr_cf.line([prow_pt(cf_al - w_hw, d_arm, cf_el), prow_pt(cf_al + w_hw, d_arm, cf_el)],
+                   fill=(116, 114, 108, 130), width=max(1, int(0.8 * sc_hi)))
+    for sgn_e in (-1, 1):
+        dr_cf.line([prow_pt(cf_al - r_garden_w, sgn_e * w_hw, cf_el), prow_pt(cf_al + r_garden_w, sgn_e * w_hw, cf_el)],
+                   fill=(96, 98, 94, 175), width=max(1, int(1.0 * sc_hi)))
+        dr_cf.line([prow_pt(cf_al + sgn_e * w_hw, -r_garden_w, cf_el), prow_pt(cf_al + sgn_e * w_hw, r_garden_w, cf_el)],
+                   fill=(96, 98, 94, 175), width=max(1, int(1.0 * sc_hi)))
     arr = np.asarray(im_cf, dtype=np.float32)
 
-    prow_par_start = prow_base + 54.0
-    def draw_prow_parapet(side_sgn):
-        thick = 6.8
-        sill_h, mer_h = 4.5, 8.8
-        n_face_p = (nx_v * side_sgn, ny_v * side_sgn, 0.04)
-        e_start_p = E_L4 + ((prow_par_start - prow_base) / 480.0) * 5.0
-        p0_o = prow_pt(prow_par_start, side_sgn * prow_hw_scalar(prow_par_start), e_start_p)
-        p1_o = prow_pt(prow_tip, side_sgn * prow_hw_scalar(prow_tip), E_L4 + 5)
-        p0_ot = prow_pt(prow_par_start, side_sgn * prow_hw_scalar(prow_par_start), e_start_p + sill_h)
-        p1_ot = prow_pt(prow_tip, side_sgn * prow_hw_scalar(prow_tip), E_L4 + 5 + sill_h)
-        p0_it = prow_pt(prow_par_start, side_sgn * (prow_hw_scalar(prow_par_start) - thick), e_start_p + sill_h)
-        p1_it = prow_pt(prow_tip, side_sgn * (prow_hw_scalar(prow_tip) - thick), E_L4 + 5 + sill_h)
-        composite_pbr_poly(arr, [p0_ot, p1_ot, p1_o, p0_o], mat_white, N_geom=n_face_p, T_u=(cos_a, sin_a, 0.0), T_v=(0.0, 0.0, -1.0),
-                           uv_fn=lambda xx, yy: (xx / sc_hi * 4.5, yy / sc_hi * 5.0), ao_mul=0.96, aa_blur=0.22)
-        composite_pbr_poly(arr, [p0_ot, p1_ot, p1_it, p0_it], mat_marble, N_geom=(0.06, 0.03, 0.99), T_u=(cos_a, sin_a, 0.0), T_v=(nx_v, ny_v, 0.0),
-                           uv_fn=lambda xx, yy: (xx / sc_hi * 4.0, yy / sc_hi * 4.0), ao_mul=1.06, aa_blur=0.22)
+    # ---- 3D CARVED SEGMENTED MARBLE GARDEN CURB RING (r = 45.2 .. 49.4) ----
+    curb_m = Image.new('L', (cw_hi, ch_hi), 0)
+    dr_cm = ImageDraw.Draw(curb_m)
+    dr_cm.ellipse((cx_f - (r_garden_w + 3.6) * sc_hi, cy_f - (r_garden_w + 3.6) * RY * sc_hi,
+                   cx_f + (r_garden_w + 3.6) * sc_hi, cy_f + (r_garden_w + 3.6) * RY * sc_hi), fill=255)
+    dr_cm.ellipse((cx_f - (r_garden_w - 0.4) * sc_hi, cy_f - (r_garden_w - 0.4) * RY * sc_hi,
+                   cx_f + (r_garden_w - 0.4) * sc_hi, cy_f + (r_garden_w - 0.4) * RY * sc_hi), fill=0)
+    curb_m = curb_m.filter(ImageFilter.GaussianBlur(radius=0.4))
+    cm = np.asarray(curb_m, dtype=np.float32) / 255.0
+    ys_c, xs_c = np.where(cm > 0.01)
+    if len(ys_c):
+        dx_c = (xs_c - cx_f) / sc_hi
+        dy_c = (ys_c - cy_f) / (RY * sc_hi)
+        r_c = np.hypot(dx_c, dy_c)
+        a_c = np.arctan2(dy_c, dx_c)
+        alb_cb, tnx_cb, tny_cb, tao_cb = mat_marble.sample(dx_c * 4.5 + 80.0, dy_c * 4.5 + 80.0)
+        cf_j = np.mod((a_c + math.pi) / (2.0 * math.pi) * 32.0, 1.0)
+        cb_seam = smoothstep(0.0, 0.07, cf_j) * smoothstep(0.0, 0.07, 1.0 - cf_j)
+        # Beveled coping normal tilts outward at outer edge and inward at inner edge
+        t_rad = np.clip((r_c - (r_garden_w - 0.4)) / 4.0, 0.0, 1.0)
+        bevel = (t_rad - 0.5) * 0.9
+        nx_cb = np.cos(a_c) * bevel + tnx_cb * 0.35
+        ny_cb = np.sin(a_c) * bevel + tny_cb * 0.35
+        cb_col = shade_pbr(alb_cb * (0.86 + 0.14 * cb_seam)[:, None], nx_cb, ny_cb, np.full_like(nx_cb, 0.92),
+                           ao=tao_cb * (0.90 + 0.10 * cb_seam), shadow=np.ones_like(nx_cb),
+                           spec_str=0.16, shininess=22.0)
+        arr[ys_c, xs_c] = alpha_over_arr(arr[ys_c, xs_c], np.clip(cb_col, 0, 255), cm[ys_c, xs_c, None])
 
-        step_al = 22.0
-        sub_m = 10
-        for al in np.arange(prow_par_start + 8.0, prow_tip - 8.0, step_al):
-            al0, al1 = float(al), float(al + 12.8)
-            def prow_mer_pt(t_u, is_inner=False, is_base=False):
-                ak = al0 + (al1 - al0) * t_u
-                fk = (ak - prow_base) / 480.0
-                ek = E_L4 + fk * 5.0 + sill_h
-                if not is_base:
-                    dome = math.sqrt(max(0.0, 1.0 - (2.0 * t_u - 1.0) ** 2))
-                    ek += mer_h * 0.44 + (mer_h * 0.56 + 1.1) * dome
-                hwk = prow_hw_scalar(ak) - (thick if is_inner else 0.0)
-                return prow_pt(ak, side_sgn * hwk, ek)
+    # ---- SCULPTED MULTI-TIER MARBLE FOUNTAIN POOL & CENTRAL WHITE TREE PLANTER ISLAND ----
+    # Outer fountain basin coping (r=14.6..20.4), reflective azure water (r=6.8..14.6), central stone & loam island (r<=6.8)
+    fnt_r_out, fnt_r_wat, fnt_r_isl = 20.4, 14.6, 6.8
+    fnt_m = Image.new('L', (cw_hi, ch_hi), 0)
+    ImageDraw.Draw(fnt_m).ellipse((cx_f - fnt_r_out * sc_hi, cy_f - fnt_r_out * RY * sc_hi,
+                                   cx_f + fnt_r_out * sc_hi, cy_f + fnt_r_out * RY * sc_hi), fill=255)
+    fnt_m = fnt_m.filter(ImageFilter.GaussianBlur(radius=0.45))
+    fm = np.asarray(fnt_m, dtype=np.float32) / 255.0
+    ys_f, xs_f = np.where(fm > 0.01)
+    if len(ys_f):
+        dx_f = (xs_f - cx_f) / sc_hi
+        dy_f = (ys_f - cy_f) / (RY * sc_hi)
+        r_f = np.hypot(dx_f, dy_f)
+        a_f = np.arctan2(dy_f, dx_f)
+        alb_fn, tnx_fn, tny_fn, tao_fn = mat_marble.sample(dx_f * 5.0 + 180.0, dy_f * 5.0 + 180.0)
+        # 1. Sculpted marble basin coping wall (r = 14.6 .. 20.4)
+        fj = np.mod((a_f + math.pi) / (2.0 * math.pi) * 20.0, 1.0)
+        f_seam = smoothstep(0.0, 0.08, fj) * smoothstep(0.0, 0.08, 1.0 - fj)
+        t_rim = np.clip((r_f - fnt_r_wat) / (fnt_r_out - fnt_r_wat), 0.0, 1.0)
+        bev_f = (t_rim - 0.5) * 1.15
+        rim_col = shade_pbr(alb_fn * (0.88 + 0.12 * f_seam)[:, None],
+                            np.cos(a_f) * bev_f + tnx_fn * 0.3, np.sin(a_f) * bev_f + tny_fn * 0.3,
+                            np.full_like(r_f, 0.90), ao=tao_fn * (0.90 + 0.10 * f_seam),
+                            shadow=np.ones_like(r_f), spec_str=0.18, shininess=24.0)
+        # 2. Reflective slate-turquoise fountain water with subtle concentric ripples & caustic glints!
+        rip = np.sin(r_f * 2.1 + a_f * 2.0) * 0.5 + np.cos(r_f * 3.8 - a_f * 3.0) * 0.35
+        wat_sh = 0.72 + 0.28 * smoothstep(fnt_r_isl, fnt_r_wat - 1.5, r_f) * (1.0 - 0.45 * smoothstep(fnt_r_wat - 2.6, fnt_r_wat, r_f))
+        nw_wsh = 1.0 - 0.36 * np.clip((-dx_f * 0.75 - dy_f * 0.65) / np.maximum(1.0, r_f), 0.0, 1.0) * smoothstep(fnt_r_wat - 4.2, fnt_r_wat, r_f)
+        glint = np.clip((dx_f * 0.55 + dy_f * 0.45) / fnt_r_wat + 0.25 + rip * 0.35, 0.0, 1.0) ** 3.2
+        wat_col = np.stack([
+            (46.0 + 34.0 * rip * 0.22 + 120.0 * glint) * wat_sh * nw_wsh,
+            (108.0 + 38.0 * rip * 0.22 + 115.0 * glint) * wat_sh * nw_wsh,
+            (126.0 + 32.0 * rip * 0.22 + 105.0 * glint) * wat_sh * nw_wsh,
+        ], axis=-1)
+        # 3. Central carved marble & dark mossy-loam tree planter island (r <= 6.8) for White Tree roots!
+        isl_rim = smoothstep(fnt_r_isl - 2.1, fnt_r_isl - 0.8, r_f)
+        n_soil = sample_noise_bilinear(macro_noise, dx_f * 9.0, dy_f * 9.0)
+        soil_col = np.stack([
+            78.0 + n_soil * 18.0,
+            82.0 + n_soil * 16.0,
+            58.0 + n_soil * 12.0,
+        ], axis=-1) * (0.78 + 0.22 * (1.0 - smoothstep(0.0, fnt_r_isl - 1.5, r_f)))[:, None]
+        isl_stone = shade_pbr(alb_fn, np.cos(a_f) * 0.45, np.sin(a_f) * 0.45, np.full_like(r_f, 0.90),
+                              ao=tao_fn, shadow=np.ones_like(r_f), spec_str=0.14, shininess=18.0)
+        isl_col = soil_col * (1.0 - isl_rim[:, None]) + isl_stone * isl_rim[:, None]
 
-            # Side end-jamb up to rounded shoulder
-            e_sh1 = E_L4 + ((al1 - prow_base) / 480.0) * 5.0 + sill_h + mer_h * 0.44
-            hw1 = prow_hw_scalar(al1)
-            q_bo1 = prow_pt(al1, side_sgn * hw1, E_L4 + ((al1 - prow_base) / 480.0) * 5.0 + sill_h)
-            q_bi1 = prow_pt(al1, side_sgn * (hw1 - thick), E_L4 + ((al1 - prow_base) / 480.0) * 5.0 + sill_h)
-            q_so1 = prow_pt(al1, side_sgn * hw1, e_sh1)
-            q_si1 = prow_pt(al1, side_sgn * (hw1 - thick), e_sh1)
-            composite_pbr_poly(arr, [q_si1, q_so1, q_bo1, q_bi1], mat_white, N_geom=(cos_a, sin_a, 0.05), T_u=(nx_v, ny_v, 0.0), T_v=(0.0, 0.0, -1.0),
-                               uv_fn=lambda xx, yy: (xx / sc_hi * 4.5, yy / sc_hi * 5.0), ao_mul=0.92, aa_blur=0.22)
+        # Blend cleanly across basin zones
+        w_wat = 1.0 - smoothstep(fnt_r_wat - 0.6, fnt_r_wat + 0.4, r_f)
+        w_isl = 1.0 - smoothstep(fnt_r_isl - 0.5, fnt_r_isl + 0.5, r_f)
+        fnt_rgb = rim_col * (1.0 - w_wat[:, None]) + wat_col * w_wat[:, None]
+        fnt_rgb = fnt_rgb * (1.0 - w_isl[:, None]) + isl_col * w_isl[:, None]
+        arr[ys_f, xs_f] = alpha_over_arr(arr[ys_f, xs_f], np.clip(fnt_rgb, 0, 255), fm[ys_f, xs_f, None])
 
-            # Smooth rounded-arch front masonry face
-            top_f = [prow_mer_pt(k / sub_m, is_inner=(side_sgn < 0), is_base=False) for k in range(sub_m + 1)]
-            bot_f = [prow_mer_pt(k / sub_m, is_inner=(side_sgn < 0), is_base=True) for k in range(sub_m, -1, -1)]
-            composite_pbr_poly(arr, top_f + bot_f, mat_white,
-                               N_geom=n_face_p if side_sgn > 0 else (-n_face_p[0], -n_face_p[1], 0.06),
-                               T_u=(cos_a, sin_a, 0.0), T_v=(0.0, 0.0, -1.0),
-                               uv_fn=lambda xx, yy: (xx / sc_hi * 4.5, yy / sc_hi * 5.0), ao_mul=0.96, aa_blur=0.24)
+    # ==========================================================================
+    # 5. UNIFIED FINE MINAS TIRITH SCALLOPED PARAPET WRAPPING AROUND THE CIRCULAR
+    #    EXPANSION AND DOWN BOTH SIDES OF THE SPINE!
+    # ==========================================================================
+    def draw_rim_parapet(rim_pts, side_sgn):
+        thick = 6.2
+        sill_h, mer_h = 4.6, 5.8
+        total_s = rim_pts[-1][3]
+        n_bays = max(6, int(round(total_s / rim_pitch)))
+        ds_bay = total_s / n_bays
+        mer_frac = 0.77  # Tightly pitched Gondorian scalloped frieze matching reference!
+        sub_m = 8
 
-            # Curved domed marble coping cap wrapping over the rounded merlon crown!
+        def mer_el_off(t_u):
+            u_c = abs(2.0 * t_u - 1.0)
+            arch = math.pow(max(0.0, 1.0 - math.pow(u_c, 1.65)), 0.62)
+            return mer_h * 0.20 + (mer_h * 0.80 + 0.6) * arch
+
+        # 5A. Continuous solid white-stone parapet sill breastwork along entire curved + straight rim
+        sill_steps = max(24, n_bays)
+        for i in range(sill_steps):
+            s0 = total_s * (i / sill_steps)
+            s1 = total_s * ((i + 1) / sill_steps)
+            wx0, wy0, el0, onx0, ony0, tx0, ty0 = sample_rim_at_s(rim_pts, s0, side_sgn)
+            wx1, wy1, el1, onx1, ony1, tx1, ty1 = sample_rim_at_s(rim_pts, s1, side_sgn)
+            onx, ony = 0.5 * (onx0 + onx1), 0.5 * (ony0 + ony1)
+            tx, ty = 0.5 * (tx0 + tx1), 0.5 * (ty0 + ty1)
+            # Outer or inner vertical face depending on camera facing
+            if side_sgn > 0:
+                vf = [w2p(wx0, wy0, el0 + sill_h), w2p(wx1, wy1, el1 + sill_h), w2p(wx1, wy1, el1), w2p(wx0, wy0, el0)]
+                nv = (onx, ony, 0.05)
+            else:
+                ix0, iy0 = wx0 - onx0 * thick, wy0 - ony0 * thick
+                ix1, iy1 = wx1 - onx1 * thick, wy1 - ony1 * thick
+                vf = [w2p(ix0, iy0, el0 + sill_h), w2p(ix1, iy1, el1 + sill_h), w2p(ix1, iy1, el1), w2p(ix0, iy0, el0)]
+                nv = (-onx, -ony, 0.06)
+            composite_pbr_poly(arr, vf, mat_white, N_geom=nv, T_u=(tx, ty, 0.0), T_v=(0.0, 0.0, -1.0),
+                               uv_fn=lambda xx, yy: (xx / sc_hi * 4.5, yy / sc_hi * 5.0), ao_mul=0.96, aa_blur=0.20)
+            # Top sill coping cap
+            top_q = [w2p(wx0, wy0, el0 + sill_h), w2p(wx1, wy1, el1 + sill_h),
+                     w2p(wx1 - onx1 * thick, wy1 - ony1 * thick, el1 + sill_h),
+                     w2p(wx0 - onx0 * thick, wy0 - ony0 * thick, el0 + sill_h)]
+            composite_pbr_poly(arr, top_q, mat_marble, N_geom=(0.06, 0.03, 0.99), T_u=(tx, ty, 0.0), T_v=(onx, ony, 0.0),
+                               uv_fn=lambda xx, yy: (xx / sc_hi * 4.0, yy / sc_hi * 4.0), ao_mul=1.05, aa_blur=0.20)
+
+        # 5B. Fine tightly-spaced Gondorian scalloped merlon teeth sorted back-to-front in screen Y!
+        bays = []
+        for i in range(n_bays):
+            sb0 = i * ds_bay
+            sb1 = sb0 + ds_bay
+            sm0 = sb0 + ds_bay * (1.0 - mer_frac) * 0.5
+            sm1 = sb1 - ds_bay * (1.0 - mer_frac) * 0.5
+            _, wym, _, _, _, _, _ = sample_rim_at_s(rim_pts, 0.5 * (sm0 + sm1), side_sgn)
+            bays.append((wym, sm0, sm1))
+        bays.sort(key=lambda t: t[0])
+
+        for _, sm0, sm1 in bays:
+            wxm, wym, elm, onxm, onym, txm, tym = sample_rim_at_s(rim_pts, 0.5 * (sm0 + sm1), side_sgn)
+
+            def m_pt(t_u, is_inner=False, is_base=False):
+                sk = sm0 + (sm1 - sm0) * t_u
+                wxk, wyk, elk, onxk, onyk, _, _ = sample_rim_at_s(rim_pts, sk, side_sgn)
+                if is_inner:
+                    wxk -= onxk * thick
+                    wyk -= onyk * thick
+                eh = elk + sill_h - 0.3 if is_base else elk + sill_h + mer_el_off(t_u)
+                return w2p(wxk, wyk, eh)
+
+            # Vertical front/inner scalloped stone face
+            is_in_face = (side_sgn < 0)
+            top_f = [m_pt(k / sub_m, is_inner=is_in_face, is_base=False) for k in range(sub_m + 1)]
+            bot_f = [m_pt(k / sub_m, is_inner=is_in_face, is_base=True) for k in range(sub_m, -1, -1)]
+            nv_m = (-onxm, -onym, 0.06) if is_in_face else (onxm, onym, 0.06)
+            composite_pbr_poly(arr, top_f + bot_f, mat_white, N_geom=nv_m, T_u=(txm, tym, 0.0), T_v=(0.0, 0.0, -1.0),
+                               uv_fn=lambda xx, yy: (xx / sc_hi * 4.5, yy / sc_hi * 5.0), ao_mul=0.96, aa_blur=0.20)
+
+            # Curved sunlit marble coping cap rolling over each scalloped merlon crown!
             for k in range(sub_m):
                 t0, t1 = k / sub_m, (k + 1) / sub_m
                 tm = 0.5 * (t0 + t1)
-                quad = [prow_mer_pt(t0, False, False), prow_mer_pt(t1, False, False),
-                        prow_mer_pt(t1, True, False), prow_mer_pt(t0, True, False)]
-                sl_t = (2.0 * tm - 1.0) * 0.55
-                n_cap = (0.06 + cos_a * sl_t, 0.03 + sin_a * sl_t, max(0.58, math.sqrt(max(0.1, 1.0 - sl_t * sl_t))))
-                composite_pbr_poly(arr, quad, mat_marble, N_geom=n_cap,
-                                   T_u=(cos_a, sin_a, 0.0), T_v=(nx_v, ny_v, 0.0),
-                                   uv_fn=lambda xx, yy: (xx / sc_hi * 4.0, yy / sc_hi * 4.0), ao_mul=1.08, aa_blur=0.20)
+                quad = [m_pt(t0, False, False), m_pt(t1, False, False),
+                        m_pt(t1, True, False), m_pt(t0, True, False)]
+                sl_t = (2.0 * tm - 1.0) * 0.52
+                n_cap = (0.06 + txm * sl_t, 0.03 + tym * sl_t, max(0.58, math.sqrt(max(0.1, 1.0 - sl_t * sl_t))))
+                composite_pbr_poly(arr, quad, mat_marble, N_geom=n_cap, T_u=(txm, tym, 0.0), T_v=(onxm, onym, 0.0),
+                                   uv_fn=lambda xx, yy: (xx / sc_hi * 4.0, yy / sc_hi * 4.0), ao_mul=1.08, aa_blur=0.18)
 
-    draw_prow_parapet(-1)
-    draw_prow_parapet(+1)
+    draw_rim_parapet(rim_north, -1)
+    draw_rim_parapet(rim_south, +1)
 
     # Sculpted stone prow-tip finial plinth & Gondorian golden beacon brazier!
     p_tip_b = prow_pt(prow_tip + 10, 0, E_L4 + 6)
@@ -2736,7 +3020,7 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
         render_crenellated_parapet_arc(
             arr, r_out - 0.5, s0, s1, e_top, mat_wall, mat_cap, is_black=dark,
             ox=ox_hi, oy=oy_hi, sc=sc_hi, back_side=True, skip_angles=treb_skip,
-            par_thick=7.5, sill_h=5.5, merlon_h=11.0, merlon_arc_w=13.5, crenel_arc_w=8.5,
+            par_thick=6.6, sill_h=5.0, merlon_h=6.0, merlon_arc_w=9.0, crenel_arc_w=2.6,
             cast_walkway_shadow=False
         )
         draw_radial_walkway_arc(s0, s1)
@@ -2773,12 +3057,12 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
     if math.sin(a_mid) < -0.05:
         draw_interior_stair(a_mid)
 
-    # 6. CONTINUOUS 3D CRENELLATED PARAPET BREASTWORK ALONG SOUTHERN CREST (+ ANGLED MERLON SHADOWS ON WALKWAY!)
+    # 6. CONTINUOUS 3D FINE SCALLOPED PARAPET FRIEZE ALONG SOUTHERN CREST (+ MERLON SHADOWS ON WALKWAY!)
     for s0, s1 in south_arcs:
         render_crenellated_parapet_arc(
             arr, r_out - 0.5, s0, s1, e_top, mat_wall, mat_cap, is_black=dark,
             ox=ox_hi, oy=oy_hi, sc=sc_hi, back_side=False, skip_angles=treb_skip,
-            par_thick=7.8, sill_h=5.8, merlon_h=11.5, merlon_arc_w=13.5, crenel_arc_w=8.5,
+            par_thick=6.8, sill_h=5.2, merlon_h=6.2, merlon_arc_w=9.0, crenel_arc_w=2.6,
             cast_walkway_shadow=True
         )
 

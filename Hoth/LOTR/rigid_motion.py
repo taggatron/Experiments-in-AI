@@ -314,7 +314,10 @@ class RigidBipedRig:
         self.art = source.convert('RGBA')
         self.w, self.h = self.art.size
         self.unit = np.array([self.w / 100.0, self.h / 100.0], dtype=float)
-        self._build_walk_layers()
+        if kind == '26':
+            self._build_troll_walk_layers()
+        else:
+            self._build_walk_layers()
         self.action_spec = ACTION_SWING_SPECS.get(kind)
         if self.action_spec:
             self._build_action_layers()
@@ -418,6 +421,188 @@ class RigidBipedRig:
         self.upper_body = erase_mask(self.art, remove_from_upper)
         self.pelvis = 0.5 * (self.legs[0]['hip'] + self.legs[1]['hip'])
 
+    def _build_troll_walk_layers(self):
+        """Pixel-exact anatomical segmentation for Battle Troll (26.png, 380x399):
+        - Keeps 100% of warhammer, both hands, gauntlets & fur loincloth cleanly attached to upper_body
+        - Removes 100% of both legs (including the entire far heel & both feet) from upper_body -> zero floating shards
+        - Extends solid troll-skin upper thigh caps smoothly behind the loincloth & left hand so hip rotation never opens gaps
+        - Splits both legs strictly at true knee & ankle joints with intact single-piece clawed feet (zero split toes!)."""
+        w, h = self.w, self.h
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        src_arr = np.asarray(self.art, dtype=np.float32)
+
+        # 1. Exact upper-body protective silhouette covering warhammer, right hand, belly, fur loincloth,
+        #    left armored hand/fingers, and spiked hammer pommel (NEVER stolen by thighs!)
+        upper_protect = poly_mask_arr((w, h), [self._pt(p) for p in [
+            (0, 0), (100, 0), (100, 77), (85, 75), (81, 69), (74, 68),
+            (69, 63), (66, 63), (67, 70.5), (61, 72.5), (54.5, 67.5),
+            (53.5, 58.5), (49.5, 53.5), (44.0, 52.0), (0, 52.0),
+        ]], blur=1.0)
+
+        # Clean full-region masks for each leg strictly outside upper_protect (guarantees zero heel shards left behind!)
+        far_region = poly_mask_arr((w, h), [self._pt(p) for p in [
+            (43, 51), (58, 53), (67, 68), (68, 86), (42, 86),
+        ]], blur=1.0) * (1.0 - upper_protect)
+
+        near_region = poly_mask_arr((w, h), [self._pt(p) for p in [
+            (65, 59), (87, 65), (89, 100), (66, 100),
+        ]], blur=1.0) * (1.0 - upper_protect)
+
+        # Exact anatomical joints in % coords verified against 26.png:
+        far_hip = self._pt((53.5, 57.5))
+        far_knee = self._pt((50.5, 67.5))
+        far_ank = self._pt((57.5, 76.0))
+        far_toe = self._pt((46.0, 80.5))
+
+        near_hip = self._pt((71.8, 62.0))
+        near_knee = self._pt((73.2, 74.2))
+        near_ank = self._pt((78.2, 88.2))
+        near_toe = self._pt((75.5, 96.2))
+
+        def fill_thigh_cap(clean_leg_img, hip_pt, knee_pt, cap_r, visible_mask):
+            """Keep real painted thigh pixels untouched and add only a tight, narrow, skin-matched hip socket plug
+            strictly inside the upper hip bone so hip rotation never opens a notch behind the hand/loincloth
+            and NEVER protrudes outside the thigh contour!"""
+            cap_m = capsule_mask((w, h), hip_pt, knee_pt, cap_r, cap_r * 0.90, blur=1.0)
+            # Tight inner socket cylinder only (radius 0.62*cap_r strictly around hip -> upper-mid thigh)
+            mid_pt = hip_pt + (knee_pt - hip_pt) * 0.45
+            socket_m = capsule_mask((w, h), hip_pt, mid_pt, cap_r * 0.62, cap_r * 0.56, blur=1.2)
+            hidden = np.clip(socket_m * upper_protect, 0.0, 1.0)
+            layer = apply_mask(clean_leg_img, cap_m)
+            if np.any(hidden > 0.10):
+                vis_th = (cap_m > 0.35) & (visible_mask > 0.5) & (src_arr[:, :, 3] > 180)
+                mean_rgb = np.median(src_arr[vis_th, :3], axis=0) * 0.94 if np.any(vis_th) else np.array([86.0, 86.0, 84.0], dtype=np.float32)
+                la = np.asarray(layer, dtype=np.float32)
+                fill_a = hidden * (1.0 - la[:, :, 3] / 255.0)
+                out_a = np.clip(la[:, :, 3] + fill_a * 255.0, 0.0, 255.0)
+                w_old = la[:, :, 3:4] / np.maximum(1e-4, out_a[:, :, None])
+                la[:, :, :3] = la[:, :, :3] * w_old + mean_rgb[None, None, :] * (1.0 - w_old)
+                la[:, :, 3] = out_a
+                layer = Image.fromarray(np.uint8(np.clip(la, 0, 255)), 'RGBA')
+            return layer
+
+        far_clean = apply_mask(self.art, far_region)
+        near_clean = apply_mask(self.art, near_region)
+
+        # ---- FAR LEG SEGMENTS (clean knee & ankle circular hinge overlaps, 100% intact foot + heel!) ----
+        far_thigh = fill_thigh_cap(far_clean, far_hip, far_knee, w * 0.082, far_region)
+        far_thigh = apply_mask(far_thigh, 1.0 - np.clip((yy - (far_knee[1] + w * 0.042)) / 3.0, 0.0, 1.0))
+        # Far shin: strictly knee -> ankle with smooth rounded knee cap & clipped cleanly above foot arch!
+        far_ank_ball = np.clip((w * 0.048 - np.hypot(xx - far_ank[0], yy - far_ank[1])) / 2.2 + 0.5, 0.0, 1.0)
+        far_shin_m = capsule_mask((w, h), far_knee, far_ank, w * 0.068, w * 0.058, blur=1.2)
+        far_shin_m *= (1.0 - np.clip((yy - (far_ank[1] + h * 0.004)) / 2.5, 0.0, 1.0))
+        far_toe_excl = np.clip(((far_ank[0] - w * 0.052) - xx) / 2.5, 0.0, 1.0) * np.clip((yy - (far_ank[1] - h * 0.028)) / 2.5, 0.0, 1.0)
+        far_shin = apply_mask(far_clean, far_shin_m * (1.0 - far_toe_excl))
+        # Far foot: ENTIRE foot from toes to heel + smooth ankle ball overlap!
+        far_foot_m = np.maximum(
+            poly_mask_arr((w, h), [self._pt(p) for p in [(42, 74.8), (67, 74.0), (67, 85.5), (42, 85.5)]], blur=1.2),
+            far_ank_ball * 0.95
+        )
+        far_foot = apply_mask(far_clean, far_foot_m)
+
+        # ---- NEAR LEG SEGMENTS (thigh trimmed cleanly into knee socket; kneecap owned by shin; intact 4-toed foot!) ----
+        near_thigh = fill_thigh_cap(near_clean, near_hip, near_knee, w * 0.086, near_region)
+        near_thigh = apply_mask(near_thigh, 1.0 - np.clip((yy - (near_knee[1] + w * 0.032)) / 3.2, 0.0, 1.0))
+        near_ank_ball = np.clip((w * 0.056 - np.hypot(xx - near_ank[0], yy - near_ank[1])) / 2.5 + 0.5, 0.0, 1.0)
+        near_shin_m = capsule_mask((w, h), near_knee, near_ank, w * 0.076, w * 0.070, blur=1.2)
+        near_shin_m *= (1.0 - np.clip((yy - (near_ank[1] + h * 0.012)) / 3.0, 0.0, 1.0))
+        near_shin = apply_mask(near_clean, near_shin_m)
+        near_foot_m = np.maximum(
+            np.clip((yy - (near_ank[1] - h * 0.014)) / 3.0, 0.0, 1.0),
+            near_ank_ball * 0.92
+        )
+        near_foot = apply_mask(near_clean, near_foot_m)
+
+        self.legs = [
+            {
+                'thigh': far_thigh, 'shin': far_shin, 'boot': far_foot,
+                'hip': far_hip, 'knee': far_knee, 'ank': far_ank, 'toe': far_toe,
+                'l1': float(np.linalg.norm(far_knee - far_hip)),
+                'l2': float(np.linalg.norm(far_ank - far_knee)),
+                'offset': 0.5,
+            },
+            {
+                'thigh': near_thigh, 'shin': near_shin, 'boot': near_foot,
+                'hip': near_hip, 'knee': near_knee, 'ank': near_ank, 'toe': near_toe,
+                'l1': float(np.linalg.norm(near_knee - near_hip)),
+                'l2': float(np.linalg.norm(near_ank - near_knee)),
+                'offset': 0.0,
+            },
+        ]
+        self.back_cloak = None
+        self.pendulum = None
+        self.upper_body = erase_mask(self.art, np.clip(far_region + near_region, 0.0, 1.0))
+        self.pelvis = 0.5 * (far_hip + near_hip)
+
+    def _render_troll_walk(self, phase: float, place_rigid, canvas) -> Image.Image:
+        """Natural, heavy, proud lumbering Olog-hai Battle Troll gait (zero straight-leg lock, zero frog-squat, zero crossing!):
+        - Pelvis drops into a subtle natural walking flex (+0.8%..+2.5% h) so BOTH legs stay comfortably inside rigid 2-link IK reach
+        - Non-crossing side-by-side 3/4-perspective stride columns keep both massive legs cleanly separated & balanced
+        - Authoritative heavy side-to-side shoulder roll & stomp absorption right after each giant foot plants"""
+        d = -1.0  # Battle Troll faces left
+        a = TAU * phase
+        # Heavy double-frequency stomp bob: absorbs weight right after contact (0.08/0.58), rises proudly over stance (0.33/0.83)
+        bob_pct = 1.65 + 0.85 * cos(2.0 * a - 0.48)
+        bob_px = bob_pct * (self.h / 100.0)
+        # Lumbering weight transfer over the planted stance leg (right leg 0.0..0.5, left leg 0.5..1.0)
+        sway_px = 1.7 * (self.w / 100.0) * sin(a + 0.35)
+        tilt_rad = np.deg2rad(-0.9 + 2.2 * sin(a + 0.35))
+        body_shift = np.array([sway_px, bob_px])
+
+        out = canvas()
+        fwd_req = 6.6 * self.w / 100.0
+        back_req = 6.6 * self.w / 100.0
+        lift_req = 3.5 * self.h / 100.0
+        bend_sign = 1.0  # Forward-left knee bend
+
+        for idx, leg in enumerate(self.legs):
+            hip_rest, knee_rest, ank_rest = leg['hip'], leg['knee'], leg['ank']
+            l1, l2 = leg['l1'], leg['l2']
+            hip_now = self.pelvis + body_shift + rot2(tilt_rad) @ (hip_rest - self.pelvis)
+            ground_y = ank_rest[1]
+
+            min_hip_y = hip_rest[1] + 0.75 * (self.h / 100.0)
+            dy_max = max(2.0, ground_y - min_hip_y)
+            max_reach_x = sqrt(max(16.0, ((l1 + l2) * 0.990) ** 2 - dy_max * dy_max))
+
+            # Keep each foot centered cleanly in its own 3/4-view stance lane so feet NEVER cross
+            # and knees flex strictly within natural anatomical muscle geometry!
+            if idx == 0:
+                step_cx = 0.48 * hip_rest[0] + 0.52 * ank_rest[0]
+                fwd_x = float(np.clip(step_cx + d * (5.6 * self.w / 100.0), hip_rest[0] - max_reach_x, hip_rest[0] + max_reach_x))
+                back_x = float(np.clip(step_cx - d * (6.2 * self.w / 100.0), hip_rest[0] - max_reach_x, hip_rest[0] + max_reach_x))
+            else:
+                step_cx = 0.52 * hip_rest[0] + 0.48 * ank_rest[0]
+                fwd_x = float(np.clip(step_cx + d * fwd_req, hip_rest[0] - max_reach_x, hip_rest[0] + max_reach_x))
+                back_x = float(np.clip(step_cx - d * back_req, hip_rest[0] - max_reach_x, hip_rest[0] + max_reach_x))
+
+            p = (phase + leg['offset']) % 1.0
+            if p < 0.62:
+                u = p / 0.62
+                fx = fwd_x + (back_x - fwd_x) * u
+                fy = ground_y
+                boot_pitch = d * smooth_keys(u, [0.0, 0.14, 0.78, 1.0], [-0.08, 0.0, 0.0, 0.13])
+            else:
+                q = (p - 0.62) / 0.38
+                u_sw = 0.5 - 0.5 * cos(pi * q)
+                fx = back_x + (fwd_x - back_x) * u_sw
+                fy = ground_y - lift_req * (sin(pi * q) ** 1.45)
+                boot_pitch = d * smooth_keys(q, [0.0, 0.35, 0.80, 1.0], [0.13, 0.08, -0.08, -0.08])
+
+            ank_target = np.array([fx, fy])
+            knee_now, ank_now = solve_2link_ik(hip_now, ank_target, l1, l2, bend_sign)
+
+            ang_thigh = segment_angle(hip_rest, knee_rest, hip_now, knee_now)
+            ang_shin = segment_angle(knee_rest, ank_rest, knee_now, ank_now)
+
+            # Composite thigh -> shin (with kneecap) -> intact clawed foot (strictly rigid, zero squish!)
+            out.alpha_composite(place_rigid(leg['thigh'], hip_rest, hip_now, ang_thigh))
+            out.alpha_composite(place_rigid(leg['shin'], knee_rest, knee_now, ang_shin))
+            out.alpha_composite(place_rigid(leg['boot'], ank_rest, ank_now, boot_pitch))
+
+        out.alpha_composite(place_rigid(self.upper_body, self.pelvis, self.pelvis + body_shift, tilt_rad))
+        return out
+
     def _build_action_layers(self):
         ac = self.action_spec
         w, h = self.w, self.h
@@ -436,6 +621,8 @@ class RigidBipedRig:
         self.act_body = body
 
     def render_walk(self, phase: float, place_rigid, canvas) -> Image.Image:
+        if self.kind == '26':
+            return self._render_troll_walk(phase, place_rigid, canvas)
         sp = self.spec
         d = sp['dir']
         a = TAU * phase
@@ -652,6 +839,8 @@ class RigidQuadrupedRig:
         self.body_piv = self._pt(sp['body_piv'])
 
     def render_walk(self, phase: float, place_rigid, canvas) -> Image.Image:
+        if self.kind == '26':
+            return self._render_troll_walk(phase, place_rigid, canvas)
         sp = self.spec
         d = sp['dir']
         a = TAU * phase

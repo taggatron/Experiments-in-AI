@@ -24,7 +24,8 @@ const mtArt = {
   gateDoorL: img('gate_door_l.png'),
   gateDoorR: img('gate_door_r.png'),
   wtBlack: img('wt_wall_black.png'),
-  wtWhite: img('wt_wall_white.png')
+  wtWhite: img('wt_wall_white.png'),
+  whiteTree: img('white_tree.png')
 }
 let mtPats = null
 function getMtPatterns(ctx) {
@@ -246,7 +247,13 @@ function mtProwCoords(p) {
 }
 function mtProwHalfW(along) {
   const f = clamp((along - 120) / 485, 0, 1)
-  return 56 * (1 - f * 0.80)
+  const lin = 56 * (1 - f * 0.80)
+  const da = along - 194
+  if (Math.abs(da) < 76) {
+    const circ = Math.sqrt(Math.max(0, 76 * 76 - da * da))
+    return Math.max(lin, circ)
+  }
+  return lin
 }
 function isOnProwDeck(p) {
   const { along, across } = mtProwCoords(p)
@@ -976,6 +983,27 @@ function drawMinasTirithProw() {
   } else {
     c.drawImage(src, wx, wy, ww, wh)
   }
+}
+function drawWhiteTreeOfGondor() {
+  if (!mtArt.whiteTree.naturalWidth) return
+  const al = 194, elev = 277.2
+  const wx = MT.x + Math.cos(MT.prowAng) * al
+  const wy = MT.y + Math.sin(MT.prowAng) * al * MT.ry
+  const sy = wy - elev
+  const h = 104, w = h * (mtArt.whiteTree.naturalWidth / mtArt.whiteTree.naturalHeight)
+  c.save()
+  // Soft dappled ESE cast shadow across the fountain water, marble cross & courtyard grass
+  c.fillStyle = 'rgba(18, 26, 30, 0.30)'
+  c.beginPath()
+  c.ellipse(wx + 19, sy + 6, 32, 13.5, 0.22, 0, Math.PI * 2)
+  c.fill()
+  c.fillStyle = 'rgba(14, 20, 22, 0.36)'
+  c.beginPath()
+  c.ellipse(wx + 3, sy + 2.5, 12.5, 6, 0, 0, Math.PI * 2)
+  c.fill()
+  // Grounded White Tree of Gondor rising cleanly out of the central planter island (roots sit at sy + 8)
+  paintSprite(c, mtArt.whiteTree, wx - w * 0.5, sy - h + 9, w, h)
+  c.restore()
 }
 function drawOsgiliathRuin(r) {
   const im = osgArt[r.kind]; if (!im?.naturalWidth) return

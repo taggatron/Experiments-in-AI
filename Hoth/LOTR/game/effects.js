@@ -732,29 +732,160 @@ function drawExplosions() {
   c.restore()
 }
 
-// Atmospheric drifting Pelennor sunlight dust & Mordor volcanic embers (batched into 2 draw calls!)
-const EMBERS = Array.from({ length: 60 }, (_, i) => {
-  const s1 = Math.sin(i * 127.1 + 1.7) * 43758.5453
-  const s2 = Math.sin(i * 269.5 + 3.1) * 28471.3719
-  return { x: s1 - Math.floor(s1), y: s2 - Math.floor(s2), sp: 14 + (i % 7) * 4.5, sz: 1.1 + (i % 4) * .48, warm: i % 3 !== 0 }
+// Atmospheric drifting Mordor volcanic ash flakes, smoldering cinders & wind-streaked sparks!
+// Precomputes irregular multi-vertex flake polygons, 3D tumble phases & flicker harmonics once (zero GC per frame).
+const EMBERS = Array.from({ length: 72 }, (_, i) => {
+  const hash = (k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v) }
+  const depth = 0.50 + hash(3) * 0.95 // 0.50 distant -> 1.45 foreground
+  const roll = hash(4)
+  // 0 = irregular tumbling volcanic ash flake, 1 = wind-streaked glowing spark sliver, 2 = smoldering dark cinder with burning edge
+  const kind = roll < 0.44 ? 0 : roll < 0.84 ? 1 : 2
+  const nVerts = kind === 1 ? 5 : 6 + (i % 2)
+  const verts = []
+  for (let v = 0; v < nVerts; v++) {
+    const ang = (v / nVerts) * Math.PI * 2 + (hash(10 + v) - 0.5) * 0.48
+    // Elongated asymmetric cinder/flake silhouette (never circular!)
+    const rx = (kind === 1 ? 2.4 + hash(20 + v) * 1.4 : 1.15 + hash(20 + v) * 0.85) * (0.55 + hash(30 + v) * 0.72)
+    const ry = (kind === 1 ? 0.34 + hash(40 + v) * 0.28 : 0.42 + hash(40 + v) * 0.52) * (0.55 + hash(50 + v) * 0.65)
+    verts.push([Math.cos(ang) * rx, Math.sin(ang) * ry])
+  }
+  return {
+    x: hash(1), y: hash(2), depth, kind, verts,
+    vx: (20 + hash(5) * 28) * depth,
+    vy: (6 + hash(6) * 11) * depth,
+    sz: (kind === 1 ? 1.05 + hash(7) * 1.05 : 1.35 + hash(7) * 1.55) * (0.68 + depth * 0.44),
+    ph: hash(8) * Math.PI * 2,
+    ph2: hash(9) * Math.PI * 2,
+    spinSpd: (hash(11) - 0.5) * (kind === 1 ? 1.4 : 3.4),
+    tumbleSpd: 1.4 + hash(12) * 3.1,
+    flickSpd: 2.2 + hash(13) * 5.2,
+    ashTone: hash(14),
+    streak: 2.0 + hash(15) * 2.8,
+  }
 })
+
+let _emberGlowSprite = null
+function getEmberGlowSprite() {
+  if (_emberGlowSprite) return _emberGlowSprite
+  const cv = document.createElement('canvas')
+  cv.width = cv.height = 32
+  const g = cv.getContext('2d')
+  const rg = g.createRadialGradient(16, 16, 0, 16, 16, 16)
+  rg.addColorStop(0, 'rgba(255, 226, 152, 0.92)')
+  rg.addColorStop(0.28, 'rgba(255, 136, 46, 0.48)')
+  rg.addColorStop(0.65, 'rgba(210, 62, 18, 0.14)')
+  rg.addColorStop(1, 'rgba(180, 40, 10, 0)')
+  g.fillStyle = rg
+  g.fillRect(0, 0, 32, 32)
+  _emberGlowSprite = cv
+  return cv
+}
+
 function drawEmbers(d) {
+  const glow = getEmberGlowSprite()
   c.save()
   c.setTransform(d, 0, 0, d, 0, 0)
-  for (let pass = 0; pass < 2; pass++) {
-    const isWarm = pass === 0
-    c.globalAlpha = isWarm ? .42 : .24
-    c.fillStyle = isWarm ? '#ffae52' : '#d8d4c8'
-    c.beginPath()
-    for (let i = 0; i < EMBERS.length; i++) {
-      const e = EMBERS[i]
-      if (e.warm !== isWarm) continue
-      const px = ((e.x * W - t * e.sp * 1.2) % W + W) % W
-      const py = ((e.y * H + t * e.sp * .55 + Math.sin(t * 1.5 + e.x * 20) * 14) % H + H) % H
-      c.moveTo(px + e.sz, py)
-      c.arc(px, py, e.sz, 0, Math.PI * 2)
+  for (let i = 0; i < EMBERS.length; i++) {
+    const e = EMBERS[i]
+    // Multi-octave wind-gust drift coming from Mordor (off right edge of screen)
+    const gustX = Math.sin(t * 0.65 + e.ph) * 18 + Math.cos(t * 1.55 + e.ph2) * 6
+    const gustY = Math.sin(t * 1.15 + e.ph) * 16 + Math.cos(t * 2.35 + e.ph2) * 5
+    const px = ((e.x * W - t * e.vx + gustX) % (W + 32) + (W + 32)) % (W + 32) - 16
+    const py = ((e.y * H + t * e.vy + gustY) % (H + 32) + (H + 32)) % (H + 32) - 16
+
+    // Instantaneous wind velocity angle for organic streak alignment
+    const ivx = -e.vx + Math.cos(t * 0.65 + e.ph) * 11.7 - Math.sin(t * 1.55 + e.ph2) * 9.3
+    const ivy = e.vy + Math.cos(t * 1.15 + e.ph) * 18.4 - Math.sin(t * 2.35 + e.ph2) * 11.8
+    const velAng = Math.atan2(ivy, ivx)
+    const tumble = 0.26 + 0.74 * Math.abs(Math.cos(t * e.tumbleSpd + e.ph))
+    const depthAlpha = 0.55 + 0.45 * Math.min(1, e.depth)
+
+    if (e.kind === 0) {
+      // Irregular tumbling volcanic ash flake (asymmetric burnt cinder chip, never circular)
+      const rot = e.ph + t * e.spinSpd
+      const ca = Math.cos(rot), sa = Math.sin(rot)
+      const sx = e.sz, sy = e.sz * tumble
+      c.globalCompositeOperation = 'source-over'
+      c.globalAlpha = (0.16 + 0.20 * tumble) * depthAlpha
+      c.fillStyle = e.ashTone < 0.35 ? '#8e8a80' : e.ashTone < 0.72 ? '#bdb8ab' : '#dad4c6'
+      c.beginPath()
+      const vs = e.verts
+      for (let v = 0; v < vs.length; v++) {
+        const lx = vs[v][0] * sx, ly = vs[v][1] * sy
+        const wx = px + lx * ca - ly * sa, wy = py + lx * sa + ly * ca
+        if (v === 0) c.moveTo(wx, wy); else c.lineTo(wx, wy)
+      }
+      c.closePath()
+      c.fill()
+    } else if (e.kind === 1) {
+      // Wind-streaked glowing Mordor ember spark: tapered asymmetric sliver + flickering soft ember bloom!
+      const fSin = Math.sin(t * e.flickSpd + e.ph)
+      const heat = 0.34 + 0.66 * (0.5 + 0.5 * fSin * Math.cos(t * e.flickSpd * 0.47 + e.ph2))
+      const ang = velAng + Math.sin(t * e.spinSpd + e.ph) * 0.18
+      const ca = Math.cos(ang), sa = Math.sin(ang)
+
+      // 1. Soft directional warm bloom halo (only flares when ember heats up in the wind!)
+      const gRad = e.sz * (2.6 + heat * 2.2)
+      c.globalCompositeOperation = 'lighter'
+      c.globalAlpha = (0.14 + heat * 0.34) * depthAlpha
+      c.drawImage(glow, px - gRad, py - gRad, gRad * 2, gRad * 2)
+
+      // 2. Tapered trailing wind-wisp tail behind the spark
+      const tailLen = e.sz * e.streak * (0.85 + heat * 0.65)
+      const tx = px - ca * tailLen, ty = py - sa * tailLen
+      c.globalAlpha = (0.20 + heat * 0.32) * depthAlpha
+      c.strokeStyle = heat > 0.65 ? '#ff9d44' : '#d65822'
+      c.lineWidth = Math.max(0.65, e.sz * 0.42)
+      c.beginPath(); c.moveTo(px + ca * e.sz * 0.7, py + sa * e.sz * 0.7); c.lineTo(tx, ty); c.stroke()
+
+      // 3. Irregular jagged hot cinder splinter core (never a circle!)
+      c.globalCompositeOperation = 'source-over'
+      c.globalAlpha = (0.48 + heat * 0.44) * depthAlpha
+      c.fillStyle = heat > 0.76 ? '#ffe8a8' : heat > 0.48 ? '#ff9c3c' : '#d85620'
+      c.beginPath()
+      const vs = e.verts, sx = e.sz * 0.85, sy = e.sz * (0.65 + 0.35 * tumble)
+      for (let v = 0; v < vs.length; v++) {
+        const lx = vs[v][0] * sx, ly = vs[v][1] * sy
+        const wx = px + lx * ca - ly * sa, wy = py + lx * sa + ly * ca
+        if (v === 0) c.moveTo(wx, wy); else c.lineTo(wx, wy)
+      }
+      c.closePath()
+      c.fill()
+    } else {
+      // Smoldering dark charred volcanic flake with a tiny flickering glowing-orange burning corner!
+      const rot = e.ph + t * e.spinSpd
+      const ca = Math.cos(rot), sa = Math.sin(rot)
+      const sx = e.sz * 1.1, sy = e.sz * (0.42 + 0.58 * tumble)
+      const heat = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(t * e.flickSpd + e.ph2), 2)
+
+      // Dark charred flake body
+      c.globalCompositeOperation = 'source-over'
+      c.globalAlpha = (0.28 + 0.22 * tumble) * depthAlpha
+      c.fillStyle = '#3a342e'
+      c.beginPath()
+      const vs = e.verts
+      for (let v = 0; v < vs.length; v++) {
+        const lx = vs[v][0] * sx, ly = vs[v][1] * sy
+        const wx = px + lx * ca - ly * sa, wy = py + lx * sa + ly * ca
+        if (v === 0) c.moveTo(wx, wy); else c.lineTo(wx, wy)
+      }
+      c.closePath()
+      c.fill()
+
+      // Glowing smoldering edge along the flake's leading corner
+      const ex = px + vs[0][0] * sx * ca - vs[0][1] * sy * sa
+      const ey = py + vs[0][0] * sx * sa + vs[0][1] * sy * ca
+      const ex2 = px + vs[1][0] * sx * ca - vs[1][1] * sy * sa
+      const ey2 = py + vs[1][0] * sx * sa + vs[1][1] * sy * ca
+      const gRad = e.sz * (1.8 + heat * 1.6)
+      c.globalCompositeOperation = 'lighter'
+      c.globalAlpha = 0.28 * heat * depthAlpha
+      c.drawImage(glow, ex - gRad, ey - gRad, gRad * 2, gRad * 2)
+      c.globalAlpha = (0.45 + 0.45 * heat) * depthAlpha
+      c.strokeStyle = heat > 0.65 ? '#ffc462' : '#ff6822'
+      c.lineWidth = Math.max(0.8, e.sz * 0.46)
+      c.beginPath(); c.moveTo(ex, ey); c.lineTo(ex2, ey2); c.stroke()
     }
-    c.fill()
   }
   c.restore()
 }

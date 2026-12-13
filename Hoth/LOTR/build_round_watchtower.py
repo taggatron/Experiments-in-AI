@@ -255,14 +255,15 @@ def render_circular_merlons(arr, cx, y_sill, rx_out, rx_in, merlon_h, n_merlons,
         items.append((math.sin(a_mid), a_mid))
     items.sort(key=lambda t: t[0])
 
-    half_da = (math.pi / n_merlons) * 0.62
+    half_da = (math.pi / n_merlons) * 0.78
     sub_n = 8
     for _, a_mid in items:
         a0, a1 = a_mid - half_da, a_mid + half_da
         def m_h(t_u):
-            # Smooth rounded arched merlon crown matching curved Minas Tirith walls!
-            dome = math.sqrt(max(0.0, 1.0 - (2.0 * t_u - 1.0) ** 2))
-            return merlon_h * (0.44 + 0.66 * dome)
+            # Fine Gondorian rounded-ogival scallop tooth matching Minas Tirith film battlements!
+            u_c = abs(2.0 * t_u - 1.0)
+            arch = math.pow(max(0.0, 1.0 - math.pow(u_c, 1.65)), 0.62)
+            return merlon_h * (0.28 + 0.78 * arch)
 
         pts_o_top = [(cx + math.cos(a0 + (a1 - a0) * (k / sub_n)) * rx_out,
                       y_sill - m_h(k / sub_n) + math.sin(a0 + (a1 - a0) * (k / sub_n)) * ry_out)
@@ -599,13 +600,13 @@ def render_round_watchtower(mat_white, mat_pave, mat_marble, slate_pack, wall_in
     y_par_top = y_shaft_top - 13.5 * sc
     render_cylinder(
         arr, cx, y_par_top, y_par_bot, rx_par, rx_up * 1.03, mat_white, sc,
-        machicolation_h=12.5, mach_count=14,
+        machicolation_h=12.5, mach_count=20,
         grime_str=0.05, cap_mat=mat_pave, draw_top_cap=True,
     )
 
     # ---- E. BACK CIRCULAR PARAPET MERLONS (behind belfry lantern!) ----
     render_circular_merlons(arr, cx, y_par_top + 1.2 * sc, rx_par, rx_par * 0.80,
-                            9.5 * sc, 12, mat_white, mat_marble, sc, front_only=False)
+                            6.4 * sc, 20, mat_white, mat_marble, sc, front_only=False)
 
     # ---- F. RECESSED CIRCULAR STONE BELFRY LANTERN ----
     rx_bel = rx_up * 0.63
@@ -625,7 +626,7 @@ def render_round_watchtower(mat_white, mat_pave, mat_marble, slate_pack, wall_in
 
     # ---- H. FRONT CIRCULAR PARAPET MERLONS (drawn IN FRONT of belfry!) ----
     render_circular_merlons(arr, cx, y_par_top + 1.2 * sc, rx_par, rx_par * 0.80,
-                            9.5 * sc, 12, mat_white, mat_marble, sc, front_only=True)
+                            6.4 * sc, 20, mat_white, mat_marble, sc, front_only=True)
 
     im_hi = Image.fromarray(np.uint8(np.clip(arr, 0, 255)), 'RGBA')
     return im_hi.resize((lo_w, lo_h), Image.Resampling.LANCZOS)

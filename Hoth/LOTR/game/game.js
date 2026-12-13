@@ -1980,6 +1980,11 @@ function draw(forceUI = true) {
   if (hasMtInView && typeof drawMinasTirithProw === 'function') {
     const py = (typeof MT !== 'undefined' ? MT.y : 1070) + 240
     lowerItems.push({ isProw: true, y: py, _sortY: py })
+    if (typeof drawWhiteTreeOfGondor === 'function') {
+      const tx = MT.x + Math.cos(MT.prowAng) * 194
+      const ty = MT.y + Math.sin(MT.prowAng) * 194 * MT.ry
+      summitItems.push({ isWhiteTree: true, x: tx, y: ty })
+    }
   }
 
   lowerItems.sort((a, b) => a._sortY - b._sortY)
@@ -1996,9 +2001,12 @@ function draw(forceUI = true) {
   }
   if (typeof drawWallAndTrebGuides === 'function') drawWallAndTrebGuides()
 
-  // Draw Level 4 Citadel Summit (Tower of Ecthelion + heroes/troops on Summit & Jutting Prow Deck!)
-  for (let i = 0; i < summitItems.length; i++) shadow(summitItems[i])
-  for (let i = 0; i < summitItems.length; i++) sprite(summitItems[i])
+  // Draw Level 4 Citadel Summit (Tower of Ecthelion + White Tree of Gondor + heroes/troops on Summit & Jutting Prow Deck!)
+  for (let i = 0; i < summitItems.length; i++) if (!summitItems[i].isWhiteTree) shadow(summitItems[i])
+  for (let i = 0; i < summitItems.length; i++) {
+    if (summitItems[i].isWhiteTree) drawWhiteTreeOfGondor()
+    else sprite(summitItems[i])
+  }
 
   drawSalvage()
   if (typeof drawProjectiles === 'function') drawProjectiles()
