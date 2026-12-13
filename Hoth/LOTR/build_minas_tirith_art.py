@@ -74,21 +74,21 @@ MT_CITY_SLOTS = [
 ]
 
 WALL_SLOTS = [
-    {'id': 'w1_ne', 'lvl': 1, 'rIn': 718, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0': -0.79, 'a1': -0.14, 'dark': False, 'trebA': -0.44, 'banner': True,  'join0': False, 'join1': True},
-    {'id': 'w1_e',  'lvl': 1, 'rIn': 718, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0': -0.10, 'a1':  0.41, 'dark': False, 'trebA':  0.18, 'banner': True,  'join0': True,  'join1': True},
-    {'id': 'w1_se', 'lvl': 1, 'rIn': 718, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0':  0.71, 'a1':  1.26, 'dark': False, 'trebA':  0.96, 'banner': True,  'join0': True,  'join1': True},
-    {'id': 'w1_s',  'lvl': 1, 'rIn': 718, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0':  1.30, 'a1':  1.96, 'dark': False, 'trebA':  1.62, 'banner': False, 'join0': True,  'join1': True},
-    {'id': 'w1_sw', 'lvl': 1, 'rIn': 718, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0':  2.00, 'a1':  2.69, 'dark': False, 'trebA':  None,  'banner': False, 'join0': True,  'join1': False},
+    {'id': 'w1_ne', 'lvl': 1, 'rIn': 696, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0': -0.79, 'a1': -0.14, 'dark': False, 'trebA': -0.44, 'banner': True,  'join0': False, 'join1': True,  'stairs': [-0.65, -0.25]},
+    {'id': 'w1_e',  'lvl': 1, 'rIn': 696, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0': -0.10, 'a1':  0.41, 'dark': False, 'trebA':  0.18, 'banner': True,  'join0': True,  'join1': True,  'stairs': [-0.01,  0.34]},
+    {'id': 'w1_se', 'lvl': 1, 'rIn': 696, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0':  0.71, 'a1':  1.26, 'dark': False, 'trebA':  0.96, 'banner': True,  'join0': True,  'join1': True,  'stairs': [ 0.81,  1.15]},
+    {'id': 'w1_s',  'lvl': 1, 'rIn': 696, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0':  1.30, 'a1':  1.96, 'dark': False, 'trebA':  1.62, 'banner': False, 'join0': True,  'join1': True,  'stairs': [ 1.43,  1.83]},
+    {'id': 'w1_sw', 'lvl': 1, 'rIn': 696, 'rOut': 774, 'eBot': 0.0,   'eDeck': E_L1, 'eTop': E_L1_WALL, 'a0':  2.00, 'a1':  2.69, 'dark': False, 'trebA':  None,  'banner': False, 'join0': True,  'join1': False, 'stairs': [ 2.14,  2.36,  2.58]},
 
-    {'id': 'w2_ne', 'lvl': 2, 'rIn': 522, 'rOut': 562, 'eBot': 46.0,  'eDeck': E_L2, 'eTop': E_L2_WALL, 'a0': -0.79, 'a1': -0.25, 'dark': False, 'trebA':  None,  'banner': False, 'join0': False, 'join1': False},
-    {'id': 'w2_e',  'lvl': 2, 'rIn': 522, 'rOut': 562, 'eBot': 46.0,  'eDeck': E_L2, 'eTop': E_L2_WALL, 'a0':  0.09, 'a1':  0.42, 'dark': False, 'trebA':  0.24, 'banner': True,  'join0': False, 'join1': False},
-    {'id': 'w2_se', 'lvl': 2, 'rIn': 522, 'rOut': 562, 'eBot': 46.0,  'eDeck': E_L2, 'eTop': E_L2_WALL, 'a0':  0.72, 'a1':  1.42, 'dark': False, 'trebA':  1.06, 'banner': True,  'join0': False, 'join1': True},
-    {'id': 'w2_s',  'lvl': 2, 'rIn': 522, 'rOut': 562, 'eBot': 46.0,  'eDeck': E_L2, 'eTop': E_L2_WALL, 'a0':  1.46, 'a1':  2.09, 'dark': False, 'trebA':  None,  'banner': False, 'join0': True,  'join1': False},
-    {'id': 'w2_sw', 'lvl': 2, 'rIn': 522, 'rOut': 562, 'eBot': 46.0,  'eDeck': E_L2, 'eTop': E_L2_WALL, 'a0':  2.43, 'a1':  2.69, 'dark': False, 'trebA':  None,  'banner': False, 'join0': False, 'join1': False},
+    {'id': 'w2_ne', 'lvl': 2, 'rIn': 522, 'rOut': 562, 'eBot': 46.0,  'eDeck': E_L2, 'eTop': E_L2_WALL, 'a0': -0.79, 'a1': -0.25, 'dark': False, 'trebA':  None,  'banner': False, 'join0': False, 'join1': False, 'stairs': [-0.64, -0.37]},
+    {'id': 'w2_e',  'lvl': 2, 'rIn': 522, 'rOut': 562, 'eBot': 46.0,  'eDeck': E_L2, 'eTop': E_L2_WALL, 'a0':  0.09, 'a1':  0.42, 'dark': False, 'trebA':  0.24, 'banner': True,  'join0': False, 'join1': False, 'stairs': [ 0.13,  0.36]},
+    {'id': 'w2_se', 'lvl': 2, 'rIn': 522, 'rOut': 562, 'eBot': 46.0,  'eDeck': E_L2, 'eTop': E_L2_WALL, 'a0':  0.72, 'a1':  1.42, 'dark': False, 'trebA':  1.06, 'banner': True,  'join0': False, 'join1': True,  'stairs': [ 0.85,  1.29]},
+    {'id': 'w2_s',  'lvl': 2, 'rIn': 522, 'rOut': 562, 'eBot': 46.0,  'eDeck': E_L2, 'eTop': E_L2_WALL, 'a0':  1.46, 'a1':  2.09, 'dark': False, 'trebA':  None,  'banner': False, 'join0': True,  'join1': False, 'stairs': [ 1.62,  1.94]},
+    {'id': 'w2_sw', 'lvl': 2, 'rIn': 522, 'rOut': 562, 'eBot': 46.0,  'eDeck': E_L2, 'eTop': E_L2_WALL, 'a0':  2.43, 'a1':  2.69, 'dark': False, 'trebA':  None,  'banner': False, 'join0': False, 'join1': False, 'stairs': [ 2.56]},
 
-    {'id': 'w3_e',  'lvl': 3, 'rIn': 340, 'rOut': 376, 'eBot': 126.0, 'eDeck': E_L3, 'eTop': E_L3_WALL, 'a0': -0.26, 'a1':  0.34, 'dark': False, 'trebA': -0.06, 'banner': True,  'join0': False, 'join1': False},
-    {'id': 'w3_se', 'lvl': 3, 'rIn': 340, 'rOut': 376, 'eBot': 126.0, 'eDeck': E_L3, 'eTop': E_L3_WALL, 'a0':  0.78, 'a1':  1.56, 'dark': False, 'trebA':  1.16, 'banner': True,  'join0': False, 'join1': False},
-    {'id': 'w3_sw', 'lvl': 3, 'rIn': 340, 'rOut': 376, 'eBot': 126.0, 'eDeck': E_L3, 'eTop': E_L3_WALL, 'a0':  1.96, 'a1':  2.69, 'dark': False, 'trebA':  None,  'banner': False, 'join0': False, 'join1': False},
+    {'id': 'w3_e',  'lvl': 3, 'rIn': 340, 'rOut': 376, 'eBot': 126.0, 'eDeck': E_L3, 'eTop': E_L3_WALL, 'a0': -0.26, 'a1':  0.34, 'dark': False, 'trebA': -0.06, 'banner': True,  'join0': False, 'join1': False, 'stairs': [-0.18,  0.19]},
+    {'id': 'w3_se', 'lvl': 3, 'rIn': 340, 'rOut': 376, 'eBot': 126.0, 'eDeck': E_L3, 'eTop': E_L3_WALL, 'a0':  0.78, 'a1':  1.56, 'dark': False, 'trebA':  1.16, 'banner': True,  'join0': False, 'join1': False, 'stairs': [ 0.93,  1.40]},
+    {'id': 'w3_sw', 'lvl': 3, 'rIn': 340, 'rOut': 376, 'eBot': 126.0, 'eDeck': E_L3, 'eTop': E_L3_WALL, 'a0':  1.96, 'a1':  2.69, 'dark': False, 'trebA':  None,  'banner': False, 'join0': False, 'join1': False, 'stairs': [ 2.16,  2.51]},
 ]
 
 # Universal cinematic directional sun matching 0.png, 1.png & 2.png (upper-right-SE, elevation ~34 deg)
@@ -3216,10 +3216,12 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
         )
         draw_inner_parapet_curb(s0, s1)
 
-    # 3. Interior stairs on southern walls (drawn behind front outer curtain wall!)
+    # 3. Frequent interior wall-access staircases on southern walls (drawn behind front outer curtain wall!)
     a_mid = (sl['a0'] + sl['a1']) * 0.5
-    if not sl.get('noStair') and math.sin(a_mid) >= -0.05:
-        draw_interior_stair(a_mid)
+    stair_list = sl.get('stairs', [a_mid])
+    if not sl.get('noStair'):
+        for a_st in sorted([a for a in stair_list if math.sin(a) >= -0.05], key=lambda v: math.sin(v)):
+            draw_interior_stair(a_st)
 
     # 4. SOUTHERN HALF SECOND (sin(a) >= 0 — FULL DOUBLE-HEIGHT BUTTRESSED GONDORIAN FORTRESS FACADE!)
     for s0, s1 in south_arcs:
@@ -3238,9 +3240,10 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
     if not sl.get('join1'):
         draw_endcap(a1, is_start=False)
 
-    # Interior stairs on northern walls (solid stone staircase flush against inner wall!)
-    if not sl.get('noStair') and math.sin(a_mid) < -0.05:
-        draw_interior_stair(a_mid)
+    # Frequent interior wall-access staircases on northern walls (solid stone staircases flush against inner wall!)
+    if not sl.get('noStair'):
+        for a_st in sorted([a for a in stair_list if math.sin(a) < -0.05], key=lambda v: math.sin(v)):
+            draw_interior_stair(a_st)
 
     # 6. CONTINUOUS 3D FINE SCALLOPED PARAPET FRIEZE ALONG SOUTHERN CREST (+ MERLON SHADOWS ON WALKWAY!)
     for s0, s1 in south_arcs:
@@ -3256,13 +3259,14 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
         arr.fill(0)
     if sl['trebA'] is not None:
         ta = sl['trebA']
-        bx, by_top = wlp(r_wall + 14, ta, e_top)
+        r_bast = (r_out - 14.0) if sl['lvl'] == 1 else (r_wall + 14.0)
+        bx, by_top = wlp(r_bast, ta, e_top)
         rx_b, ry_b = 38.5 * sc_hi, 25.5 * sc_hi
         # All outward-facing round bastion towers (including w3_e at ta=-0.06!) must extend all the way down
         # to the bottom of the wall (e_bot) — only the inner north-east terrace bastion (w1_ne, sin=-0.43) rests on e_deck!
         is_outer_drum = math.sin(ta) >= -0.20
         e_drum_bot = e_bot if is_outer_drum else e_deck
-        _, by_bot_c = wlp(r_out + 8.0 if is_outer_drum else r_wall + 14.0, ta, e_drum_bot)
+        _, by_bot_c = wlp(r_out + 8.0 if is_outer_drum else r_bast, ta, e_drum_bot)
         if is_outer_drum:
             # Ground BOTH cylinder flanks flush with the wall's base curve so the round tower NEVER floats above the wall!
             a_lo = min(sl['a1'], ta + 34.0 / r_out)

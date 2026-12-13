@@ -73,7 +73,7 @@ const RANGED_TYPES = new Set([1, 2, 14, 19, 21, 25, 27, 32, 36, 38])
 const CAVALRY_TYPES = new Set([20, 42, 43])
 const BEAST_TYPES = new Set([26, 28])
 const SIEGE_TYPES = new Set([21, 27, 29, 38])
-const WALL_MOUNTABLE = new Set([19, 32])
+const WALL_MOUNTABLE = new Set([19, 31, 32, 33, 36, 42, 43]) // Gondor Archers & Heroes can mount walls & walk across gently arched bridges!
 const isEngineer = u => !!u && (u.k === 16 || u.k === 22)
 const isHero = u => !!u && HERO_TYPES.has(u.k)
 const isInvulnerable = u => !!u && u.k === 44
@@ -206,15 +206,22 @@ function placeArchGateOnSlot(sl, isBuild = false) {
   return u
 }
 
-function mountArcherImmediate(u, wallUnit, slotIdx) {
+function mountArcherImmediate(u, wallUnit, slotIdx, targetAngle = null) {
   if (!u || !wallUnit || wallUnit.h <= 0 || wallUnit.build) return false
   const sl = wallSlotById(wallUnit.wallSlotId); if (!sl) return false
-  const slot = sl.archerSlots[clamp(slotIdx, 0, sl.archerSlots.length - 1)]
+  const sIdx = clamp(slotIdx, 0, sl.archerSlots.length - 1)
+  const slot = sl.archerSlots[sIdx]
   u.mountedWallId = wallUnit.id
-  u.wallSlotIdx = clamp(slotIdx, 0, sl.archerSlots.length - 1)
+  u.wallSlotIdx = sIdx
+  u.wallRing = sl.wallIdx
+  u.wallAngle = slot.a
+  u.wallGoalAngle = (targetAngle != null && typeof mtCanWalkParapet === 'function' && mtCanWalkParapet(sl.wallIdx, slot.a, targetAngle)) ? targetAngle : null
+  u.mountedArchId = null
   u.mountTarget = null
   u.goal = null
-  u.x = slot.x; u.y = slot.y
+  const rWalk = sl.rWall - 5
+  const pos = mtPt(rWalk, u.wallAngle)
+  u.x = pos.x; u.y = pos.y
   u.elevation = sl.elevTop
   u.facing = slot.a
   return true
@@ -224,8 +231,11 @@ function dismountArcher(u, destPt = null) {
   if (!u) return
   const w = u.mountedWallId && units.find(v => v.id === u.mountedWallId)
   const sl = w && wallSlotById(w.wallSlotId)
-  u.mountedWallId = null; u.wallSlotIdx = -1; u.mountTarget = null
-  const landP = sl ? accessible({ x: sl.approachX, y: sl.approachY }) : accessible(u)
+  const dropA = u.wallAngle != null ? u.wallAngle : sl?.aMid
+  const dropR = sl ? sl.rIn - 24 : (u.wallRing != null && MT_WALLS[u.wallRing] ? MT_WALLS[u.wallRing].rIn - 24 : null)
+  u.mountedWallId = null; u.wallSlotIdx = -1; u.wallRing = null; u.wallAngle = null; u.wallGoalAngle = null; u.mountedArchId = null; u.mountTarget = null
+  const rawDrop = (dropR != null && dropA != null) ? mtPt(dropR, dropA) : (sl ? { x: sl.approachX, y: sl.approachY } : u)
+  const landP = accessible(rawDrop)
   u.x = landP.x; u.y = landP.y
   u.elevation = groundHeight(u.x, u.y)
   if (destPt) u.goal = destPt
@@ -236,7 +246,7 @@ function dismountWallArchers(wallUnit, fallDamage = 0) {
   const sl = wallSlotById(wallUnit.wallSlotId)
   const mounted = wallArchersOn(wallUnit)
   mounted.forEach((a, idx) => {
-    a.mountedWallId = null; a.wallSlotIdx = -1; a.mountTarget = null
+    a.mountedWallId = null; a.wallSlotIdx = -1; a.wallRing = null; a.wallAngle = null; a.wallGoalAngle = null; a.mountedArchId = null; a.mountTarget = null
     const baseP = sl ? { x: sl.approachX + (idx - 1) * 18, y: sl.approachY + (idx % 2) * 14 } : a
     const safe = accessible(baseP)
     a.x = safe.x; a.y = safe.y; a.elevation = groundHeight(a.x, a.y)
@@ -245,17 +255,29 @@ function dismountWallArchers(wallUnit, fallDamage = 0) {
   for (const u of units) if (u.mountTarget?.wallId === wallUnit.id) u.mountTarget = null
 }
 
-function orderMountWall(group, wallUnit, silent = false) {
+function orderMountWall(group, wallUnit, silent = false, targetAngle = null) {
   if (!wallUnit || wallUnit.k !== 37 || wallUnit.h <= 0 || wallUnit.build) {
-    if (!silent && activeSide === 'gondor') say('Finish building this wall before mounting Archers')
+    if (!silent && activeSide === 'gondor') say('Finish building this wall before mounting Archers or Heroes')
     return 0
   }
   const sl = wallSlotById(wallUnit.wallSlotId); if (!sl) return 0
   const archers = group.filter(u => WALL_MOUNTABLE.has(u.k) && !u.enemy && u.h > 0)
   if (!archers.length) return 0
   let assigned = 0
-  for (const a of archers) {
-    if (a.mountedWallId === wallUnit.id) { assigned++; continue }
+  let walked = 0
+  archers.forEach((a, idx) => {
+    const spread = archers.length > 1 ? (idx - (archers.length - 1) * 0.5) * 0.034 : 0
+    const baseDestA = targetAngle != null ? targetAngle : sl.aMid
+    let destA = baseDestA + spread
+    if (typeof mtWallWalkInfoAt === 'function' && !mtWallWalkInfoAt(sl.wallIdx, destA).ok) destA = baseDestA
+    // Already mounted on the SAME wall ring with a continuous built-wall + archway path? Walk straight along!
+    if (a.mountedWallId && a.wallRing === sl.wallIdx && a.wallAngle != null && typeof mtCanWalkParapet === 'function' && mtCanWalkParapet(sl.wallIdx, a.wallAngle, destA)) {
+      a.wallGoalAngle = destA
+      a.target = null; a.goal = null; a.mountTarget = null
+      assigned++; walked++
+      return
+    }
+    if (a.mountedWallId === wallUnit.id) { assigned++; return }
     if (a.mountedWallId) dismountArcher(a)
     const used = new Set([
       ...wallArchersOn(wallUnit).map(v => v.wallSlotIdx),
@@ -263,14 +285,15 @@ function orderMountWall(group, wallUnit, silent = false) {
     ])
     let freeIdx = -1
     for (let i = 0; i < sl.maxArchers; i++) if (!used.has(i)) { freeIdx = i; break }
-    if (freeIdx < 0) break
+    if (freeIdx < 0) return
     const ap = accessible({ x: sl.approachX, y: sl.approachY })
     a.target = null; a.goal = ap
-    a.mountTarget = { wallId: wallUnit.id, slotIdx: freeIdx, approach: ap }
+    a.mountTarget = { wallId: wallUnit.id, slotIdx: freeIdx, approach: ap, targetAngle: targetAngle != null ? destA : null }
     assigned++
-  }
+  })
   if (!silent && activeSide === 'gondor') {
-    say(assigned ? assigned + ' Archer' + (assigned > 1 ? 's' : '') + ' mounting ' + sl.label + ' (+range & 45% cover)' : 'This wall battlement is full (' + sl.maxArchers + '/' + sl.maxArchers + ')')
+    const troopWord = archers.every(a => isHero(a)) ? (assigned > 1 ? 'Heroes' : 'Hero') : (assigned > 1 ? 'Troops' : (isHero(archers[0]) ? 'Hero' : 'Archer'))
+    say(walked ? walked + ' ' + troopWord + ' marching along the battlements & archway!' : assigned ? assigned + ' ' + troopWord + ' mounting ' + sl.label + ' (+range & 45% cover)' : 'This wall battlement is full (' + sl.maxArchers + '/' + sl.maxArchers + ')')
     if (assigned && typeof SFX !== 'undefined') SFX.ui('order', { side: 'gondor' })
   }
   return assigned
@@ -309,7 +332,7 @@ function rallyArchersToWall(wallUnit) {
   const free = sl.maxArchers - wallArchersOn(wallUnit).length
   if (free <= 0) return say('This wall battlement is already full')
   const cand = units.filter(u => WALL_MOUNTABLE.has(u.k) && !u.enemy && u.h > 0 && !u.mountedWallId && !u.mountTarget)
-    .sort((a, b) => dist(a, wallUnit) - dist(b, wallUnit)).slice(0, free)
+    .sort((a, b) => (Number(a.k !== 19 && a.k !== 32) - Number(b.k !== 19 && b.k !== 32)) || (dist(a, wallUnit) - dist(b, wallUnit))).slice(0, free)
   if (!cand.length) return say('Train Gondor Archers at the Archery Range to man this wall')
   orderMountWall(cand, wallUnit)
   cache = ''
@@ -324,7 +347,7 @@ function tickWallMounting() {
     const ap = u.mountTarget.approach
     const slot = sl.archerSlots[clamp(u.mountTarget.slotIdx, 0, sl.archerSlots.length - 1)]
     if (dist(u, ap) <= 68 || (mtLevelAt(u) === sl.lvl && dist(u, slot) <= 125)) {
-      mountArcherImmediate(u, w, u.mountTarget.slotIdx)
+      mountArcherImmediate(u, w, u.mountTarget.slotIdx, u.mountTarget.targetAngle ?? null)
       cache = ''
     } else if (!u.goal) {
       u.goal = ap
@@ -2382,7 +2405,8 @@ function draw(forceUI = true) {
     let sy = u.y
     if (u.mountedWallId) {
       const wu = _unitMap.get(u.mountedWallId)
-      sy = Math.max(u.y, wu ? wu.y : u.y) + 32
+      const ar = u.mountedArchId && typeof archSlotById === 'function' ? archSlotById(u.mountedArchId) : null
+      sy = Math.max(u.y, wu ? wu.y : u.y, ar ? ar.y + 4 : -1e9) + 36
     } else if (u.k === 38 && u.trebSlotId && typeof trebSlotById === 'function') {
       const ts = trebSlotById(u.trebSlotId)
       const wy = ts ? (wallYMap.get(ts.wallSlotId) ?? u.y) : u.y
@@ -2825,7 +2849,7 @@ function hud() {
     } else if (u.k === 38) det = 'Level ' + (u.trebLvl || 1) + ' Wall Artillery · Range ' + (D[38][4] + mtRangeBonus(u)) + ' · ' + UNIT_DESC[38]
     else if (u.k === 2 && u.wallTowerSlotId) det = 'Built into Level ' + (u.wallTowerLvl || 1) + ' Wall · 700 HP · +' + mtRangeBonus(u) + ' range · Flaming Volley [Q]'
     else if (u.k === 1 && u.archSlotId) det = 'Level ' + (u.archLvl || 2) + ' Archway Gate · 1200 HP · Blocks enemy ascent · Auto-opens for Gondor'
-    else if (u.mountedWallId) det = 'Mounted on Level ' + mtLevelAt(u) + ' Wall · +' + mtRangeBonus(u) + ' range · 45% parapet cover · [G] Dismount'
+    else if (u.mountedWallId) det = 'On Level ' + mtLevelAt(u) + (u.mountedArchId ? ' Archway Bridge' : ' Wall') + (mtRangeBonus(u) ? ' · +' + mtRangeBonus(u) + ' range' : '') + ' · 45% cover · Right-click wall/arch to walk · [G] Dismount'
     else det = unitDescription(k) + (inTrench(u) ? ' · In Cover' : '') + (u.stun > 0 ? ' · Stunned' : '')
   }
   put('details', det)
@@ -3037,14 +3061,14 @@ function hud() {
       const info = HERO_INFO[k], cd = heroReady(u)
       btn('<span class="badge">[Q] Power</span><img alt="" data-unit="' + k + '" src="' + art[k].src + '">' + info.powerName + '<span>' + (cd ? 'Ready ' + cd + 's' : 'READY · Click / Q') + '</span>', () => triggerHeroPowerMode(u), info.powerDesc, 'card power' + (mode === 'power' ? ' active' : ''), cd > 0)
     }
-    // ---- ARCHER / LEGOLAS WALL MOUNT BUTTON [G] ----
+    // ---- ARCHER / HERO WALL & ARCHWAY MOUNT BUTTON [G] ----
     if (WALL_MOUNTABLE.has(k) && !u.enemy) {
       const allMounted = sel.filter(v => WALL_MOUNTABLE.has(v.k)).every(v => !!v.mountedWallId)
-      btn('<span class="badge">[G] Wall</span><img alt="" src="' + art[37].src + '">' + (allMounted ? 'Dismount Wall' : 'Mount Wall') + '<span>' + (allMounted ? 'Leave parapet' : '+range · 45% cover') + '</span>', () => mountNearestWall(sel), allMounted ? 'Dismount selected Archers from the Minas Tirith walls [G]' : 'Climb onto the nearest Minas Tirith wall battlement (or right-click any wall!) [G]', 'card' + (allMounted ? ' active' : ''))
+      btn('<span class="badge">[G] Wall</span><img alt="" src="' + art[37].src + '">' + (allMounted ? 'Dismount Wall' : 'Mount Wall') + '<span>' + (allMounted ? 'Leave parapet' : 'Walk walls & arches') + '</span>', () => mountNearestWall(sel), allMounted ? 'Dismount selected Archers & Heroes from Minas Tirith walls [G]' : 'Climb onto the nearest Minas Tirith wall & walk across gently arched bridges (right-click any wall or archway!) [G]', 'card' + (allMounted ? ' active' : ''))
     }
     if (D[k][3]) {
       btn(isEngineer(u) ? 'Assign' : 'Move', () => { mode = 'go'; say('Click destination or target') }, 'Issue move/attack order')
-      btn('Stop', () => { for (const v of sel) { v.goal = v.target = v.boardTarget = v.mountTarget = null; clearWork(v) } mode = '' }, 'Clear orders')
+      btn('Stop', () => { for (const v of sel) { v.goal = v.target = v.boardTarget = v.mountTarget = v.wallGoalAngle = null; clearWork(v) } mode = '' }, 'Clear orders')
     }
     if (u.build || u.transform) {
       btn('Select Crew', () => {
@@ -3372,11 +3396,32 @@ function order(p, v) {
     mode = ''
     return
   }
-  // Special: right-clicking a standing Minas Tirith Wall (37) with Gondor Archers / Legolas mounts them onto the battlements!
-  if (v && v.k === 37 && isOwned(v, 'gondor') && activeSide === 'gondor' && group.some(u => WALL_MOUNTABLE.has(u.k))) {
-    orderMountWall(group, v)
-    mode = ''
-    return
+  // Special: right-clicking a standing Minas Tirith Wall (37), Archway Gate (1), or any walkable parapet/arched bridge
+  // with Gondor Archers or Heroes mounts them OR smoothly walks them along the battlements & over gentle archways!
+  if (activeSide === 'gondor' && group.some(u => WALL_MOUNTABLE.has(u.k))) {
+    const wp = typeof hitParapetPoint === 'function' ? hitParapetPoint(p._raw || p) : null
+    if (wp && wp.wallUnit && !(v && isHostile(group[0], v))) {
+      orderMountWall(group, wp.wallUnit, false, wp.a)
+      mode = ''
+      return
+    }
+    if (v && v.k === 1 && v.archSlotId && isOwned(v, 'gondor') && typeof archSlotById === 'function') {
+      const ar = archSlotById(v.archSlotId)
+      const wSide = ar && (wallUnitOnSlot(ar.leftWall) || wallUnitOnSlot(ar.rightWall))
+      if (ar && wSide && !wSide.build) {
+        orderMountWall(group, wSide, false, ar.aCenter)
+        mode = ''
+        return
+      }
+    }
+    if (v && v.k === 37 && isOwned(v, 'gondor')) {
+      const sl = wallSlotById(v.wallSlotId)
+      const polClick = sl ? mtPolar({ x: (p._raw || p).x, y: (p._raw || p).y + sl.elevTop }) : null
+      const clickA = (sl && polClick && polClick.a >= sl.a0 && polClick.a <= sl.a1) ? polClick.a : null
+      orderMountWall(group, v, false, clickA)
+      mode = ''
+      return
+    }
   }
   group.forEach((u, i) => {
     u.boardTarget = null
