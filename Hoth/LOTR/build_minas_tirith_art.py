@@ -778,7 +778,7 @@ def render_3d_buttress(arr, r_cyl, a_b, e_cap, e_bot, mat, is_black, ox, oy, sc,
 def render_crenellated_parapet_arc(arr, r_outer, a0, a1, e_deck, mat_wall, mat_cap, is_black,
                                    ox, oy, sc, back_side=False, skip_angles=(),
                                    par_thick=6.8, sill_h=5.2, merlon_h=6.2, merlon_arc_w=9.0, crenel_arc_w=2.6,
-                                   cast_walkway_shadow=True):
+                                   cast_walkway_shadow=True, elev_fn=None):
     """Render a TRUE 3D continuous Minas Tirith Gondorian scalloped parapet frieze:
     - Solid continuous weathered-stone parapet breastwork sill
     - Tightly-pitched rhythmic row of compact softly-ogival scalloped merlon teeth synced 1:1 to corbels
@@ -793,7 +793,7 @@ def render_crenellated_parapet_arc(arr, r_outer, a0, a1, e_deck, mat_wall, mat_c
     H, W = arr.shape[:2]
 
     def pt(r, a, el):
-        return lp(r, a, el, ox, oy, sc)
+        return lp(r, a, el + (elev_fn(a) - e_deck if elev_fn else 0.0), ox, oy, sc)
 
     def should_skip(a_mid):
         return any(abs(ang_diff(a_mid, sa)) < span for sa, span in skip_angles)

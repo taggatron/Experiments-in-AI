@@ -249,6 +249,84 @@ function nearestArchGateSlot(p, maxDist = 155, onlyOpen = true) {
   return best
 }
 
+// Smooth C1 gentle bridge arch elevation rise over [a0..a1] (exact 1:1 mirror of build_stair_archways.py!)
+function mtArchBridgeRise(slot, a) {
+  if (!slot || !slot.archRise) return 0
+  const t = (a - slot.a0) / (slot.a1 - slot.a0)
+  if (t <= 0 || t >= 1) return 0
+  return slot.archRise * (0.5 - 0.5 * Math.cos(Math.PI * 2 * t))
+}
+
+// Query walkable parapet deck info at (wallIdx, angle a): spans built walls, tight tower joins & active arched bridges!
+function mtWallWalkInfoAt(wallIdx, a) {
+  const tier = MT_WALLS[wallIdx]
+  if (!tier) return { ok: false }
+  const rWalk = (tier.rIn + tier.rOut) * 0.5 - 5
+  // 1. Check active gently-arched stairway archways on this ring first (smoothly bridges flanking walls!)
+  for (let i = 0; i < MT_ARCH_SLOTS.length; i++) {
+    const ar = MT_ARCH_SLOTS[i]
+    if (ar.wallIdx !== wallIdx || !isArchActive(ar)) continue
+    if (a >= ar.a0 && a <= ar.a1) {
+      const wL = wallUnitOnSlot(ar.leftWall), wR = wallUnitOnSlot(ar.rightWall)
+      const wUse = (wL && !wL.build && wL.h > 0 && a <= ar.aCenter) ? wL : (wR && !wR.build && wR.h > 0) ? wR : wL
+      return { ok: true, elev: ar.elevTop + mtArchBridgeRise(ar, a), wallUnit: wUse || null, archSlot: ar, rWalk }
+    }
+  }
+  // 2. Check built curved wall segments on this ring
+  for (let i = 0; i < MT_WALL_SLOTS.length; i++) {
+    const sl = MT_WALL_SLOTS[i]
+    if (sl.wallIdx !== wallIdx) continue
+    if (a >= sl.a0 - 0.015 && a <= sl.a1 + 0.015 && isWallSlotBuilt(sl.id)) {
+      return { ok: true, elev: sl.elevTop, wallUnit: wallUnitOnSlot(sl.id), archSlot: null, rWalk }
+    }
+  }
+  // 3. Check tight abutting wall junctions (<= 0.06 rad, e.g. w1_ne <-> w1_e, w1_se <-> w1_s <-> w1_sw, w2_se <-> w2_s)
+  let leftW = null, rightW = null
+  for (let i = 0; i < MT_WALL_SLOTS.length; i++) {
+    const sl = MT_WALL_SLOTS[i]
+    if (sl.wallIdx !== wallIdx || !isWallSlotBuilt(sl.id)) continue
+    if (sl.a1 <= a && a - sl.a1 <= 0.065) leftW = sl
+    if (sl.a0 >= a && sl.a0 - a <= 0.065) rightW = sl
+  }
+  if (leftW && rightW) {
+    const nearSl = (a - leftW.a1) <= (rightW.a0 - a) ? leftW : rightW
+    return { ok: true, elev: tier.wallTop, wallUnit: wallUnitOnSlot(nearSl.id), archSlot: null, rWalk }
+  }
+  return { ok: false }
+}
+
+// Verify an unbroken walkable parapet path (built walls + tight joins + active arched bridges) from aFrom to aTo!
+function mtCanWalkParapet(wallIdx, aFrom, aTo) {
+  const span = Math.abs(aTo - aFrom)
+  const steps = Math.max(4, Math.ceil(span / 0.022))
+  for (let i = 0; i <= steps; i++) {
+    const a = aFrom + (aTo - aFrom) * (i / steps)
+    if (!mtWallWalkInfoAt(wallIdx, a).ok) return false
+  }
+  return true
+}
+
+// Pick a walkable parapet or gently arched archway point from screen-world raw pointer coordinates!
+function hitParapetPoint(rawPt) {
+  if (!rawPt || Math.abs(rawPt.x - MT.x) > 860 || Math.abs(rawPt.y - MT.y) > 960) return null
+  for (let wi = 2; wi >= 0; wi--) {
+    const tier = MT_WALLS[wi]
+    const rWalk = (tier.rIn + tier.rOut) * 0.5 - 5
+    // Test gently raised archway crown height first, then standard wall walkway height
+    for (const lift of [tier.wallTop + 12, tier.wallTop]) {
+      const cand = { x: rawPt.x, y: rawPt.y + lift }
+      const pol = mtPolar(cand)
+      if (Math.abs(pol.r - rWalk) > 28) continue
+      const info = mtWallWalkInfoAt(wi, pol.a)
+      if (info.ok) {
+        const pt = mtPt(info.rWalk, pol.a)
+        return { wallIdx: wi, a: pol.a, elev: info.elev, rWalk: info.rWalk, wallUnit: info.wallUnit, archSlot: info.archSlot, x: pt.x, y: pt.y }
+      }
+    }
+  }
+  return null
+}
+
 function nearestWallSlot(p, maxDist = 210, onlyFree = true) {
   let best = null, bd = maxDist
   for (const sl of MT_WALL_SLOTS) {
@@ -341,6 +419,10 @@ function mtLevelAt(p) {
 }
 function mtElevationAt(p) {
   if (p?.mountedWallId) {
+    if (p.wallRing != null && p.wallAngle != null) {
+      const info = mtWallWalkInfoAt(p.wallRing, p.wallAngle)
+      if (info.ok) return info.elev
+    }
     const w = typeof getUnitById === 'function' ? getUnitById(p.mountedWallId) : (typeof units !== 'undefined' && units.find(v => v.id === p.mountedWallId && v.h > 0))
     const sl = (w && w.h > 0) ? wallSlotById(w.wallSlotId) : null
     if (sl) return sl.elevTop
@@ -1105,20 +1187,34 @@ function drawWallAndTrebGuides() {
     }
   }
 
-  // D) Selected Archers / Legolas (k=19, 32): subtly shimmer open wall battlements!
-  if (activeSide === 'gondor' && !mode && sel.some(u => (u.k === 19 || u.k === 32) && !u.mountedWallId)) {
+  // D) Selected Archers / Gondor Heroes (WALL_MOUNTABLE): subtly shimmer walkable wall battlements & arched bridges!
+  if (activeSide === 'gondor' && !mode && typeof WALL_MOUNTABLE !== 'undefined' && sel.some(u => WALL_MOUNTABLE.has(u.k) && !u.enemy)) {
     for (const u of units) {
       if (u.k !== 37 || u.build || u.h <= 0) continue
       const sl = wallSlotById(u.wallSlotId); if (!sl) continue
-      if (wallArchersOn(u).length >= sl.maxArchers) continue
       c.save()
-      c.strokeStyle = `rgba(128, 228, 255, ${0.24 + 0.18 * pulse})`
+      c.strokeStyle = `rgba(128, 228, 255, ${0.22 + 0.16 * pulse})`
       c.lineWidth = 4 / Math.max(0.8, s)
       c.setLineDash([7 / s, 7 / s])
       c.beginPath()
       for (let i = 0; i <= 10; i++) {
-        const a = sl.a0 + (sl.a1 - sl.a0) * (i / 10), p = mtPt(sl.rWall - 4, a)
+        const a = sl.a0 + (sl.a1 - sl.a0) * (i / 10), p = mtPt(sl.rWall - 5, a)
         if (i === 0) c.moveTo(p.x, p.y - sl.elevTop); else c.lineTo(p.x, p.y - sl.elevTop)
+      }
+      c.stroke(); c.setLineDash([]); c.restore()
+    }
+    // Also shimmer active gently-arched stairway bridges so players see Archers & Heroes can march right across!
+    for (const ar of MT_ARCH_SLOTS) {
+      if (!isArchActive(ar)) continue
+      c.save()
+      c.strokeStyle = `rgba(154, 248, 210, ${0.28 + 0.22 * pulse})`
+      c.lineWidth = 4.2 / Math.max(0.8, s)
+      c.setLineDash([7 / s, 6 / s])
+      c.beginPath()
+      for (let i = 0; i <= 12; i++) {
+        const a = ar.a0 + (ar.a1 - ar.a0) * (i / 12), p = mtPt(ar.rWall - 5, a)
+        const py = p.y - (ar.elevTop + mtArchBridgeRise(ar, a))
+        if (i === 0) c.moveTo(p.x, py); else c.lineTo(p.x, py)
       }
       c.stroke(); c.setLineDash([]); c.restore()
     }

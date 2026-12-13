@@ -387,13 +387,54 @@ function terrainUpdate(u, dt) {
   if (u.mountedWallId) {
     const w = typeof getUnitById === 'function' ? getUnitById(u.mountedWallId) : units.find(v => v.id === u.mountedWallId && v.h > 0 && !v.build)
     const sl = (w && w.h > 0 && !w.build && typeof wallSlotById === 'function') ? wallSlotById(w.wallSlotId) : null
-    if (!w || !sl) {
-      u.mountedWallId = null; u.wallSlotIdx = -1
+    if (u.wallRing == null && sl) u.wallRing = sl.wallIdx
+    if (u.wallAngle == null && sl) u.wallAngle = sl.archerSlots[clamp(u.wallSlotIdx || 0, 0, sl.archerSlots.length - 1)].a
+    let info = (u.wallRing != null && u.wallAngle != null && typeof mtWallWalkInfoAt === 'function')
+      ? mtWallWalkInfoAt(u.wallRing, u.wallAngle) : { ok: false }
+    if (!info.ok) {
+      u.mountedWallId = null; u.wallSlotIdx = -1; u.wallRing = null; u.wallAngle = null; u.wallGoalAngle = null; u.mountedArchId = null
       const safe = sl ? accessible({ x: sl.approachX, y: sl.approachY }) : accessible(u)
       u.x = safe.x; u.y = safe.y
     } else {
-      const slot = sl.archerSlots[clamp(u.wallSlotIdx || 0, 0, sl.archerSlots.length - 1)]
-      u.x = slot.x; u.y = slot.y; u.elevation = sl.elevTop; u.depth = 0; u.bank = null
+      // Smooth continuous parapet & gently-arched bridge walking for Archers & Heroes!
+      if (u.wallGoalAngle != null) {
+        const da = u.wallGoalAngle - u.wallAngle
+        const spd = (D[u.k][3] || 70) * (u.frenzyUntil > t ? 1.25 : 1) * .94
+        const maxStepA = (spd * dt) / Math.max(180, info.rWalk)
+        if (Math.abs(da) <= maxStepA + 0.004) {
+          const finInfo = mtWallWalkInfoAt(u.wallRing, u.wallGoalAngle)
+          if (finInfo.ok) { u.wallAngle = u.wallGoalAngle; info = finInfo }
+          u.wallGoalAngle = null
+        } else {
+          const nextA = u.wallAngle + Math.sign(da) * maxStepA
+          const nextInfo = mtWallWalkInfoAt(u.wallRing, nextA)
+          if (nextInfo.ok) {
+            const prevP = mtPt(info.rWalk, u.wallAngle)
+            const nextP = mtPt(nextInfo.rWalk, nextA)
+            u.wallAngle = nextA
+            info = nextInfo
+            u.facing = Math.atan2(nextP.y - prevP.y, nextP.x - prevP.x)
+            u.moving = true
+            u.stride = (u.stride || 0) + Math.hypot(nextP.x - prevP.x, nextP.y - prevP.y)
+          } else {
+            u.wallGoalAngle = null
+          }
+        }
+      }
+      if (info.wallUnit && info.wallUnit.id !== u.mountedWallId) {
+        u.mountedWallId = info.wallUnit.id
+        const nsl = wallSlotById(info.wallUnit.wallSlotId)
+        if (nsl) {
+          let bi = 0, bd = 99
+          nsl.archerSlots.forEach((as, idx) => { const dd = Math.abs(as.a - u.wallAngle); if (dd < bd) { bd = dd; bi = idx } })
+          u.wallSlotIdx = bi
+        }
+      }
+      const pos = mtPt(info.rWalk, u.wallAngle)
+      u.x = pos.x; u.y = pos.y
+      u.elevation = info.elev
+      u.mountedArchId = info.archSlot ? info.archSlot.id : null
+      u.depth = 0; u.bank = null
       return
     }
   }
