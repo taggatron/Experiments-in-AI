@@ -1092,34 +1092,76 @@ def render_grand_stairway_2x(base_arr, st, mat_white, mat_pave, mat_marble, mat_
     back_side = -1 if y_neg < y_pos else 1
     front_side = -back_side
 
-    # 1. DIRECTIONAL CAST SHADOW OF ENTIRE ELEVATED STAIR STRUCTURE ONTO LOWER TERRACE!
+    # Tier outer rim radius for this stair's upper level (s12_*: 562, s23_*: 376, s34_*: 204).
+    # On north/east-facing stairs (sa < 0.25: s12_e on L2, s23_ne on L3), the upper terrace slab (r <= r_tier_outer,
+    # z = e1) sits IN FRONT OF the descending lower stairwell & substructure! Render them as true 3D recessed
+    # cut-in stone stairwells with exact upper-terrace 3D occlusion and grounded waist-high parapets on z = e1
+    # so ZERO underground carriage walls or arches ever show through the Level 2/3 pavement!
+    tier_r_outer_map = {1: 562.0, 2: 376.0, 3: 204.0}
+    r_tier_outer = tier_r_outer_map.get(int(st.get('wallIdx', 1)), r0 - 14.0)
+    is_north_recessed = (sa < 0.25)
+
+    # 1. DIRECTIONAL CAST SHADOW OF ENTIRE ELEVATED STAIR STRUCTURE ONTO TERRACE!
     sh_im = Image.new('L', (cw_hi, ch_hi), 0)
     sh_dr = ImageDraw.Draw(sh_im)
     bal_h = 20.5
-    sh_poly = []
-    for f_s in (0.0, 0.5, 1.0):
-        rr = r0 + (r1 - r0) * f_s
-        ee = e0 + (e1 - e0) * f_s + bal_h
-        dz = ee - e0
-        px, py = slp(rr, aC - (hs_tread + bal_w), e0)
-        sh_poly.append((px + SH_DX_PER_Z * dz * sc_hi, py + SH_DY_PER_Z * dz * RY * sc_hi))
-    for f_s in (1.0, 0.5, 0.0):
-        rr = r0 + (r1 - r0) * f_s
-        ee = e0 + (e1 - e0) * f_s + bal_h
-        dz = ee - e0
-        px, py = slp(rr, aC + (hs_tread + bal_w), e0)
-        sh_poly.append((px + SH_DX_PER_Z * dz * sc_hi, py + SH_DY_PER_Z * dz * RY * sc_hi))
-    sh_dr.polygon(sh_poly, fill=135)
-    # Soft contact shadow beneath stair base & flared entry apron
-    sh_dr.polygon([
-        slp(r0 + 14, aC - (hs_tread + bal_w * 1.25), e0),
-        slp(r0 + 14, aC + (hs_tread + bal_w * 1.25), e0),
-        slp(r1 - 6,  aC + (hs_tread + bal_w * 1.25), e0),
-        slp(r1 - 6,  aC - (hs_tread + bal_w * 1.25), e0),
-    ], fill=110)
-    sh_im = sh_im.filter(ImageFilter.GaussianBlur(radius=9.0 * SS))
-    sh_m = np.asarray(sh_im, dtype=np.float32) / 255.0
-    sub = alpha_over_arr(sub, np.full((ch_hi, cw_hi, 3), [26.0, 30.0, 38.0], dtype=np.float32), sh_m[:, :, None] * 0.68)
+    if is_north_recessed:
+        # Grounded shadow cast by the upper-terrace waist-high parapets & newel piers onto the upper terrace (e1)!
+        r_par_out = min(r0, r_tier_outer + 2.0)
+        for side_s in (-1, 1):
+            a_i = aC + side_s * (hs_tread + 0.004)
+            a_o = aC + side_s * (hs_tread + bal_w)
+            dz = bal_h
+            sh_dx = SH_DX_PER_Z * dz * sc_hi
+            sh_dy = SH_DY_PER_Z * dz * RY * sc_hi
+            p0 = slp(r1 - 4, a_i, e1)
+            p1 = slp(r_par_out, a_i, e1)
+            p2 = slp(r_par_out, a_o, e1)
+            p3 = slp(r1 - 4, a_o, e1)
+            sh_dr.polygon([
+                (p0[0] + sh_dx, p0[1] + sh_dy),
+                (p1[0] + sh_dx, p1[1] + sh_dy),
+                (p2[0] + sh_dx, p2[1] + sh_dy),
+                (p3[0] + sh_dx, p3[1] + sh_dy),
+            ], fill=120)
+            sh_dr.polygon([p0, p1, p2, p3], fill=95)
+        sh_im = sh_im.filter(ImageFilter.GaussianBlur(radius=6.0 * SS))
+        sh_m = np.asarray(sh_im, dtype=np.float32) / 255.0
+        # Keep shadow strictly on the solid upper terrace (outside the sunken stairwell opening & inside r_tier_outer)
+        yy_g, xx_g = np.mgrid[:ch_hi, :cw_hi].astype(np.float32)
+        wx_g = (xx_g - ox_hi) / sc_hi
+        wy_g = (yy_g + e1 * sc_hi - oy_hi) / (RY * sc_hi)
+        r_g = np.hypot(wx_g, wy_g)
+        a_g = np.arctan2(wy_g, wx_g)
+        in_slot_g = (r_g >= r1 - 2.0) & (np.abs(ang_diff(a_g, aC)) <= hs_tread)
+        on_upper_g = (r_g <= r_tier_outer - 1.0) & (a_g >= CITY_A0) & (a_g <= CITY_A1) & (~in_slot_g)
+        sh_m *= on_upper_g.astype(np.float32)
+        sub = alpha_over_arr(sub, np.full((ch_hi, cw_hi, 3), [26.0, 30.0, 38.0], dtype=np.float32), sh_m[:, :, None] * 0.56)
+    else:
+        sh_poly = []
+        for f_s in (0.0, 0.5, 1.0):
+            rr = r0 + (r1 - r0) * f_s
+            ee = e0 + (e1 - e0) * f_s + bal_h
+            dz = ee - e0
+            px, py = slp(rr, aC - (hs_tread + bal_w), e0)
+            sh_poly.append((px + SH_DX_PER_Z * dz * sc_hi, py + SH_DY_PER_Z * dz * RY * sc_hi))
+        for f_s in (1.0, 0.5, 0.0):
+            rr = r0 + (r1 - r0) * f_s
+            ee = e0 + (e1 - e0) * f_s + bal_h
+            dz = ee - e0
+            px, py = slp(rr, aC + (hs_tread + bal_w), e0)
+            sh_poly.append((px + SH_DX_PER_Z * dz * sc_hi, py + SH_DY_PER_Z * dz * RY * sc_hi))
+        sh_dr.polygon(sh_poly, fill=135)
+        # Soft contact shadow beneath stair base & flared entry apron
+        sh_dr.polygon([
+            slp(r0 + 14, aC - (hs_tread + bal_w * 1.25), e0),
+            slp(r0 + 14, aC + (hs_tread + bal_w * 1.25), e0),
+            slp(r1 - 6,  aC + (hs_tread + bal_w * 1.25), e0),
+            slp(r1 - 6,  aC - (hs_tread + bal_w * 1.25), e0),
+        ], fill=110)
+        sh_im = sh_im.filter(ImageFilter.GaussianBlur(radius=9.0 * SS))
+        sh_m = np.asarray(sh_im, dtype=np.float32) / 255.0
+        sub = alpha_over_arr(sub, np.full((ch_hi, cw_hi, 3), [26.0, 30.0, 38.0], dtype=np.float32), sh_m[:, :, None] * 0.68)
 
     # Helper to draw a sculpted 3D Gothic Newel Pier + Finial or Glowing Gondorian Fire Brazier!
     def draw_newel_pier(r_p, a_p, e_base, pier_h=27.0, half_r=7.0, half_a_rad=None, has_brazier=True):
@@ -1414,8 +1456,112 @@ def render_grand_stairway_2x(base_arr, st, mat_white, mat_pave, mat_marble, mat_
         for rp, ep, ph, has_br in pier_specs:
             draw_newel_pier(rp, a_pier, ep, pier_h=ph, has_brazier=has_br)
 
+    # Helper to draw a grounded waist-high Gondorian parapet guarding a recessed north-east stairwell cut into the upper terrace!
+    def draw_recessed_parapet(side_s, is_front_flank):
+        a_in = aC + side_s * (hs_tread + 0.004)
+        a_out = aC + side_s * (hs_tread + bal_w)
+        n_out = (side_s * tx, side_s * ty, 0.04)
+        n_in = (-side_s * tx, -side_s * ty, 0.04)
+        r_in_p = r1 - 4.0
+        r_out_p = min(r0, r_tier_outer - 2.0)
+        e_par_top = e1 + bal_h * 0.64
+
+        # 1) Recessed inner sunken stairwell retaining wall (on back flank ONLY: shaded deeper as steps descend!)
+        if not is_front_flank and n_in[1] > -0.15:
+            e_mid_l = e0 + (e1 - e0) * 0.50
+            r_m0 = r0 + (r1 - r0) * 0.44
+            r_m1 = r0 + (r1 - r0) * 0.56
+            cheek_poly = [
+                slp(r_out_p, a_in, e0),
+                slp(r_m0,    a_in, e_mid_l),
+                slp(r_m1,    a_in, e_mid_l),
+                slp(r_in_p,  a_in, e1),
+                slp(r_in_p,  a_in, e_par_top),
+                slp(r_out_p, a_in, e_par_top),
+            ]
+            yt_ch = min(p[1] for p in cheek_poly)
+            yb_ch = max(p[1] for p in cheek_poly)
+            composite_pbr_poly(
+                sub, cheek_poly, mat_white,
+                N_geom=n_in, T_u=(-ca, -sa, 0.0), T_v=(0.0, 0.0, -1.0),
+                uv_fn=lambda xx, yy: (xx / sc_hi * 4.5, yy / sc_hi * 5.0),
+                # Deep stairwell shadow gradient: sunlit near upper parapet rim, cool recessed shade down inside the shaft!
+                shadow_fn=lambda xx, yy, yt=yt_ch, yb=yb_ch: 0.92 - 0.56 * smoothstep(0.18, 0.88, (yy - yt) / max(1.0, yb - yt)),
+                ao_mul=0.82, aa_blur=0.30
+            )
+
+        # 2) Outer waist-high white ashlar parapet face standing FLUSH on the upper terrace pavement at z = e1!
+        #    (ZERO underground carriage wall or black arches poking below z = e1!)
+        if is_front_flank and n_out[1] > 0.02:
+            par_poly = [
+                slp(r_out_p, a_out, e1),
+                slp(r_in_p,  a_out, e1),
+                slp(r_in_p,  a_out, e_par_top),
+                slp(r_out_p, a_out, e_par_top),
+            ]
+            composite_pbr_poly(
+                sub, par_poly, mat_white,
+                N_geom=n_out, T_u=(-ca, -sa, 0.0), T_v=(0.0, 0.0, -1.0),
+                uv_fn=lambda xx, yy: (xx / sc_hi * 4.5, yy / sc_hi * 5.0),
+                shadow_fn=lambda xx, yy: np.full_like(xx, 0.90),
+                ao_mul=0.94, aa_blur=0.28
+            )
+            # Crisp dark ground contact shadow hairline along the base where parapet meets upper terrace flagstones!
+            im_b = Image.fromarray(np.uint8(np.clip(sub, 0, 255)), 'RGBA')
+            ImageDraw.Draw(im_b).line(
+                [slp(r_in_p, a_out, e1), slp(r_out_p, a_out, e1)],
+                fill=(38, 42, 46, 175), width=max(1, int(round(1.4 * sc_hi)))
+            )
+            sub[:, :, :] = np.asarray(im_b, dtype=np.float32)
+
+        # 3) Horizontal beveled carved-marble coping cap running cleanly atop the upper terrace parapet!
+        ov_a = 0.004
+        a_ci = a_in - side_s * ov_a
+        a_co = a_out + side_s * ov_a
+        if is_front_flank and n_out[1] > 0.02:
+            lip = [
+                slp(r_out_p, a_co, e_par_top + 2.2),
+                slp(r_in_p,  a_co, e_par_top + 2.2),
+                slp(r_in_p,  a_co, e_par_top - 0.6),
+                slp(r_out_p, a_co, e_par_top - 0.6),
+            ]
+            composite_pbr_poly(
+                sub, lip, mat_marble, N_geom=n_out, T_u=(-ca, -sa, 0.0), T_v=(0.0, 0.0, -1.0),
+                uv_fn=lambda xx, yy: (xx / sc_hi * 4.0, yy / sc_hi * 4.0), ao_mul=1.02, aa_blur=0.22
+            )
+        top_p = [
+            slp(r_out_p, a_ci, e_par_top + 2.2),
+            slp(r_in_p,  a_ci, e_par_top + 2.2),
+            slp(r_in_p,  a_co, e_par_top + 2.2),
+            slp(r_out_p, a_co, e_par_top + 2.2),
+        ]
+        composite_pbr_poly(
+            sub, top_p, mat_marble, N_geom=(0.08, 0.04, 0.99), T_u=(-ca, -sa, 0.0), T_v=(tx, ty, 0.0),
+            uv_fn=lambda xx, yy: (xx / sc_hi * 3.8, yy / sc_hi * 3.8), ao_mul=1.06, aa_blur=0.22
+        )
+        im_c = Image.fromarray(np.uint8(np.clip(sub, 0, 255)), 'RGBA')
+        ImageDraw.Draw(im_c).line(
+            [slp(r_out_p, a_ci, e_par_top + 2.2), slp(r_in_p, a_ci, e_par_top + 2.2)],
+            fill=(252, 246, 234, 195), width=max(1, int(round(1.1 * sc_hi)))
+        )
+        sub[:, :, :] = np.asarray(im_c, dtype=np.float32)
+
+        # 4) Pair of sculpted Gothic newel piers (entrance + rim) standing cleanly ON THE UPPER TERRACE (e1)
+        #    leaving an unobstructed view of the descending Gondorian stone steps between the balustrades!
+        a_pier = (a_in + a_out) * 0.5
+        pier_specs = [
+            (r_in_p,  e1, 21.0, True),   # Top entrance pier + glowing brazier
+            (r_out_p, e1, 21.0, True),   # Outer cliff-rim pier + glowing brazier
+        ]
+        pier_specs.sort(key=lambda sp: math.sin(a_pier) * sp[0])
+        for rp, ep, ph, has_br in pier_specs:
+            draw_newel_pier(rp, a_pier, ep, pier_h=ph, half_r=5.2, has_brazier=has_br)
+
     # 2. DRAW BACK FLANK BALUSTRADE & NEWEL PIERS FIRST!
-    draw_balustrade(back_side, is_front_flank=False)
+    if is_north_recessed:
+        draw_recessed_parapet(back_side, is_front_flank=False)
+    else:
+        draw_balustrade(back_side, is_front_flank=False)
 
     # 3. DRAW 20 SCULPTED 3D BEVELED STONE STEPS + GRAND MID-FLIGHT RESTING LANDING!
     # Build exact step schedule: 9 lower steps -> wide mid landing (f=0.44..0.56) -> 10 upper steps!
@@ -1554,8 +1700,47 @@ def render_grand_stairway_2x(base_arr, st, mat_white, mat_pave, mat_marble, mat_
                        fill=(34, 38, 44, 145), width=max(1, int(round(0.85 * sc_hi))))
         sub[:, :, :] = np.asarray(im_hl, dtype=np.float32)
 
-    # 4. DRAW FRONT FLANK SOLID ARCHED CARRIAGE WALL + BALUSTRADE + NEWEL PIERS + BRAZIERS LAST!
-    draw_balustrade(front_side, is_front_flank=True)
+    # 4. EXACT 3D UPPER-TERRACE OCCLUSION CLIP FOR NORTH-EAST RECESSED STAIRS (s12_e, s23_ne)!
+    # Any step pixel that descends below z = e1 behind the solid upper terrace floor (r <= r_tier_outer, outside
+    # the open stairwell channel |a - aC| <= hs_tread) is physically hidden beneath the Level 2/3 ground slab!
+    if is_north_recessed:
+        yy_c, xx_c = np.mgrid[:ch_hi, :cw_hi].astype(np.float32)
+        wx_c = (xx_c - ox_hi) / sc_hi
+        wy_c = (yy_c + e1 * sc_hi - oy_hi) / (RY * sc_hi)
+        r_c = np.hypot(wx_c, wy_c)
+        a_c = np.arctan2(wy_c, wx_c)
+        # Keep ONLY pixels inside the open recessed stairwell slot, on/above the back parapet, or emerging past r_tier_outer!
+        # Back parapet region (a < aC - hs_tread) stands ABOVE e1 on the upper terrace, so never clip back-side upper parapet!
+        in_slot = (r_c >= r1 - 4.0) & (r_c <= r_tier_outer + 2.0) & (np.abs(ang_diff(a_c, aC)) <= hs_tread + 0.004)
+        # South-side ground slab occludes everything below e1 for a > aC + hs_tread, AND trim any awkward step tail
+        # extending past r_tier_outer outside the curved upper terrace edge so the recessed stairwell terminates cleanly at the rim!
+        in_front_slab = (r_c <= r_tier_outer + 0.5) & (a_c >= CITY_A0) & (a_c <= CITY_A1) & (ang_diff(a_c, aC) > hs_tread + 0.002)
+        past_rim_tail = (r_c > r_tier_outer + 0.5) & (ang_diff(a_c, aC) > -hs_tread)
+        occl_mask = in_front_slab | past_rim_tail
+        occl_m = Image.fromarray(np.uint8(occl_mask * 255), 'L').filter(ImageFilter.GaussianBlur(radius=0.6))
+        occl_f = np.asarray(occl_m, dtype=np.float32) / 255.0
+        sub[:, :, 3] *= (1.0 - occl_f)
+        # Now draw the grounded south/front waist-high parapet & brazier piers ON TOP of the solid upper terrace (z = e1)!
+        r_par_out = min(r0, r_tier_outer - 2.0)
+        a_fi = aC + front_side * (hs_tread + 0.004)
+        a_fo = aC + front_side * (hs_tread + bal_w)
+        dz_f = bal_h * 0.64
+        sh_f = Image.new('L', (cw_hi, ch_hi), 0)
+        p0, p1, p2, p3 = slp(r1 - 4, a_fi, e1), slp(r_par_out, a_fi, e1), slp(r_par_out, a_fo, e1), slp(r1 - 4, a_fo, e1)
+        sh_dx_f, sh_dy_f = SH_DX_PER_Z * dz_f * sc_hi, SH_DY_PER_Z * dz_f * RY * sc_hi
+        ImageDraw.Draw(sh_f).polygon([
+            (p0[0] + sh_dx_f, p0[1] + sh_dy_f),
+            (p1[0] + sh_dx_f, p1[1] + sh_dy_f),
+            (p2[0] + sh_dx_f, p2[1] + sh_dy_f),
+            (p3[0] + sh_dx_f, p3[1] + sh_dy_f),
+        ], fill=115)
+        sh_f = sh_f.filter(ImageFilter.GaussianBlur(radius=5.0 * SS))
+        sh_fm = (np.asarray(sh_f, dtype=np.float32) / 255.0) * in_front_slab.astype(np.float32)
+        sub = alpha_over_arr(sub, np.full((ch_hi, cw_hi, 3), [26.0, 30.0, 38.0], dtype=np.float32), sh_fm[:, :, None] * 0.48)
+        draw_recessed_parapet(front_side, is_front_flank=True)
+    else:
+        # 4. DRAW FRONT FLANK SOLID ARCHED CARRIAGE WALL + BALUSTRADE + NEWEL PIERS + BRAZIERS LAST!
+        draw_balustrade(front_side, is_front_flank=True)
 
     # Downsample 2x supersampled stairway cleanly onto base_arr with LANCZOS anti-aliasing!
     im_hi = Image.fromarray(np.uint8(np.clip(sub, 0, 255)), 'RGBA')
@@ -3033,7 +3218,7 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
 
     # 3. Interior stairs on southern walls (drawn behind front outer curtain wall!)
     a_mid = (sl['a0'] + sl['a1']) * 0.5
-    if math.sin(a_mid) >= -0.05:
+    if not sl.get('noStair') and math.sin(a_mid) >= -0.05:
         draw_interior_stair(a_mid)
 
     # 4. SOUTHERN HALF SECOND (sin(a) >= 0 — FULL DOUBLE-HEIGHT BUTTRESSED GONDORIAN FORTRESS FACADE!)
@@ -3044,7 +3229,7 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
             arr, r_out, s0, s1, e_top, e_bot, mat_wall, dark, macro_noise,
             side='south', ox=ox_hi, oy=oy_hi, sc=sc_hi,
             add_belt_courses=True, add_slits=True, add_machicolations=True,
-            add_buttresses=True, skip_buttress_angles=but_skip, but_ref_r=sl['rOut']
+            add_buttresses=(not sl.get('noButtress', False)), skip_buttress_angles=but_skip, but_ref_r=sl['rOut']
         )
 
     # 5. Architectural stone end-caps (suppress internal end-caps where wall locks seamlessly into adjacent wall!)
@@ -3054,7 +3239,7 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
         draw_endcap(a1, is_start=False)
 
     # Interior stairs on northern walls (solid stone staircase flush against inner wall!)
-    if math.sin(a_mid) < -0.05:
+    if not sl.get('noStair') and math.sin(a_mid) < -0.05:
         draw_interior_stair(a_mid)
 
     # 6. CONTINUOUS 3D FINE SCALLOPED PARAPET FRIEZE ALONG SOUTHERN CREST (+ MERLON SHADOWS ON WALKWAY!)

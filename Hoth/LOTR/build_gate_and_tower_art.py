@@ -25,40 +25,49 @@ def smoothstep(e0, e1, x):
 
 
 def defringe_magenta(im):
-    """Remove subtle 1px magenta/pink chroma-key fringe around edges of 1.png & 2.png cleanly."""
+    """Aggressively strip ALL magenta/pink chroma-key fringe around silhouette & threshold edges of 1.png & 2.png."""
     arr = np.asarray(im.convert('RGBA'), dtype=np.float32).copy()
     r, g, b, a = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2], arr[:, :, 3]
-    # Edge pixels where R and B exceed G significantly (magenta halo from extraction)
+    # Chroma excess where both R and B exceed G (classic pink/magenta key spill)
     mag = np.maximum(0.0, np.minimum(r, b) - g)
-    # Dilate transparency boundary by 3px so we only touch silhouette fringe (never blue banners!)
-    a_bin = (a < 230).astype(np.uint8) * 255
-    near_edge = np.asarray(Image.fromarray(a_bin).filter(ImageFilter.MaxFilter(7)), dtype=np.float32) > 10
-    fringe = near_edge & (mag > 16.0) & (a > 0)
-    # Desaturate & soften pink halo pixels cleanly
-    lum = 0.30 * r + 0.59 * g + 0.11 * b
-    arr[fringe, 0] = lum[fringe] * 0.92
-    arr[fringe, 1] = lum[fringe] * 0.91
-    arr[fringe, 2] = lum[fringe] * 0.88
-    hard_mag = near_edge & (mag > 42.0) & (a < 210)
-    arr[hard_mag, 3] *= 0.25
+    # Dilate transparency boundary by 6px so we clean both outer 1px fringe and wider pink bounce without touching blue banners
+    a_bin = (a < 245).astype(np.uint8) * 255
+    near_edge = np.asarray(Image.fromarray(a_bin).filter(ImageFilter.MaxFilter(13)), dtype=np.float32) > 10
+    # Also detect strong pink/magenta anywhere near low-saturation stone (R > G + 10 and B > G + 8)
+    fringe = near_edge & (mag > 6.5) & (a > 0)
+    lum = 0.28 * r + 0.60 * g + 0.12 * b
+    # Replace magenta hue cleanly with cool weathered limestone grey matching surrounding stone
+    strength = np.clip((mag - 5.0) / 18.0, 0.0, 1.0)
+    arr[fringe, 0] = arr[fringe, 0] * (1.0 - strength[fringe]) + lum[fringe] * 0.96 * strength[fringe]
+    arr[fringe, 1] = arr[fringe, 1] * (1.0 - strength[fringe]) + lum[fringe] * 0.95 * strength[fringe]
+    arr[fringe, 2] = arr[fringe, 2] * (1.0 - strength[fringe]) + lum[fringe] * 0.91 * strength[fringe]
+    # Trim semi-transparent outer pink haze pixels completely
+    hard_mag = near_edge & (mag > 22.0) & (a < 225)
+    arr[hard_mag, 3] *= 0.08
+    very_soft = (a < 28) & (mag > 8.0)
+    arr[very_soft, 3] = 0.0
     return Image.fromarray(np.uint8(np.clip(arr, 0, 255)), 'RGBA')
 
 
+# Calibrated pixel-for-pixel from qc_1png_arch_grid.png (hugs strictly inside the carved white stone archivolt!)
+_ARCH_TOP_XS = np.array([
+    248.5, 250.0, 255.0, 260.0, 265.0, 270.0, 275.0, 280.0,
+    285.0, 290.0, 295.0, 300.0, 305.0, 310.0, 315.0, 319.5
+], dtype=np.float32)
+_ARCH_TOP_YS = np.array([
+    280.0, 269.0, 254.0, 243.0, 234.5, 227.5, 222.5, 219.0,
+    216.5, 215.0, 214.5, 215.5, 218.5, 223.0, 231.0, 245.5
+], dtype=np.float32)
+
+
 def arch_top_y(x):
-    """Exact inner stone archivolt ceiling contour of 1.png's Great Gate doorway (x in [248, 319])."""
-    # Calibrated directly from gate_arch_grid.png!
-    # Left jamb (248, 268) -> crown (290, 217) -> right jamb (319, 240)
-    # Tilted elliptical arch following the -0.48 gateway slope:
-    xc = 283.5
-    u = np.clip((x - xc) / 35.5, -1.0, 1.0)
-    base_y = 266.0 - (x - 248.0) * 0.44
-    arch_lift = 41.0 * np.sqrt(np.maximum(0.0, 1.0 - u * u))
-    return base_y - arch_lift
+    """Exact inner dark-door ceiling contour of 1.png's Great Gate doorway (zero white stone molding leak!)."""
+    return np.interp(x, _ARCH_TOP_XS, _ARCH_TOP_YS).astype(np.float32)
 
 
 def arch_bot_y(x):
-    """Exact stone threshold floor line of 1.png's Great Gate doorway."""
-    return 374.5 - (x - 248.0) * (34.5 / 71.0)
+    """Exact stone threshold floor line of 1.png's Great Gate doorway (cleanly above bottom chroma fringe)."""
+    return (371.2 - (x - 248.5) * (32.7 / 71.0)).astype(np.float32) if isinstance(x, np.ndarray) else (371.2 - (x - 248.5) * (32.7 / 71.0))
 
 
 def iso_shear_image(im, sx=0.88, k_shear=-0.40, out_w=None, out_h=None, cx=None, cy=None, ox=None, oy=None):
@@ -108,80 +117,254 @@ def build_great_gate():
     yy, xx = np.mgrid[:H, :W].astype(np.float32)
 
     # 1. Exact inner archway mask (x in [248.5 .. 319.5], arch_top_y(x) .. arch_bot_y(x))
-    # Plus protect any stone pixels outside the wooden doors using exact arch contour!
+    # Calibrated pixel-for-pixel from qc_1png_arch_grid.png so ZERO white stone molding bleeds onto doors!
     y_top = arch_top_y(xx)
     y_bot = arch_bot_y(xx)
-    in_arch = (xx >= 248.5) & (xx <= 319.5) & (yy >= y_top) & (yy <= y_bot + 1.5)
+    in_arch = (xx >= 248.5) & (xx <= 319.5) & (yy >= y_top) & (yy <= y_bot)
 
-    # Anti-aliased soft archway mask (1px feathered boundary)
-    arch_m_im = Image.fromarray(np.uint8(in_arch * 255), 'L').filter(ImageFilter.GaussianBlur(radius=0.6))
+    # Trim any residual magenta pixels along the bottom doorway threshold of raw 1.png
+    below_thresh = (xx >= 247.0) & (xx <= 321.0) & (yy > y_bot + 0.5) & (yy < y_bot + 5.5)
+    arr[below_thresh, 3] = 0.0
+
+    # Anti-aliased soft archway mask (0.5px feathered boundary)
+    arch_m_im = Image.fromarray(np.uint8(in_arch * 255), 'L').filter(ImageFilter.GaussianBlur(radius=0.5))
     arch_m = np.asarray(arch_m_im, dtype=np.float32) / 255.0
 
     # Split cleanly along exact center door meeting seam x = 281.5!
     seam_x = 281.5
-    left_mask = np.clip(arch_m * smoothstep(seam_x + 0.8, seam_x - 0.8, xx), 0.0, 1.0)
-    right_mask = np.clip(arch_m * smoothstep(seam_x - 0.8, seam_x + 0.8, xx), 0.0, 1.0)
+    left_mask = np.clip(arch_m * smoothstep(seam_x + 0.7, seam_x - 0.7, xx), 0.0, 1.0)
+    right_mask = np.clip(arch_m * smoothstep(seam_x - 0.7, seam_x + 0.7, xx), 0.0, 1.0)
 
-    # Extract pixel-exact LEFT & RIGHT iron-bound oak doors straight from 1.png!
+    # Extract pixel-exact LEFT & RIGHT iron-bound oak doors straight from 1.png (zero white stone rim!)
     door_l_raw = arr.copy()
     door_l_raw[:, :, 3] = np.minimum(arr[:, :, 3], left_mask * 255.0)
     door_r_raw = arr.copy()
     door_r_raw[:, :, 3] = np.minimum(arr[:, :, 3], right_mask * 255.0)
 
-    # 2. Paint deep photorealistic vaulted Gondorian stone passageway behind the open archway!
+    # 2. TRUE 3D RAY-CAST VAULTED GONDORIAN GATEHOUSE TUNNEL INTERIOR!
+    # In 1.png space (before SX=0.88, K_SHEAR=-0.42), moving inward depth d along (-cos 0.56, -sin 0.56 * 0.72)
+    # corresponds to screen displacement (in_vx, in_vy) = (-0.963, -0.786) per unit tunnel depth d!
     pave_tex = np.asarray(Image.open(GAME_DIR / 'mt_pave.jpg').convert('RGB'), dtype=np.float32)
     stone_tex = np.asarray(Image.open(GAME_DIR / 'mt_stone_white.jpg').convert('RGB'), dtype=np.float32)
     ph, pw = pave_tex.shape[:2]
     sh, sw = stone_tex.shape[:2]
 
-    # Normalized position inside arch: u in [0..1] (left jamb -> right jamb), v in [0..1] (crown -> threshold)
-    u_a = np.clip((xx - 248.5) / 71.0, 0.0, 1.0)
-    v_a = np.clip((yy - y_top) / np.maximum(1.0, y_bot - y_top), 0.0, 1.0)
+    IN_VX, IN_VY = -0.963, -0.786
+    D_TUN = 52.0       # Full massive thickness of Minas Tirith's outer curtain wall & gatehouse vault!
+    D_REVEAL = 7.5     # Thick carved outer white-stone archivolt reveal before dark barrel vault begins!
+    X_L, X_R = 248.5, 319.5
+    W_ARCH = X_R - X_L
 
-    # Interior perspective: lower ~36% shows sunlit flagstone causeway receding UP-LEFT into Level 1 plaza;
-    # upper ~64% shows deep shadowed vaulted stone tunnel ceiling & ribbed arches + warm torch sconce glow!
-    floor_f = smoothstep(0.60, 0.72, v_a)
-    floor_col = pave_tex[np.mod((yy * 2.4).astype(np.int32), ph), np.mod((xx * 2.4).astype(np.int32), pw)].copy()
-    road_sun = 0.46 + 0.50 * smoothstep(0.62, 0.96, v_a) * (0.68 + 0.32 * np.sin(u_a * math.pi))
-    floor_col *= road_sun[:, :, None]
-    floor_col[:, :, 0] *= 1.06
-    floor_col[:, :, 2] *= 0.92
+    interior = np.zeros((H, W, 3), dtype=np.float32)
+    ys_a, xs_a = np.where(arch_m > 0.01)
+    xf = xs_a.astype(np.float32)
+    yf = ys_a.astype(np.float32)
 
-    # Deep dark vaulted stone tunnel walls & arched stone vault ribs overhead
-    vault_col = stone_tex[np.mod((yy * 2.6).astype(np.int32), sh), np.mod((xx * 2.6).astype(np.int32), sw)].copy()
-    # Deep ambient tunnel shadow (darkest right under the front arch rim, soft light deeper inside courtyard)
-    depth_sh = 0.16 + 0.24 * smoothstep(0.18, 0.68, v_a) * np.sin(u_a * math.pi)
-    # Ribbed Gothic vault arches stepping deeper into the gatehouse tunnel
-    rib = 0.72 + 0.28 * np.abs(np.sin(v_a * math.pi * 4.5))
-    vault_col *= (depth_sh * rib)[:, :, None]
-    # Subtle warm amber wall-sconce torch glow on left & right interior tunnel walls!
-    t_l = np.exp(-(((u_a - 0.16) / 0.14) ** 2 + ((v_a - 0.56) / 0.16) ** 2))
-    t_r = np.exp(-(((u_a - 0.84) / 0.14) ** 2 + ((v_a - 0.54) / 0.16) ** 2))
-    torch = np.clip(t_l + t_r, 0.0, 1.0)
-    vault_col[:, :, 0] += torch * 110.0
-    vault_col[:, :, 1] += torch * 64.0
-    vault_col[:, :, 2] += torch * 18.0
+    # Analytic 3D ray intersection through the arched gatehouse barrel vault!
+    # At depth d >= 0, ray point back-projected onto front cross-section plane is:
+    #   xc(d) = xf - IN_VX * d = xf + 0.963 * d
+    #   yc(d) = yf - IN_VY * d = yf + 0.786 * d
+    # Floor equation: yc(d) = arch_bot_y(xc(d)) = 371.2 - 0.46056 * (xc(d) - 248.5)
+    #   => (0.786 + 0.46056 * 0.963) * d = arch_bot_y(xf) - yf
+    d_floor = np.maximum(0.0, (arch_bot_y(xf) - yf) / (0.786 + (32.7 / 71.0) * 0.963))
+    d_rwall = np.maximum(0.0, (X_R - xf) / 0.963)
 
-    # Deep contact shadow directly beneath the front outer stone arch ring & jambs
-    rim_ao = 1.0 - 0.65 * (1.0 - smoothstep(0.0, 0.14, v_a))
-    jamb_ao = 0.55 + 0.45 * smoothstep(0.0, 0.16, np.minimum(u_a, 1.0 - u_a))
-    interior = (vault_col * (1.0 - floor_f[:, :, None]) + floor_col * floor_f[:, :, None]) * (rim_ao * jamb_ao)[:, :, None]
+    # March 64 steps along d in [0, min(d_floor, d_rwall, D_TUN)] to detect vaulted stone ceiling hits accurately!
+    d_max_ray = np.minimum(np.minimum(d_floor, d_rwall), D_TUN)
+    hit_ceil = np.zeros_like(xf, dtype=bool)
+    d_ceil = np.full_like(xf, 1e6)
+    xc_ceil = np.zeros_like(xf)
+    yc_ceil = np.zeros_like(xf)
+    N_STEPS = 64
+    for s_i in range(1, N_STEPS + 1):
+        d_s = (s_i / float(N_STEPS)) * d_max_ray
+        xc_s = xf - IN_VX * d_s
+        yc_s = yf - IN_VY * d_s
+        yt_s = arch_top_y(xc_s)
+        newly_hit = (~hit_ceil) & (d_s > 0.4) & (yc_s <= yt_s + 0.35)
+        if np.any(newly_hit):
+            hit_ceil[newly_hit] = True
+            d_ceil[newly_hit] = d_s[newly_hit]
+            xc_ceil[newly_hit] = xc_s[newly_hit]
+            yc_ceil[newly_hit] = yc_s[newly_hit]
+
+    # Classify exact first hit surface per pixel:
+    #   0 = vaulted stone ceiling / arch soffit
+    #   1 = right inner ashlar tunnel wall (facing inward-left toward camera!)
+    #   2 = receding flagstone tunnel floor (inside tunnel d <= D_TUN)
+    #   3 = sunlit Level 1 Minas Tirith courtyard seen straight through the rear archway (d > D_TUN)!
+    is_ceil = hit_ceil
+    is_rwall = (~is_ceil) & (d_rwall <= d_floor) & (d_rwall <= D_TUN)
+    is_floor = (~is_ceil) & (~is_rwall) & (d_floor <= D_TUN)
+    is_court = (~is_ceil) & (~is_rwall) & (~is_floor)
+
+    rgb = np.zeros((len(xf), 3), dtype=np.float32)
+
+    # --- SURFACE 2: RECEDING 3D FLAGSTONE TUNNEL FLOOR (seamless continuation of causeway!) ---
+    if np.any(is_floor):
+        df = d_floor[is_floor]
+        xc_f = xf[is_floor] - IN_VX * df
+        u_f = np.clip((xc_f - X_L) / W_ARCH, 0.0, 1.0)
+        tu = np.mod((u_f * 260.0).astype(np.int32), pw)
+        tv = np.mod((df * 5.2).astype(np.int32), ph)
+        fcol = pave_tex[tv, tu].copy()
+        # Raised ashlar wheel-guard curb stone along the right inner jamb foot (u_f > 0.88)
+        curb = smoothstep(0.86, 0.93, u_f)
+        fcol = fcol * (1.0 - curb[:, None] * 0.25) + np.array([150.0, 146.0, 138.0]) * (curb[:, None] * 0.25)
+        # Physically accurate tunnel illumination on the floor:
+        # Bright sunlit threshold shaft entering front opening (d=0..11) -> deep cool vaulted shade -> warm courtyard daylight spilling in at rear (d -> D_TUN)!
+        sun_front = 1.0 - smoothstep(2.5, 13.5, df + (1.0 - u_f) * 5.5)
+        court_spill = smoothstep(D_TUN * 0.52, D_TUN, df) * (0.55 + 0.45 * np.sin(u_f * math.pi))
+        tunnel_amb = 0.20 + 0.14 * np.sin(u_f * math.pi)
+        # Contact AO directly against front threshold rim & right inner wall corner
+        jamb_ao = 0.62 + 0.38 * smoothstep(0.0, 0.14, np.minimum(u_f, 1.0 - u_f))
+        lit = (tunnel_amb + sun_front * 0.68 + court_spill * 0.42) * jamb_ao
+        # Cool shadowed tint inside tunnel, warm sunlit limestone at threshold & rear courtyard spill
+        cool_tint = np.stack([
+            0.88 + 0.18 * np.clip(sun_front + court_spill, 0.0, 1.0),
+            0.91 + 0.11 * np.clip(sun_front + court_spill, 0.0, 1.0),
+            1.02 - 0.08 * np.clip(sun_front + court_spill, 0.0, 1.0),
+        ], axis=1)
+        rgb[is_floor] = fcol * lit[:, None] * cool_tint
+
+    # --- SURFACE 3: SUNLIT LEVEL 1 MINAS TIRITH COURTYARD BEYOND THE REAR ARCHWAY! ---
+    if np.any(is_court):
+        df = d_floor[is_court]
+        xc_c = xf[is_court] - IN_VX * df
+        u_c = (xc_c - X_L) / W_ARCH
+        tu = np.mod((u_c * 240.0 + 40.0).astype(np.int32), pw)
+        tv = np.mod((df * 4.8).astype(np.int32), ph)
+        ccol = pave_tex[tv, tu].copy()
+        # Bright sunlit Level 1 flagstones framed cleanly by the dark inner back arch silhouette!
+        d_past = np.maximum(0.0, df - D_TUN)
+        xc_back = xf[is_court] - IN_VX * D_TUN
+        yc_back = yf[is_court] - IN_VY * D_TUN
+        back_clearance = np.minimum(
+            np.minimum(xc_back - X_L, X_R - xc_back),
+            yc_back - arch_top_y(np.clip(xc_back, X_L, X_R))
+        )
+        arch_frame = smoothstep(0.0, 4.5, back_clearance)
+        sun_c = (0.58 + 0.36 * smoothstep(0.0, 16.0, d_past)) * (0.35 + 0.65 * arch_frame)
+        ccol[:, 0] *= sun_c * 1.04
+        ccol[:, 1] *= sun_c * 1.01
+        ccol[:, 2] *= sun_c * 0.94
+        rgb[is_court] = ccol
+
+    # --- SURFACE 1: RIGHT INNER ASHLAR STONE TUNNEL WALL WITH GOTHIC VAULT RIBS ---
+    if np.any(is_rwall):
+        dw = d_rwall[is_rwall]
+        yc_w = yf[is_rwall] - IN_VY * dw
+        z_w = np.maximum(0.0, arch_bot_y(X_R) - yc_w)
+        tu = np.mod((dw * 6.5).astype(np.int32), sw)
+        tv = np.mod((z_w * 4.8).astype(np.int32), sh)
+        wcol = stone_tex[tv, tu].copy()
+        # Outer white-stone jamb reveal (d < D_REVEAL) catches grazing daylight; deeper wall sits in cool Gothic shade!
+        in_reveal = 1.0 - smoothstep(D_REVEAL - 1.5, D_REVEAL + 1.5, dw)
+        # Sculpted transverse stone pilasters / Gothic vault ribs at d = 14, 28, 42!
+        rib = np.zeros_like(dw)
+        for rd in (14.0, 28.0, 42.0):
+            rib = np.maximum(rib, np.exp(-(((dw - rd) / 2.2) ** 2)))
+        rib_sh = 1.0 + 0.36 * rib - 0.24 * np.exp(-(((dw - 17.0) / 2.4) ** 2)) - 0.24 * np.exp(-(((dw - 31.0) / 2.4) ** 2))
+        # Subtle recessed blind wall bays between ribs
+        bay_ao = 1.0 - 0.22 * (1.0 - rib) * (1.0 - in_reveal)
+        floor_ao = 0.62 + 0.38 * smoothstep(0.0, 16.0, z_w)
+        top_ao = 0.65 + 0.35 * smoothstep(0.0, 18.0, np.maximum(0.0, (arch_bot_y(X_R) - arch_top_y(X_R)) - z_w))
+        court_b = smoothstep(D_TUN * 0.62, D_TUN, dw) * 0.26
+        lit_w = (0.19 + 0.34 * in_reveal + court_b) * rib_sh * bay_ao * floor_ao * top_ao
+        # Crisp cool masonry shade (cool shadow blue-grey + warm outer reveal)
+        tint_w = np.stack([
+            0.85 + 0.16 * in_reveal,
+            0.90 + 0.10 * in_reveal,
+            1.02 - 0.06 * in_reveal,
+        ], axis=1)
+        wrgb = wcol * lit_w[:, None] * tint_w
+        # One crisp localized iron sconce torch flame deep on the inner wall (d=21, z=48) — tiny jewel glow, NO huge orange smudge!
+        sconce_d = np.hypot((dw - 21.0) / 4.2, (z_w - 48.0) / 7.5)
+        sconce_bounce = np.exp(-(sconce_d ** 2) * 0.9) * 0.42
+        flame_core = np.exp(-(((dw - 21.0) / 1.1) ** 2 + ((z_w - 50.0) / 2.2) ** 2))
+        wrgb[:, 0] += sconce_bounce * 95.0 + flame_core * 185.0
+        wrgb[:, 1] += sconce_bounce * 56.0 + flame_core * 145.0
+        wrgb[:, 2] += sconce_bounce * 18.0 + flame_core * 55.0
+        rgb[is_rwall] = wrgb
+
+    # --- SURFACE 0: VAULTED STONE BARREL CEILING & CARVED ARCHIVOLT SOFFIT ---
+    if np.any(is_ceil):
+        dc = d_ceil[is_ceil]
+        xc_k = xc_ceil[is_ceil]
+        u_c = np.clip((xc_k - X_L) / W_ARCH, 0.0, 1.0)
+        tu = np.mod((dc * 6.5).astype(np.int32), sw)
+        tv = np.mod((u_c * 240.0).astype(np.int32), sh)
+        vcol = stone_tex[tv, tu].copy()
+        in_reveal = 1.0 - smoothstep(D_REVEAL - 1.2, D_REVEAL + 1.4, dc)
+        # Carved transverse stone vault ribs stepping deeper along barrel ceiling!
+        rib = np.zeros_like(dc)
+        for rd in (14.0, 28.0, 42.0):
+            rib = np.maximum(rib, np.exp(-(((dc - rd) / 2.2) ** 2)))
+        lit_v = (0.12 + 0.24 * in_reveal + 0.10 * rib) * (0.65 + 0.35 * smoothstep(0.0, 0.25, u_c))
+        tint_v = np.stack([
+            0.84 + 0.14 * in_reveal,
+            0.89 + 0.10 * in_reveal,
+            1.02 - 0.06 * in_reveal,
+        ], axis=1)
+        rgb[is_ceil] = vcol * lit_v[:, None] * tint_v
+
+    # --- ICONIC MINAS TIRITH RAISED BLACK-IRON PORTCULLIS GRILLE TUCKED UNDER THE ARCH CROWN! ---
+    # Sits cleanly at the top ~18% of the arch opening right behind the outer stone reveal
+    yt_f = arch_top_y(xf)
+    yb_f = arch_bot_y(xf)
+    # Portcullis bottom rail follows the gateway slope parallel to threshold, hanging ~20px below arch crown
+    port_rail_y = 240.0 - (xf - 248.5) * (32.7 / 71.0) + 12.0
+    in_port_zone = (yf >= yt_f + 1.0) & (yf <= port_rail_y + 4.5)
+    if np.any(in_port_zone):
+        # 7 forged square iron vertical bars + pointed iron spear tips + heavy horizontal riveted cross-bar
+        bar_sp = 9.4
+        bar_dist = np.abs(((xf - 252.5 + bar_sp * 0.5) % bar_sp) - bar_sp * 0.5)
+        on_vbar = in_port_zone & (yf <= port_rail_y) & (bar_dist <= 1.25)
+        # Tapered iron spear spike hanging 4.5px below bottom cross-rail
+        spike_t = np.clip((yf - port_rail_y) / 4.5, 0.0, 1.0)
+        on_spike = in_port_zone & (yf > port_rail_y) & (yf <= port_rail_y + 4.5) & (bar_dist <= 1.35 * (1.0 - spike_t))
+        on_hbar = in_port_zone & (np.abs(yf - (port_rail_y - 2.5)) <= 1.8)
+        on_hbar2 = in_port_zone & (np.abs(yf - (port_rail_y - 12.5)) <= 1.5)
+        on_iron = on_vbar | on_spike | on_hbar | on_hbar2
+        if np.any(on_iron):
+            # Forged charcoal-iron with subtle cool metallic bevel highlight along sunlit edge
+            hl = ((bar_dist < 0.6) & (on_vbar | on_spike)) | (np.abs(yf - (port_rail_y - 3.6)) < 0.8)
+            iron_col = np.where(hl[on_iron, None], np.array([76.0, 82.0, 92.0]), np.array([28.0, 31.0, 37.0]))
+            rgb[on_iron] = rgb[on_iron] * 0.15 + iron_col * 0.85
+
+    # Crisp dark recessed contact ambient occlusion right along the outer stone arch rim & left vertical jamb
+    left_ao = 0.42 + 0.58 * smoothstep(0.0, 4.5, xf - X_L)
+    top_ao_rim = 0.36 + 0.64 * smoothstep(0.0, 5.5, yf - yt_f)
+    rgb *= (left_ao * top_ao_rim)[:, None]
+
+    interior[ys_a, xs_a] = np.clip(rgb, 0.0, 255.0)
 
     # Blend open vaulted interior cleanly into the Gatehouse!
     gate_open_raw = arr.copy()
     am = arch_m[:, :, None]
-    gate_open_raw[:, :, :3] = arr[:, :, :3] * (1.0 - am) + np.clip(interior, 0, 255) * am
+    gate_open_raw[:, :, :3] = arr[:, :, :3] * (1.0 - am) + interior * am
     # Ensure full opacity inside the carved doorway threshold (no see-through holes!)
     gate_open_raw[:, :, 3] = np.maximum(arr[:, :, 3], arch_m * 255.0)
 
-    # Subtle weathered black-basalt basal harmonizing along the very bottom 18% of the left flanking wing
-    # so the Gatehouse's ground foot marries naturally into the dark Pelennor Black Wall!
-    left_wing = (xx < 200.0) & (gate_open_raw[:, :, 3] > 20)
-    bot_blend = smoothstep(320.0, 415.0, yy) * 0.28 * left_wing.astype(np.float32)
-    gate_open_raw[:, :, :3] = gate_open_raw[:, :, :3] * (1.0 - bot_blend[:, :, None]) + np.array([44.0, 46.0, 50.0]) * bot_blend[:, :, None]
+    # Harmonize dark weathered lower plinths of 1.png cleanly toward Minas Tirith's bright white limestone outer walls!
+    # (Replaces old black-basalt lower tint now that Level 1 outer walls are white Gondorian stone!)
+    is_stone_body = (gate_open_raw[:, :, 3] > 20) & (arch_m < 0.05)
+    # Exclude blue banners (B significantly higher than R)
+    is_banner = (gate_open_raw[:, :, 2] > gate_open_raw[:, :, 0] + 18.0)
+    stone_mask = is_stone_body & (~is_banner)
+    # Gently lift dark brownish-grey shadow soot near the bottom 30% of towers & left curtain wing
+    lum_g = 0.30 * gate_open_raw[:, :, 0] + 0.59 * gate_open_raw[:, :, 1] + 0.11 * gate_open_raw[:, :, 2]
+    low_zone = smoothstep(265.0, 395.0, yy) * stone_mask.astype(np.float32)
+    dark_soot = smoothstep(145.0, 55.0, lum_g) * low_zone
+    # Lift sooty base shadow slightly & neutralize warm brown toward crisp ivory-white limestone
+    gate_open_raw[:, :, 0] = gate_open_raw[:, :, 0] + dark_soot * 26.0
+    gate_open_raw[:, :, 1] = gate_open_raw[:, :, 1] + dark_soot * 27.0
+    gate_open_raw[:, :, 2] = gate_open_raw[:, :, 2] + dark_soot * 28.0
+    # Slight overall cool-ivory stone harmonization across gatehouse masonry so it marries the white outer wall seamlessly
+    sm3 = stone_mask.astype(np.float32)[:, :, None]
+    gate_open_raw[:, :, :3] = gate_open_raw[:, :, :3] * (1.0 - sm3 * 0.06) + np.clip(gate_open_raw[:, :, :3] * np.array([1.02, 1.03, 1.05]), 0, 255) * (sm3 * 0.06)
 
-    # 3. Apply EXACT isometric vertical shear (sx=0.88, k_shear=-0.42) so the Great Gatehouse
-    # rotates cleanly into alignment with the Level 1 curved wall tangent while keeping EVERY tower 100% VERTICAL!
+    # 3. Apply EXACT isometric vertical shear (sx=0.88, k_shear=-0.42) using 2x supersampling for razor-sharp stonework!
     SX, K_SHEAR = 0.88, -0.42
     gate_open_im, params, fwd = iso_shear_image(Image.fromarray(np.uint8(np.clip(gate_open_raw, 0, 255)), 'RGBA'), sx=SX, k_shear=K_SHEAR)
     out_w, out_h, cx, cy, ox, oy = params
@@ -189,6 +372,10 @@ def build_great_gate():
                                         out_w=out_w, out_h=out_h, cx=cx, cy=cy, ox=ox, oy=oy)
     door_r_full, _, _ = iso_shear_image(Image.fromarray(np.uint8(np.clip(door_r_raw, 0, 255)), 'RGBA'), sx=SX, k_shear=K_SHEAR,
                                         out_w=out_w, out_h=out_h, cx=cx, cy=cy, ox=ox, oy=oy)
+    # Final outer-edge magenta sweep after bicubic resampling so zero pink pixels survive!
+    gate_open_im = defringe_magenta(gate_open_im)
+    door_l_full = defringe_magenta(door_l_full)
+    door_r_full = defringe_magenta(door_r_full)
 
     # Trim tight bounding box of gate_open_im and shift ALL door/hinge/arch coordinates identically!
     gb = gate_open_im.getbbox()

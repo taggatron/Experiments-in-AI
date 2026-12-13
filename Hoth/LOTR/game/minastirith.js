@@ -671,41 +671,29 @@ function drawGreatGate(ctx, u) {
       ctx.closePath()
       ctx.clip()
 
-      // Warm golden torchlight spill inside the open vaulted tunnel when doors open!
-      if (e > 0.04) {
-        const gx = dx + archCx * w, gy = dy + (archCy - 0.10) * h
-        ctx.save(); ctx.globalAlpha = 0.24 * e
-        if (typeof drawCachedGlow === 'function') drawCachedGlow(ctx, gx, gy, 38, '#ffce76')
-        ctx.restore()
-      }
-
-      // Swing LEFT & RIGHT iron-bound oak leaves INWARD into the vaulted tunnel around their exact stone jamb hinges!
-      const swingCos = Math.max(0.06, Math.cos(e * 1.38))
+      // Swing LEFT & RIGHT iron-bound oak leaves INWARD into the shadowed vaulted tunnel around their exact stone jamb hinges!
+      // Doors tuck cleanly inside the recessed tunnel jambs without opaque black overlay boxes or blurry orange blobs.
+      const swingCos = Math.max(0.05, Math.cos(e * 1.44))
       const [dlx, dly, dlw, dlh] = MT_GATE_META.doorL
       const [drx, dry, drw, drh] = MT_GATE_META.doorR
       const hxL = dx + MT_GATE_META.hingeL[0] * w, hyL = dy + MT_GATE_META.hingeL[1] * h
       const hxR = dx + MT_GATE_META.hingeR[0] * w, hyR = dy + MT_GATE_META.hingeR[1] * h
+      const doorFade = 1 - 0.18 * e
 
       // Left leaf (pivots inward from left jamb toward upper-left tunnel wall!)
       ctx.save()
+      ctx.globalAlpha *= doorFade
       ctx.translate(hxL, hyL)
-      ctx.transform(swingCos, -0.34 * e, 0, 1 - 0.03 * e, 0, -5 * e)
+      ctx.transform(swingCos, -0.38 * e, 0, 1 - 0.04 * e, -2.5 * e, -5.5 * e)
       ctx.drawImage(mtArt.gateDoorL, dx + dlx * w - hxL, dy + dly * h - hyL, dlw * w, dlh * h)
-      if (e > 0.02) {
-        ctx.fillStyle = `rgba(10, 12, 16, ${(0.60 * e).toFixed(3)})`
-        ctx.fillRect(dx + dlx * w - hxL, dy + dly * h - hyL, dlw * w, dlh * h)
-      }
       ctx.restore()
 
       // Right leaf (pivots inward from right jamb toward upper-left tunnel wall!)
       ctx.save()
+      ctx.globalAlpha *= doorFade
       ctx.translate(hxR, hyR)
-      ctx.transform(swingCos, 0.24 * e, 0, 1 - 0.03 * e, 0, -5 * e)
+      ctx.transform(swingCos, 0.22 * e, 0, 1 - 0.04 * e, -2.5 * e, -5.5 * e)
       ctx.drawImage(mtArt.gateDoorR, dx + drx * w - hxR, dy + dry * h - hyR, drw * w, drh * h)
-      if (e > 0.02) {
-        ctx.fillStyle = `rgba(10, 12, 16, ${(0.60 * e).toFixed(3)})`
-        ctx.fillRect(dx + drx * w - hxR, dy + dry * h - hyR, drw * w, drh * h)
-      }
       ctx.restore()
 
       ctx.restore()

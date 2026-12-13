@@ -20,12 +20,17 @@ def build():
     scale = city.SC
     out = Image.new('RGBA', (round(width*scale), round(height*scale)))
     outer = next(slot for slot in city.WALL_SLOTS if slot['id'] == 'w1_e')
-    bay = dict(outer, a0=.434, a1=.686, join0=True, join1=True, trebA=None, banner=False)
-    tile,x,y,_,_ = city.render_single_wall_segment(bay,wall,wall,pave,cap,noise)
-    out.alpha_composite(tile,(round((x-x0)*scale),round((y-y0)*scale)))
+    # Render ONLY the two recessed flanking masonry returns joining w1_e & w1_se behind the gatehouse towers,
+    # with noButtress=True and the central gateway portal [0.515, 0.605] left 100% open & transparent
+    # so ZERO stone blocks or buttress feet poke beneath the open gate threshold!
+    for a0, a1 in [(0.405, 0.515), (0.605, 0.715)]:
+        stub = dict(outer, a0=a0, a1=a1, join0=True, join1=True, trebA=None, banner=False, noButtress=True, noStair=True)
+        tile, x, y, _, _ = city.render_single_wall_segment(stub, wall, wall, pave, cap, noise)
+        out.alpha_composite(tile, (round((x - x0) * scale), round((y - y0) * scale)))
     out.save(ROOT / 'game' / 'gate_returns.png')
     # Both watchtowers use the same projecting drum as the adjoining wall bastions.
     # Bake it separately so each tower can be constructed or destroyed independently.
+    bay = dict(outer, a0=.434, a1=.686, join0=True, join1=True, trebA=None, banner=False)
     drum_slot = dict(bay, trebA=.56, bastionOnly=True)
     drum,x,y,_,_ = city.render_single_wall_segment(drum_slot,wall,wall,pave,cap,noise)
     from math import cos, sin

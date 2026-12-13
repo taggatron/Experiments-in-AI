@@ -1099,14 +1099,29 @@ function performUnitAttack(u, target, friends, enemies) {
     }
     if (typeof SFX !== 'undefined') SFX.bow(u.x, u.y, flaming)
   } else if (k === 38) {
-    // MINAS TIRITH WALL TREBUCHET: colossal high-arc 3D tumbling limestone boulder with touchdown impact shatter & AoE!
-    u.cd = 3.25
+    // MINAS TIRITH WALL TREBUCHET: colossal high-arc 3D tumbling limestone boulder with realistic siege scatter!
+    // Accurate against huge siege engines, monsters & buildings, noticeably inaccurate against small nimble troops.
+    u.cd = 3.9
     const fy = u.y + terrainOffset(u) - 52
-    const dur = clamp(dist(u, target) / 430, .54, 1.15)
-    // Subtle artillery lead on moving ground targets so boulders land squarely on marching formations!
-    const lead = (target.moving && D[target.k][3] && !isFlying(target)) ? Math.min(42, D[target.k][3] * dur * 0.42) : 0
-    const impWx = clamp(target.x + Math.cos(target.facing || 0) * lead, 40, MW - 40)
-    const impWy = clamp(target.y + Math.sin(target.facing || 0) * lead, 40, MH - 40)
+    const shotDist = dist(u, target)
+    const dur = clamp(shotDist / 430, .58, 1.24)
+    const tk = target.k
+    const isHugeTarget = !D[tk][3] || tk === 28 || tk === 29 || tk === 41
+    const isMediumTarget = !isHugeTarget && (tk === 26 || tk === 27 || tk === 21 || tk === 39 || tk === 20)
+    // Only subtle lead on slow huge targets; small/fast units aren't sniper-tracked during long boulder flight
+    const lead = (target.moving && D[tk][3] && !isFlying(target))
+      ? Math.min(isHugeTarget ? 28 : 14, D[tk][3] * dur * (isHugeTarget ? 0.34 : 0.14))
+      : 0
+    // Target-size & range-scaled 2D Gaussian-like ballistic dispersion (independent X/Y Irwin-Hall bell curves):
+    // Huge siege/buildings (~34px avg error -> ~90% direct), medium trolls/cav (~63px), small infantry (~72-94px -> misses often!)
+    const rangeMul = clamp(0.75 + (shotDist / 580) * 0.45, 0.78, 1.32)
+    const baseSpread = isHugeTarget ? 42 : isMediumTarget ? 76 : 115
+    const movePenalty = (target.moving && D[tk][3]) ? (isHugeTarget ? 12 : isMediumTarget ? 24 : 35) : 0
+    const spread = (baseSpread + movePenalty) * rangeMul
+    const scatterX = ((Math.random() + Math.random() + Math.random()) - 1.5) * spread
+    const scatterY = ((Math.random() + Math.random() + Math.random()) - 1.5) * spread * .84
+    const impWx = clamp(target.x + Math.cos(target.facing || 0) * lead + scatterX, 40, MW - 40)
+    const impWy = clamp(target.y + Math.sin(target.facing || 0) * lead + scatterY, 40, MH - 40)
     const impVisY = impWy + terrainOffset(target) - (isFlying(target) ? 70 : 6)
     // Subtle launch smoke & sparks whipping off the sling release!
     if (typeof spawnSmokePuff === 'function') {
@@ -1123,25 +1138,28 @@ function performUnitAttack(u, target, friends, enemies) {
       flaming: true,
       dur,
       onImpact() {
-        if (typeof spawnBoulderImpact === 'function') spawnBoulderImpact(impWx, impVisY, 64)
-        else spawnExplosion(impWx, impVisY, 64, true)
+        if (typeof spawnBoulderImpact === 'function') spawnBoulderImpact(impWx, impVisY, 60)
+        else spawnExplosion(impWx, impVisY, 60, true)
         const impPt = { x: impWx, y: impWy }
-        const directHit = target && target.h > 0 && dist(target, impPt) <= 130
-        if (directHit) {
-          dealDamage(u, target, dmg)
-          if (typeof launchUnitRagdoll === 'function') {
-            launchUnitRagdoll(target, { kind: 'boulder', srcX: impWx, srcY: impWy, direct: true, dist: dist(target, impPt), radius: 112 })
-          }
-        }
+        // Honest physical impact & smooth radial splash falloff (no magical 130px homing direct hits!)
         for (let ei = 0; ei < units.length; ei++) {
           const e = units[ei]
-          if (e.h <= 0 || !isHostile(u, e) || (directHit && e === target)) continue
+          if (e.h <= 0 || !isHostile(u, e)) continue
           const dImp = dist(e, impPt)
-          if (dImp <= 110) {
-            dealDamage(u, e, dmg * (directHit ? .54 : .78))
-            if (typeof launchUnitRagdoll === 'function') {
-              launchUnitRagdoll(e, { kind: 'boulder', srcX: impWx, srcY: impWy, direct: false, dist: dImp, radius: 112 })
-            }
+          const bodyR = clamp(D[e.k][1] * 0.24, 9, 38)
+          const directR = 20 + bodyR
+          const splashR = 82 + bodyR * 0.45
+          if (dImp > splashR) continue
+          const isDirect = dImp <= directR
+          let mult = 1.0
+          if (!isDirect) {
+            const frac = clamp((dImp - directR) / Math.max(1, splashR - directR), 0, 1)
+            // Smooth quadratic falloff from 0.62 near crater rim down to 0.14 at outer shockwave edge
+            mult = 0.14 + 0.48 * (1 - frac) * (1 - frac)
+          }
+          dealDamage(u, e, dmg * mult)
+          if (typeof launchUnitRagdoll === 'function') {
+            launchUnitRagdoll(e, { kind: 'boulder', srcX: impWx, srcY: impWy, direct: isDirect, dist: dImp, radius: splashR })
           }
         }
       }
