@@ -42,6 +42,8 @@ function tickHeroAI(side) {
       let score = 0
       for (const e of foes) if (dist(e, f) <= info.radius) {
         score += (h.k === 36 && e.k === 41) ? 6
+          : (h.k === 43 && e.k === 35) ? 7
+          : (h.k === 43 && e.k === 30) ? 5
           : (h.k === 36 && (e.k === 30 || e.k === 35)) ? 5
           : (h.k === 41 && !D[e.k][3]) ? 3
           : isHero(e) ? 3 : (e.k === 28 || e.k === 29) ? 3 : 1
@@ -119,16 +121,18 @@ function tickGondorAI() {
     }
   }
 
-  // 3. Upgrade Minas Tirith Citadel Lv2 & Lv3 to summon Gimli, Legolas & Aragorn!
-  if (!eco.gondor.upgrade && eco.gondor.baseLevel < 3) {
-    const nxt = eco.gondor.baseLevel + 1, cfg = BASE_UPGRADES[nxt]
-    if (eco.gondor.cash >= cfg.gold + 70 && eco.gondor.metal >= cfg.iron + 40) startBaseUpgrade('gondor', true)
+  // 3. Upgrade Minas Tirith Citadel Lv2 -> Lv5 (unlocks Legolas, Gandalf, Rohirrim at Lv4 & Black Ships at Lv5 + 12:00)!
+  if (!eco.gondor.upgrade && eco.gondor.baseLevel < 5) {
+    const nxt = eco.gondor.baseLevel + 1, cfg = baseUpgradeConfig('gondor', nxt)
+    if (cfg && eco.gondor.cash >= cfg.gold + 70 && eco.gondor.metal >= cfg.iron + 40) startBaseUpgrade('gondor', true)
+  }
+  if (eco.gondor.baseLevel >= 4 && typeof canSummonRohirrim === 'function' && !canSummonRohirrim('gondor') && eco.gondor.cash >= ROHIRRIM_COST.gold + 40 && eco.gondor.metal >= ROHIRRIM_COST.iron + 20) {
+    summonRohirrim(true)
   }
   if (ct.queue.length < 1 && pop('gondor') + queuedCount('gondor') < cap('gondor')) {
     if (eco.gondor.baseLevel >= 3 && !canTrainHero('gondor', 36) && eco.gondor.cash >= D[36][6] && eco.gondor.metal >= D[36][7]) train(36, ct, 'gondor', true)
-    else if (eco.gondor.baseLevel >= 3 && !canTrainHero('gondor', 33) && eco.gondor.cash >= D[33][6] && eco.gondor.metal >= D[33][7]) train(33, ct, 'gondor', true)
     else if (eco.gondor.baseLevel >= 2 && !canTrainHero('gondor', 32) && eco.gondor.cash >= D[32][6] && eco.gondor.metal >= D[32][7]) train(32, ct, 'gondor', true)
-    else if (eco.gondor.baseLevel >= 2 && !canTrainHero('gondor', 31) && eco.gondor.cash >= D[31][6] && eco.gondor.metal >= D[31][7]) train(31, ct, 'gondor', true)
+    else if (eco.gondor.baseLevel >= 1 && !canTrainHero('gondor', 31) && eco.gondor.cash >= D[31][6] && eco.gondor.metal >= D[31][7]) train(31, ct, 'gondor', true)
     else if (masons.length < 3 && eco.gondor.cash >= D[16][6]) train(16, ct, 'gondor', true)
   }
 
@@ -162,7 +166,7 @@ function tickGondorAI() {
     for (const u of gUnits) {
       if (!D[u.k][3] || u.k === 16 || u.target || u.mountedWallId || u.mountTarget) continue
       if (closeThreat) { u.target = closeThreat; u.goal = null }
-      else if (t > 85 && (u.k === 20 || isHero(u)) && gUnits.filter(v => D[v.k][3] && v.k !== 16).length >= 10) {
+      else if (t > 85 && (CAVALRY_TYPES.has(u.k) || u.k === 44 || isHero(u)) && gUnits.filter(v => D[v.k][3] && v.k !== 16).length >= 8) {
         const tgt = nearest(u, foes, 4800)
         if (tgt) { u.target = tgt; u.goal = null }
       }
@@ -231,7 +235,7 @@ function tickMordorAI() {
   // 3. Upgrade Mordor War Camp Lv2/Lv3/Lv4 (requires Fiery Chasm for Lv4!) & summon Gothmog, Witch-king & Balrog!
   const chasm = typeof mordorChasm === 'function' ? mordorChasm() : null
   if (camp && !eco.mordor.upgrade && eco.mordor.baseLevel < 4) {
-    const nxt = eco.mordor.baseLevel + 1, cfg = BASE_UPGRADES[nxt]
+    const nxt = eco.mordor.baseLevel + 1, cfg = baseUpgradeConfig('mordor', nxt)
     const reqOk = !cfg.reqBuilding || !!chasm
     if (reqOk && eco.mordor.cash >= cfg.gold + 80 && eco.mordor.metal >= cfg.iron + 40) startBaseUpgrade('mordor', true)
   }

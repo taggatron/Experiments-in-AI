@@ -15,7 +15,8 @@ const RIVER_SITES = [
   { x: 5865, y: 840,  name: 'Cair Andros Crossing' }
 ]
 const BARGE_CHAIN = [10, 11, 12, 13]
-let landings = [], tour = null
+let landings = [], tour = null, blackShip = null
+const BLACK_SHIPS_MIN_TIME = 720 // 12 minutes of match play time (+ Gondor Citadel Level 5!)
 
 Object.defineProperty(window, 'landing', {
   get() { return landings[0] || null },
@@ -368,22 +369,43 @@ function landingPhase(L = landings[0]) {
 }
 
 function landingUI() {
-  const L = landings[0], el = $('landing')
-  el.hidden = !L
-  if (!L) return
-  put('phase', landingPhase(L))
-  put('watch', tour ? 'Return to base' : 'View War Barge')
+  const L = landings[0], bsActive = blackShip && !blackShip.moored, el = $('landing')
+  el.hidden = !L && !bsActive
+  if (L) {
+    put('phase', landingPhase(L))
+    put('watch', tour ? 'Return to base' : 'View War Barge')
+  } else if (bsActive) {
+    put('phase', blackShip.revealed ? 'Aragorn & Dead Storm Harlond' : 'Black Sails on River Anduin')
+    put('watch', 'View Black Ship')
+  }
 }
-$('watch').onclick = () => tour ? home() : watchLanding(landings[0])
+$('watch').onclick = () => {
+  if (landings[0]) return tour ? home() : watchLanding(landings[0])
+  if (blackShip) {
+    const age = t - blackShip.since, f = ease(clamp(age / 5.2, 0, 1))
+    tour = null; cam = { x: mix(blackShip.sx, blackShip.x, f), y: mix(blackShip.sy, blackShip.y, f) }; zoom = 1.25; view()
+  }
+}
 
 function beacon() {
-  if (!landings.length) return
   for (const L of landings) {
     const f = ease(clamp((t - L.since) / 3.7, 0, 1))
     const bx = mix(L.sx, L.x, f) * mx, by = mix(L.sy, L.y, f) * my
     m.save(); m.strokeStyle = '#ff6828'; m.lineWidth = 2.6
     m.beginPath(); m.arc(bx, by, 9 + 3.5 * Math.sin(t * 4.5), 0, Math.PI * 2); m.stroke()
     m.fillStyle = '#ff4418'; m.fillRect(bx - 3.5, by - 3.5, 7, 7); m.restore()
+  }
+  if (blackShip && !blackShip.moored) {
+    const age = t - blackShip.since
+    const f = ease(clamp(age / 5.2, 0, 1))
+    const bx = mix(blackShip.sx, blackShip.x, f) * mx, by = mix(blackShip.sy, blackShip.y, f) * my
+    const rev = blackShip.revealed
+    // Disguised as an enemy Mordor Corsair warship on minimap until it beaches and reveals Aragorn & the Dead!
+    m.save()
+    m.strokeStyle = rev ? '#42ff9e' : '#ff5824'; m.lineWidth = 2.8
+    m.beginPath(); m.arc(bx, by, 10 + 4 * Math.sin(t * 5.2), 0, Math.PI * 2); m.stroke()
+    m.fillStyle = rev ? '#7effbe' : '#ff3a14'; m.fillRect(bx - 4, by - 4, 8, 8)
+    m.restore()
   }
 }
 
@@ -448,6 +470,165 @@ function drawLandingOne(L) {
     q.stride = f * 180
     c.save(); c.globalAlpha = ease(f * 5)
     ellipse(p.x, p.y + uh * .22, uw * .4, uw * .12, 'rgba(18,22,16,.38)')
+    drawMobile(c, q, p.x - uw / 2, p.y + uh * .26 - uh, uw, uh, t)
+    c.restore()
+  }
+}
+
+// ============================================================================
+// DISGUISED ENEMY CORSAIR WARSHIP — LEVEL 5 + 12:00 ARAGORN & ARMY OF THE DEAD
+// ============================================================================
+function launchDisguisedCorsairShip() {
+  if (blackShip || eco.gondor.blackShipsTriggered) return null
+  eco.gondor.blackShipsTriggered = true
+  const rawBeach = { x: 4720, y: 3380 } // Harlond River Slip on the west bank of River Anduin!
+  const beach = typeof accessibleWestBank === 'function' ? accessibleWestBank(rawBeach) : accessible(rawBeach)
+  // Sail northward up the southern River Anduin channel disguised as an enemy Umbar Corsair warship!
+  const sx = 4980, sy = 4140
+  const dx = beach.x - sx, dy = beach.y - sy, len = Math.max(1, Math.hypot(dx, dy))
+  const cargo = [
+    { k: 33, at: 5.55, duration: 1.55, lane:   0, id: 9801, enemy: false, facing: 2.55, moving: true, stride: 0, flash: 0 }, // Aragorn leaps ashore first!
+    { k: 44, at: 6.05, duration: 1.75, lane: -68, id: 9802, enemy: false, facing: 2.55, moving: true, stride: 0, flash: 0 }, // Dead Army Cluster 1
+    { k: 44, at: 6.65, duration: 1.75, lane:  68, id: 9803, enemy: false, facing: 2.55, moving: true, stride: 0, flash: 0 }, // Dead Army Cluster 2
+    { k: 44, at: 7.25, duration: 1.80, lane:   0, id: 9804, enemy: false, facing: 2.55, moving: true, stride: 0, flash: 0 }  // Dead Army Cluster 3
+  ]
+  blackShip = {
+    x: beach.x + 56, y: beach.y + 18, beachX: beach.x, beachY: beach.y,
+    sx, sy, dirX: dx / len, dirY: dy / len,
+    since: t, cargo, revealed: false, moored: false, releasedUnits: []
+  }
+  if (typeof SFX !== 'undefined') SFX.barge('approach', beach.x, beach.y)
+  say('Black sails on the River Anduin! A disguised Corsair warship approaches Harlond...')
+  cache = ''
+  return blackShip
+}
+
+function tickBlackShips() {
+  if (!eco.gondor.blackShipsTriggered && citadel() && (eco.gondor.baseLevel || 1) >= 5 && t >= BLACK_SHIPS_MIN_TIME) {
+    launchDisguisedCorsairShip()
+  }
+  if (!blackShip || blackShip.moored) return
+  const age = t - blackShip.since
+  if (!blackShip.revealed && age >= 5.2) {
+    blackShip.revealed = true
+    if (typeof SFX !== 'undefined') SFX.blackShipsReveal(blackShip.x, blackShip.y)
+    if (typeof heroFX !== 'undefined') {
+      heroFX.push({ type: 'ring', x: blackShip.x, y: blackShip.y, r: 265, color: '#42ff9e', start: t, dur: 1.75 })
+      heroFX.push({ type: 'oathbreakers', ax: blackShip.x, ay: blackShip.y, x: blackShip.beachX - 90, y: blackShip.beachY - 30, r: 210, color: '#42ff9e', start: t, dur: 1.85 })
+    }
+    say("The Black Ships are Aragorn's! Heir of Isildur & the Army of the Dead storm Harlond!")
+    cache = ''
+  }
+  for (const q of blackShip.cargo) {
+    if (q.released || age < q.at + q.duration) continue
+    const foot = blackShipExitPos(blackShip, q, 1)
+    const p = accessible(foot)
+    const u = add(q.k, p.x, p.y)
+    u.stride = 160; u.facing = q.facing; q.released = true
+    const foe = nearest(u, units.filter(v => v.enemy && v.h > 0), 5000)
+    if (foe) u.goal = { x: foe.x, y: foe.y }
+    else u.goal = { x: 3560, y: 2160 }
+    blackShip.releasedUnits.push(u)
+  }
+  if (age >= 9.35) {
+    blackShip.moored = true
+    if (activeSide === 'gondor' && blackShip.releasedUnits.length) {
+      sel = blackShip.releasedUnits.filter(u => u.h > 0)
+    }
+    cache = ''
+  }
+}
+
+function blackShipExitPos(S, q, f) {
+  const bx = S.x - 52, by = S.y + 18
+  const inX = -0.88, inY = -0.34
+  const perpX = -inY, perpY = inX
+  const distOut = 20 + 165 * f
+  const lane = q.lane * ease(f)
+  return { x: bx + inX * distOut + perpX * lane, y: by + inY * distOut + perpY * lane }
+}
+
+function drawBlackShip() {
+  if (!blackShip || typeof corsairArt === 'undefined' || !corsairArt?.naturalWidth) return
+  const S = blackShip
+  const age = t - S.since
+  const fSail = ease(clamp(age / 5.2, 0, 1))
+  const bx = mix(S.sx, S.x, fSail), by = mix(S.sy, S.y, fSail)
+  const speedFactor = age < 5.2 ? Math.sin(clamp(age / 5.2, 0, 1) * Math.PI) * .92 + .24 : Math.max(0, 1 - (age - 5.2) * 1.4) * .28
+  const bob = Math.sin(t * 3.4 + 1.2) * (age < 5.2 ? 3.6 : 1.1)
+  const w = 228, h = w * corsairArt.height / corsairArt.width
+
+  c.save()
+  drawWaterWake(bx, by + 22, -S.dirX, -S.dirY, speedFactor)
+  if (age >= 4.9) {
+    const rf = (t * .65) % 1
+    c.globalAlpha = (1 - rf) * .36
+    c.strokeStyle = S.revealed ? '#6effc2' : '#cceff5'; c.lineWidth = 2.4
+    c.beginPath(); c.ellipse(bx, by + 22, w * (.38 + rf * .18), h * (.17 + rf * .08), 0, 0, Math.PI * 2); c.stroke()
+  }
+  c.globalAlpha = 1
+  ellipse(bx + 6, by + h * .19, w * .38, h * .14, 'rgba(6,16,24,.30)')
+  c.translate(bx, by + bob)
+  // Corsair hull naturally faces viewer-left (northwest toward Harlond west bank!)
+  paintSprite(c, corsairArt, -w / 2, -h * .72, w, h)
+
+  const flk = .82 + .18 * Math.sin(t * 15)
+  const mastX = w * .08, mastY = -h * .60
+  const waveP = Math.sin(t * 7.5) * 3.0
+  if (!S.revealed) {
+    // DISGUISED ENEMY CORSAIR STATE: Mordor crimson-orange deck braziers & tapered enemy crimson swallowtail pennant!
+    if (typeof drawCachedGlow === 'function') {
+      c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = .58 * flk
+      drawCachedGlow(c, -w * .14, -h * .24, 22 * flk, '#ff5c18', '#ffe494')
+      drawCachedGlow(c, w * .18, -h * .18, 18 * flk, '#ff4810', '#ffd078')
+      c.restore()
+    }
+    // Tapered swallowtail enemy Mordor crimson pennant pinned cleanly to the mainmast peak
+    c.fillStyle = '#9c1410'; c.strokeStyle = '#ff7232'; c.lineWidth = 1.1
+    c.beginPath()
+    c.moveTo(mastX, mastY - 4)
+    c.quadraticCurveTo(mastX + 18, mastY - 5 + waveP, mastX + 36, mastY - 1 + waveP * .6)
+    c.lineTo(mastX + 27, mastY + 2 + waveP * .5)
+    c.lineTo(mastX + 35, mastY + 6 + waveP * .4)
+    c.quadraticCurveTo(mastX + 16, mastY + 4 + waveP * .7, mastX, mastY + 4)
+    c.closePath(); c.fill(); c.stroke()
+  } else {
+    // REVEALED! Swirling soft radial emerald Oathbreaker mist + tapered royal Gondor standard!
+    if (typeof drawCachedGlow === 'function') {
+      c.save(); c.globalCompositeOperation = 'lighter'
+      c.globalAlpha = .52 * flk
+      drawCachedGlow(c, -w * .10, -h * .20, 44 * flk, '#1de888', '#b8ffe0')
+      c.globalAlpha = .40 * flk
+      drawCachedGlow(c, -w * .26, -h * .08, 34 * flk, '#38ffa0', '#d8fff0')
+      for (let i = 0; i < 3; i++) {
+        const ph = (t * .50 + i * .33) % 1
+        c.globalAlpha = Math.sin(ph * Math.PI) * .32
+        drawCachedGlow(c, -w * (.14 + ph * .26), -h * (.08 + ph * .22) + Math.sin(t * 4 + i * 2) * 4, 22 + ph * 14, '#38ffa0', '#c8ffea')
+      }
+      c.restore()
+    }
+    // Tapered royal King Elessar black-and-silver swallowtail banner pinned cleanly to mainmast peak!
+    c.fillStyle = '#0f1c2e'; c.strokeStyle = '#e4f2ff'; c.lineWidth = 1.15
+    c.beginPath()
+    c.moveTo(mastX, mastY - 4)
+    c.quadraticCurveTo(mastX + 18, mastY - 5 + waveP, mastX + 38, mastY - 1 + waveP * .6)
+    c.lineTo(mastX + 28, mastY + 2 + waveP * .5)
+    c.lineTo(mastX + 36, mastY + 6 + waveP * .4)
+    c.quadraticCurveTo(mastX + 16, mastY + 4 + waveP * .7, mastX, mastY + 4)
+    c.closePath(); c.fill(); c.stroke()
+  }
+  c.restore()
+
+  // Disembarking Aragorn + 3 clusters of Army of the Dead surging off the prow onto Harlond!
+  for (const q of S.cargo) {
+    if (q.released || age < q.at) continue
+    const f = clamp((age - q.at) / q.duration, 0, 1)
+    const p = blackShipExitPos(S, q, f)
+    const uw = D[q.k][1] * (.78 + .22 * ease(f))
+    const ua = art[q.k], uh = uw * (ua?.naturalHeight || 1) / (ua?.naturalWidth || 1)
+    q.stride = f * 200
+    c.save(); c.globalAlpha = ease(f * 4.5)
+    ellipse(p.x, p.y + uh * .22, uw * .44, uw * .14, q.k === 44 ? 'rgba(42,255,158,.28)' : 'rgba(18,22,16,.38)')
     drawMobile(c, q, p.x - uw / 2, p.y + uh * .26 - uh, uw, uh, t)
     c.restore()
   }

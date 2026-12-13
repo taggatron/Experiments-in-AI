@@ -623,6 +623,7 @@ function spawnAshPile(x, y, r = 46, isBuilding = false) {
 }
 function igniteByFireWhip(caster, target) {
   if (!target || target.h <= 0 || target.k === 8) return
+  if (typeof isInvulnerable === 'function' && isInvulnerable(target)) return
   const isBuilding = !D[target.k][3]
   const mh = maxHp(target)
   const dur = isBuilding ? 4.8 : 0.86

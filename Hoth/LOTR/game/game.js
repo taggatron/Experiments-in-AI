@@ -3,7 +3,7 @@ const MW = 7200, MH = 4000, mx = 420 / MW, my = 240 / MH
 const $ = id => document.getElementById(id)
 const field = $('field'), c = field.getContext('2d', { alpha: false }), m = $('map').getContext('2d', { alpha: false })
 const img = src => Object.assign(new Image(), { src: typeof embeddedArt === 'undefined' ? src : embeddedArt[src] })
-const art = Array.from({ length: 42 }, (_, i) => img(i + '.png'))
+const art = Array.from({ length: 45 }, (_, i) => img(i + '.png'))
 const chasmFrontRimArt = img('chasm_front_rim.png')
 const eagleArt = img('eagle.png'), wagonArt = img('wagon.png'), mordorWagonArt = img('mordor_wagon.png'), mordorWagonMotion = img('motion_mordor_wagon.webp'), corsairArt = img('corsair.png'), ironIconArt = img('iron-ingot.png')
 
@@ -59,19 +59,24 @@ const D = [
   ['Sauron', 92, 4200, 53, 76, 480, 0, 0, 0],                      // 39
   // Tier IV Shadow & Flame (40..41)
   ['Fiery Chasm',          216, 1550,  0,   0,   0, 260, 145, 14], // 40 Required for Mordor Lv 4 · Summons Balrog!
-  ['Balrog',               124, 2200, 56,  86, 140, 520, 260, 14]  // 41 Mordor Lv 4 Hero · Emerges from Chasm · Fire Whip [Q]
+  ['Balrog',               124, 2200, 56,  86, 140, 520, 260, 14], // 41 Mordor Lv 4 Hero · Emerges from Chasm · Fire Whip [Q]
+  // Gondor Lv 4 Rohirrim Heroes & Lv 5 + 12:00 Black Ships Army of the Dead (42..44)
+  ['Éomer',                 86,  680, 96,  68,  62,   0,   0,  0], // 42 Gondor Lv 4 Rohirrim Hero · Forth Eorlingas! [Q]
+  ['Éowyn',                 82,  560, 94,  62,  54,   0,   0,  0], // 43 Gondor Lv 4 Rohirrim Hero · Bane of Witch-king · I Am No Man! [Q]
+  ['Army of the Dead',      94, 999999, 76, 64, 20,   0,   0,  0]  // 44 Spectral Oathbreaker Cluster · Infinite HP · Modest Attack
 ]
 
 const MORDOR_TYPES = new Set([9, 10, 11, 12, 13, 14, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 39, 40, 41])
-const HERO_TYPES = new Set([31, 32, 33, 34, 35, 36, 41])
+const HERO_TYPES = new Set([31, 32, 33, 34, 35, 36, 41, 42, 43])
 const GOOD_CITY_BUILDINGS = new Set([3, 4, 5, 6, 7])
 const RANGED_TYPES = new Set([1, 2, 14, 19, 21, 25, 27, 32, 36, 38])
-const CAVALRY_TYPES = new Set([20])
+const CAVALRY_TYPES = new Set([20, 42, 43])
 const BEAST_TYPES = new Set([26, 28])
 const SIEGE_TYPES = new Set([21, 27, 29, 38])
 const WALL_MOUNTABLE = new Set([19, 32])
 const isEngineer = u => !!u && (u.k === 16 || u.k === 22)
 const isHero = u => !!u && HERO_TYPES.has(u.k)
+const isInvulnerable = u => !!u && u.k === 44
 const isFlying = u => !!u && u.k === 30
 const unitSide = u => !u ? 'neutral' : u.k === 8 ? 'neutral' : u.enemy ? 'mordor' : 'gondor'
 const isOwned = (u, side = activeSide) => !!u && unitSide(u) === side
@@ -91,7 +96,7 @@ function makeStats() {
 function makeEco() {
   return {
     mordor: { cash: 460, metal: 260, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, bargeCooldownAt: 0, cam: { x: 5150, y: 2380 }, zoom: 1, sel: [], stats: makeStats() },
-    gondor: { cash: 460, metal: 280, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, cam: { x: 2340, y: 1320 }, zoom: 1, sel: [], stats: makeStats() }
+    gondor: { cash: 460, metal: 280, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, cam: { x: 2340, y: 1320 }, zoom: 1, sel: [], rohirrimSummoned: false, blackShipsTriggered: false, stats: makeStats() }
   }
 }
 let eco = makeEco()
@@ -126,7 +131,7 @@ function maxHp(u) {
   if (!u) return 1
   if (u.k === 0 || u.k === 10) {
     const lvl = eco[unitSide(u)].baseLevel || 1
-    return D[u.k][2] + (lvl >= 2 ? 550 : 0) + (lvl >= 3 ? 800 : 0) + (lvl >= 4 ? 1100 : 0)
+    return D[u.k][2] + (lvl >= 2 ? 550 : 0) + (lvl >= 3 ? 800 : 0) + (lvl >= 4 ? (u.k === 10 ? 1100 : 1000) : 0) + (lvl >= 5 ? 1250 : 0)
   }
   if (u.k === 37) return u.wallLvl === 1 ? 1350 : 1100
   if (u.k === 2 && u.wallTowerSlotId) return 700
@@ -322,6 +327,7 @@ function setupBattlefield(newMode = 'mordor') {
   end = ''; endScore = null; paused = false; mode = ''; mark = null; selectPulse = null
   lastClick = { time: 0, id: 0, k: -1, x: 0, y: 0, side: '' }; cache = ''
   if (typeof landings !== 'undefined') { landings.length = 0; tour = null }
+  if (typeof blackShip !== 'undefined') blackShip = null
   if (typeof airRuns !== 'undefined') airRuns.length = 0
   if (typeof heroFX !== 'undefined') heroFX.length = 0
   if (typeof projectiles !== 'undefined') projectiles.length = 0
@@ -518,7 +524,7 @@ function troopPrereqReason(side, k) {
 }
 
 function producesUnit(bk, uk) {
-  if (bk === 0) return [16, 31, 32, 33, 36].includes(uk)
+  if (bk === 0) return [16, 31, 32, 36].includes(uk)
   if (bk === 3) return [17, 18].includes(uk)
   if (bk === 4) return [19].includes(uk)
   if (bk === 5) return [20].includes(uk)
@@ -532,6 +538,10 @@ function producesUnit(bk, uk) {
 }
 
 function train(k, source = null, side = activeSide, silent = false) {
+  if (k === 33 || k === 42 || k === 43 || k === 44) {
+    if (!silent && side === activeSide) say(k === 33 ? 'Aragorn arrives aboard the Black Ships at Citadel Lv 5 & 12:00' : 'Summoned via Ride of the Rohirrim at Citadel Level 4')
+    return false
+  }
   const pre = troopPrereqReason(side, k)
   if (pre) { if (!silent && side === activeSide) say(pre); return false }
   if (HERO_TYPES.has(k)) {
@@ -641,7 +651,7 @@ function incomeRates(side) {
   const lvl = eco[side].baseLevel || 1
   const hasHQ = side === 'gondor' ? !!citadel() : !!mordorHQ()
   if (!hasHQ) return { cash: 0, metal: 0 }
-  return { cash: lvl >= 4 ? 6.6 : lvl === 3 ? 5.2 : lvl === 2 ? 3.5 : 2.3, metal: lvl >= 4 ? 2.0 : lvl === 3 ? 1.5 : lvl === 2 ? .95 : .55 }
+  return { cash: lvl >= 5 ? 7.8 : lvl === 4 ? 6.6 : lvl === 3 ? 5.2 : lvl === 2 ? 3.5 : 2.3, metal: lvl >= 5 ? 2.4 : lvl === 4 ? 2.0 : lvl === 3 ? 1.5 : lvl === 2 ? .95 : .55 }
 }
 
 function tickQueues(dt) {
@@ -654,6 +664,7 @@ function tickQueues(dt) {
 // Compute LOTR tactical damage multipliers & fortification armor!
 function dealDamage(attacker, target, rawAmt, options) {
   if (!target || target.h <= 0 || target.k === 8) return 0
+  if (isInvulnerable(target)) { target.flash = .45; return 0 } // Spectral Army of the Dead — infinite health!
   let amt = rawAmt
   const ak = attacker?.k ?? -1, tk = target.k
   // Grond (29) deals 4.5x siege damage to The Great Gate & all structures!
@@ -662,12 +673,15 @@ function dealDamage(attacker, target, rawAmt, options) {
   if ((ak === 21 || ak === 27) && (!D[tk][3] || BEAST_TYPES.has(tk) || tk === 29)) amt *= 2.0
   // Wall Trebuchet (38) deals 1.8x siege boulder damage vs Siege/Beasts/Structures!
   if (ak === 38 && (!D[tk][3] || BEAST_TYPES.has(tk) || SIEGE_TYPES.has(tk))) amt *= 1.8
-  // Pikemen (18, 24) deal 2.2x vs Riders of Rohan & 1.8x vs Mûmakil / Trolls
-  if ((ak === 18 || ak === 24) && CAVALRY_TYPES.has(tk)) amt *= 2.2
+  // Pikemen (18, 24) deal 2.2x vs Riders of Rohan (1.4x vs mounted Heroes) & 1.8x vs Mûmakil / Trolls
+  if ((ak === 18 || ak === 24) && CAVALRY_TYPES.has(tk)) amt *= HERO_TYPES.has(tk) ? 1.4 : 2.2
   if ((ak === 18 || ak === 24) && BEAST_TYPES.has(tk)) amt *= 1.8
-  // Riders of Rohan (20) deal 1.6x vs Archers & Siege Ballistas + Lance Charge burst!
-  if (ak === 20 && (tk === 25 || tk === 27 || tk === 19 || tk === 21)) amt *= 1.6
-  if (ak === 20 && attacker.chargeReady) { amt *= 1.65; attacker.chargeReady = false }
+  // Riders of Rohan (20) & Éomer (42) deal 1.6x vs Archers & Siege Ballistas + Lance Charge burst!
+  if ((ak === 20 || ak === 42) && (tk === 25 || tk === 27 || tk === 19 || tk === 21)) amt *= 1.6
+  if (CAVALRY_TYPES.has(ak) && attacker.chargeReady) { amt *= 1.65; attacker.chargeReady = false }
+  // Éowyn (43) — Bane of the Witch-king ("I am no man!"): 3.0x vs Witch-king & 2.2x vs Nazgûl Fellbeasts!
+  if (ak === 43 && tk === 35) amt *= 3.0
+  if (ak === 43 && tk === 30) amt *= 2.2
   // Gandalf the White (36) deals massive smiting bonus damage vs Nazgûl Fellbeasts (2.5x), Witch-king (2.0x) & Balrog (2.8x)!
   if (ak === 36 && tk === 30) amt *= 2.5
   if (ak === 36 && tk === 35) amt *= 2.0
@@ -737,6 +751,7 @@ function tick(dt) {
   tickQueues(dt)
   if (started && matchMode === 'gondor' && wave < 4 && t >= next) dispatch(wave + 1)
   updateLanding()
+  if (typeof tickBlackShips === 'function') tickBlackShips()
   tickAir(dt)
   if (typeof tickAI === 'function') tickAI(dt)
   if (typeof tickHeroFX === 'function') tickHeroFX(dt)
@@ -747,7 +762,7 @@ function tick(dt) {
 
   // Single-pass partition + O(1) hero/structure aura cache for this tick!
   const allies = [], foes = [], cachedGates = [], nazgulList = []
-  let cachedCit = null, hAragorn = null, hGandalf = null, hGothmog = null, hWitchKing = null
+  let cachedCit = null, hAragorn = null, hGandalf = null, hEomer = null, hGothmog = null, hWitchKing = null
   for (let i = 0; i < units.length; i++) {
     const u = units[i]
     if (u.h <= 0 || u.k === 8) continue
@@ -762,9 +777,10 @@ function tick(dt) {
       else if (u.k === 1 && !u.build) cachedGates.push(u)
       else if (u.k === 33) hAragorn = u
       else if (u.k === 36) hGandalf = u
+      else if (u.k === 42) hEomer = u
     }
   }
-  _tickHeroes = { aragorn: hAragorn, gandalf: hGandalf, gothmog: hGothmog, witchKing: hWitchKing, nazgul: nazgulList }
+  _tickHeroes = { aragorn: hAragorn, gandalf: hGandalf, eomer: hEomer, gothmog: hGothmog, witchKing: hWitchKing, nazgul: nazgulList }
 
   if (typeof tickTransports === 'function') tickTransports(dt, allies)
   if (typeof tickWallMounting === 'function') tickWallMounting()
@@ -1248,6 +1264,15 @@ function performUnitAttack(u, target, friends, enemies) {
       }
     }
     if (typeof SFX !== 'undefined') { SFX.melee('heavy', target.x, target.y); SFX.explosion(target.x, target.y, 44) }
+  } else if (k === 44) {
+    // ARMY OF THE DEAD: ghostly emerald cluster strike — unstoppable infinite health, modest relentless damage!
+    u.cd = .98
+    dealDamage(u, target, dmg)
+    if (typeof heroFX !== 'undefined') heroFX.push({ type: 'slash', x: target.x, y: target.y - 12, angle: u.facing, color: '#42ff9e', start: t, dur: .30, r: 44 })
+    for (const e of enemies) {
+      if (e !== target && e.h > 0 && dist(e, target) <= 52) dealDamage(u, e, dmg * .45)
+    }
+    if (typeof SFX !== 'undefined') SFX.melee('sword', u.x, u.y)
   } else if (k === 26) {
     // Battle Troll heavy spiked iron warhammer cleave!
     u.cd = 1.35
@@ -2197,7 +2222,17 @@ function sprite(u) {
     if (u.h < maxHp(u) * .45 && w > 64) smoke(u.x, y - h * .35, u.id)
   }
   const mh = maxHp(u)
-  if (k !== 8 && (sel.includes(u) || u.h < mh || k === 28 || k === 29 || isHero(u) || u.build || u.transform)) {
+  if (k === 44 && (sel.includes(u) || true)) {
+    // Spectral emerald infinity bar over Army of the Dead clusters!
+    const l = 50, barY = y - h - 11
+    c.save()
+    c.fillStyle = '#0c1c18'; c.fillRect(u.x - l / 2 - 1, barY - 1, l + 2, 7)
+    c.strokeStyle = '#42ff9e'; c.lineWidth = 1 / Math.max(1, s); c.strokeRect(u.x - l / 2 - 1, barY - 1, l + 2, 7)
+    c.fillStyle = '#42ff9e'; c.fillRect(u.x - l / 2, barY, l, 5)
+    c.fillStyle = '#d8fff0'; c.font = 'bold ' + Math.max(9, 10 / Math.max(1, s * .6)) + 'px Georgia'; c.textAlign = 'center'
+    c.fillText('∞', u.x, barY - 3)
+    c.restore()
+  } else if (k !== 8 && (sel.includes(u) || u.h < mh || k === 28 || k === 29 || isHero(u) || u.build || u.transform)) {
     const l = clamp(w * .62, isHero(u) ? 40 : 28, 120)
     const barY = y - h - 11
     c.fillStyle = '#12171e'; c.fillRect(u.x - l / 2 - 1, barY - 1, l + 2, isHero(u) || k === 28 ? 9 : 6)
@@ -2390,6 +2425,7 @@ function draw(forceUI = true) {
   if (flyingVisible.length > 1) flyingVisible.sort((a, b) => a.y - b.y)
 
   for (let i = 0; i < landings.length; i++) drawLandingOne(landings[i])
+  if (typeof drawBlackShip === 'function') drawBlackShip()
   for (let i = 0; i < lowerItems.length; i++) {
     const o = lowerItems[i]
     if (o.isProw) drawMinasTirithProw()
@@ -2574,7 +2610,7 @@ if ($('swapPause')) $('swapPause').onclick = () => {
 }
 
 const UNIT_DESC = [
-  'The White City HQ · upgrades unlock Gimli, Legolas & Aragorn',
+  'The White City HQ · Gimli at Lv 1 · upgrades unlock Legolas, Gandalf, Rohirrim (Lv 4) & Black Ships (Lv 5)',
   'Shields Citadel (-75% dmg) · +6 cap · vulnerable to GROND',
   'White stone defence tower · Flaming Volley [Q]',
   'Minas Tirith Barracks · unlocks Gondor Soldiers & Pikemen (+10 cap)',
@@ -2605,9 +2641,9 @@ const UNIT_DESC = [
   'Colossal Haradrim troop transport (6 slots) · tusk cleave · [E] Deploy / [R] Board',
   'Hammer of the Underworld · 4.5x siege damage vs Great Gate & Minas Tirith!',
   'Flying Ringwraith on Fellbeast · flies over lakes & weakens nearby foes',
-  'Dwarf Hero · 40% armor · Axe Leap & Earthshatter [Q]',
-  'Elven Hero · +65% vs Mûmakil/Nazgûl · Starlight Arrow Volley [Q]',
-  'King Elessar · Royal Aura · Army of the Dead [Q]',
+  'Level 1 Dwarf Hero · 40% armor · Axe Leap & Earthshatter [Q]',
+  'Level 2 Elven Hero · +65% vs Mûmakil/Nazgûl · Starlight Arrow Volley [Q]',
+  'King Elessar · arrives aboard disguised Corsair Warship at Citadel Lv 5 & 12:00 · Royal Aura · Army of the Dead [Q]',
   'Mordor Lieutenant · Siege Rally · Warhorn Barrage [Q]',
   'Lord of the Nazgûl · Dread Aura · Morgul Doom & Black Breath [Q]',
   'Level 3 White Wizard · 2.8x vs Balrog, 2.5x vs Nazgûl & 2x vs Witch-king · Light of Valinor [Q]',
@@ -2615,7 +2651,10 @@ const UNIT_DESC = [
   'Wall-Mounted Counterweight Trebuchet · hurls massive AoE boulders across Pelennor Fields!',
   'The Dark Lord in full battle armour · Mace strikes crush nearby enemies.',
   'Abyssal pit of Udûn · required to upgrade Mordor War Camp to Level 4 & summons the Balrog (+4 cap)',
-  'Level 4 Demon of Shadow & Flame · emerges from Fiery Chasm · Fire Whip [Q] turns units to flame & burns buildings to ash · vulnerable to Gandalf (2.8x dmg)'
+  'Level 4 Demon of Shadow & Flame · emerges from Fiery Chasm · Fire Whip [Q] turns units to flame & burns buildings to ash · vulnerable to Gandalf (2.8x dmg)',
+  'Level 4 Marshal of the Riddermark · Cavalry Aura & Forth Eorlingas! [Q] · arrives in northern Pelennor',
+  'Level 4 Shieldmaiden of Rohan · 3.0x vs Witch-king & 2.2x vs Nazgûl · I Am No Man! [Q]',
+  'Immortal Spectral Oathbreaker Cluster · Infinite Health (∞) · relentless moderate ghostly strikes'
 ]
 
 function unitDescription(k) {
@@ -2669,13 +2708,21 @@ function hud() {
     $('shieldStatus').style.color = gc ? '#9ce6ff' : '#ff8c72'
   }
   const upg = eco[side].upgrade
-  const maxLvl = typeof maxBaseLevel === 'function' ? maxBaseLevel(side) : 3
+  const maxLvl = typeof maxBaseLevel === 'function' ? maxBaseLevel(side) : (dark ? 4 : 5)
+  const bMin = typeof BLACK_SHIPS_MIN_TIME !== 'undefined' ? BLACK_SHIPS_MIN_TIME : 720
   const tierHint = upg
     ? ' · Upgrading (' + Math.ceil(upg.left) + 's)'
-    : eco[side].baseLevel === 1 ? ' · Upgrade to unlock Heroes'
-    : eco[side].baseLevel === 2 ? ' · Lv 3 unlocks ' + (dark ? 'Witch-king' : 'Aragorn & Gandalf')
-    : dark && eco[side].baseLevel === 3 ? (mordorChasm() ? ' · Lv 4 unlocks Balrog' : ' · Build Fiery Chasm for Lv 4 (Balrog)')
-    : ' · All Heroes unlocked'
+    : dark
+      ? (eco.mordor.baseLevel === 1 ? ' · Upgrade to unlock Heroes'
+        : eco.mordor.baseLevel === 2 ? ' · Lv 3 unlocks Witch-king'
+        : eco.mordor.baseLevel === 3 ? (mordorChasm() ? ' · Lv 4 unlocks Balrog' : ' · Build Fiery Chasm for Lv 4 (Balrog)')
+        : ' · All Heroes unlocked')
+      : (eco.gondor.baseLevel === 1 ? ' · Gimli ready · Lv 2 unlocks Legolas'
+        : eco.gondor.baseLevel === 2 ? ' · Lv 3 unlocks Gandalf the White'
+        : eco.gondor.baseLevel === 3 ? ' · Lv 4 unlocks Éomer, Éowyn & Rohirrim'
+        : eco.gondor.baseLevel === 4 ? ' · Lv 5 & 12:00 summons Aragorn & Dead Army'
+        : eco.gondor.blackShipsTriggered ? ' · Return of the King — Black Ships arrived'
+        : ' · Black Ships arrive in ' + clock(Math.max(0, bMin - t)))
   put('baseTierStatus', (dark ? 'War Camp' : 'Citadel') + ' Level ' + eco[side].baseLevel + ' / ' + maxLvl + tierHint)
 
   put('r0', Math.floor(eco[side].cash)); put('r1', Math.floor(eco[side].metal)); put('r2', pop(side) + '/' + cap(side))
@@ -2693,12 +2740,14 @@ function hud() {
   }
 
   const u = sel[0], k = u?.k
-  const total = sel.reduce((a, v) => a + maxHp(v), 0), hp = Math.ceil(sel.reduce((a, v) => a + v.h, 0))
+  const allInvuln = sel.length > 0 && sel.every(isInvulnerable)
+  const total = sel.reduce((a, v) => a + (isInvulnerable(v) ? 0 : maxHp(v)), 0), hp = Math.ceil(sel.reduce((a, v) => a + (isInvulnerable(v) ? 0 : v.h), 0))
   const sameKind = sel.length > 1 && sel.every(v => v.k === k)
-  put('name', sel.length > 1 ? (sameKind ? sel.length + ' ' + D[k][0] + 's' : sel.length + ' units') : u ? D[k][0] : 'No selection')
+  put('name', sel.length > 1 ? (sameKind ? sel.length + ' ' + D[k][0] + (k === 44 ? ' Clusters' : 's') : sel.length + ' units') : u ? D[k][0] : 'No selection')
   put('side', !u ? (activeSide === 'mordor' ? 'Armies of Sauron' : 'Gondor & Rohan') : u.enemy ? 'Armies of Sauron' : k === 8 ? 'Resources' : 'Gondor & Rohan')
-  $('hp').style.width = (total ? 100 * hp / total : 0) + '%'
-  put('health', total && k !== 8 ? hp + ' / ' + total + ' HP' : '')
+  $('hp').style.width = allInvuln ? '100%' : (total ? 100 * hp / total : 0) + '%'
+  $('hp').style.background = allInvuln ? '#42ff9e' : '#67ca98'
+  put('health', allInvuln ? '∞ / ∞ HP · Immortal Oathbreakers' : (total && k !== 8 ? hp + ' / ' + total + ' HP' : ''))
 
   let det = 'Select a unit, hero, or structure'
   if (u) {
@@ -2728,7 +2777,7 @@ function hud() {
   const owned = u && isOwned(u, side)
   const chainSig = BARGE_CHAIN.map(ck => units.some(v => v.k === ck && !v.build && v.h > 0) ? 1 : 0).join('') + (mordorChasm() ? '1' : '0')
   const goodSig = [3, 4, 5, 6, 7].map(gk => hasGoodBuilding(gk) ? 1 : 0).join('')
-  const heroSig = [31, 32, 33, 34, 35, 36, 41].map(hk => units.some(v => v.k === hk && v.h > 0) ? 1 : 0).join('')
+  const heroSig = [31, 32, 33, 34, 35, 36, 41, 42, 43, 44].map(hk => units.some(v => v.k === hk && v.h > 0) ? 1 : 0).join('') + (eco.gondor.blackShipsTriggered ? 'B' : eco.gondor.baseLevel >= 5 ? String(Math.floor(t)) : '0') + (typeof blackShip !== 'undefined' && blackShip ? (blackShip.moored ? 'M' : blackShip.revealed ? 'R' : 'S') : '')
   const pCd = u && isHero(u) ? heroReady(u) : 0
   const cargoSig = u?.k === 28 ? (u.cargo?.length || 0) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0)) : u?.mountedWallId ? 99 : 0
   const twSig = (u?.k === 2 || u?.k === 14) ? (u.rapidUntil > t ? 'A' : (u.rapidCd || 0) > t ? Math.ceil(u.rapidCd - t) : 'R') : ''
@@ -2866,8 +2915,8 @@ function hud() {
     // ---- FIERY CHASM (k=40): SUMMON BALROG (Lv 4) + QUICK UPGRADE LV 4 ----
     if (k === 40 && !u.build) {
       const mLvl = eco.mordor.baseLevel, mUpg = eco.mordor.upgrade
-      if (mLvl === 3 && typeof BASE_UPGRADES !== 'undefined') {
-        const cfg4 = BASE_UPGRADES[4]
+      if (mLvl === 3 && typeof baseUpgradeConfig === 'function') {
+        const cfg4 = baseUpgradeConfig('mordor', 4)
         btn('<span class="badge">Lv 4</span><img alt="" src="' + art[10].src + '">' + (mUpg ? 'Upgrading...' : 'Upgrade Lv 4') + '<span>' + (mUpg ? Math.ceil(mUpg.left) + 's left' : '◉ ' + cfg4.gold + ' &nbsp; ◈ ' + cfg4.iron) + '</span>', () => startBaseUpgrade('mordor'), 'Upgrade Mordor War Camp to Level 4: +' + cfg4.hpBonus + ' HP, faster tribute & unlocks the Balrog!', 'card upgrade', !!mUpg)
       }
       const aliveB = units.find(v => v.k === 41 && v.h > 0)
@@ -2944,17 +2993,18 @@ function triggerTowerVolley(u) {
 
 function addUpgradeAndHeroCards(btn, hq, side) {
   const lvl = eco[side].baseLevel, upg = eco[side].upgrade
-  const maxLvl = typeof maxBaseLevel === 'function' ? maxBaseLevel(side) : 3
-  if (lvl < maxLvl && typeof BASE_UPGRADES !== 'undefined') {
-    const nxt = lvl + 1, cfg = BASE_UPGRADES[nxt]
+  const maxLvl = typeof maxBaseLevel === 'function' ? maxBaseLevel(side) : (side === 'gondor' ? 5 : 4)
+  if (lvl < maxLvl && typeof baseUpgradeConfig === 'function') {
+    const nxt = lvl + 1, cfg = baseUpgradeConfig(side, nxt)
     const unlockLabel = side === 'gondor'
-      ? (nxt === 2 ? 'Gimli & Legolas' : 'Aragorn & Gandalf')
+      ? (nxt === 2 ? 'Legolas' : nxt === 3 ? 'Gandalf the White' : nxt === 4 ? 'Éomer, Éowyn & Riders of Rohan' : 'Black Ships (Aragorn & Army of the Dead at 12:00)')
       : (nxt === 2 ? 'Gothmog' : nxt === 3 ? 'Witch-king' : 'Balrog (Flame of Udûn)')
     const reqMissing = !!(cfg.reqBuilding && !units.some(v => v.k === cfg.reqBuilding && !v.build && v.h > 0))
     const subTxt = upg ? Math.ceil(upg.left) + 's left' : reqMissing ? 'Needs ' + D[cfg.reqBuilding][0] : '◉ ' + cfg.gold + ' &nbsp; ◈ ' + cfg.iron
     btn('<span class="badge">Lv ' + nxt + '</span><img alt="" src="' + art[hq.k].src + '">' + (upg ? 'Upgrading...' : 'Upgrade Lv ' + nxt) + '<span>' + subTxt + '</span>', () => startBaseUpgrade(side), (reqMissing ? 'Build ' + D[cfg.reqBuilding][0] + ' first · ' : '') + 'Upgrade to Level ' + nxt + ': +' + cfg.hpBonus + ' HP, faster tribute & unlocks ' + unlockLabel, 'card upgrade' + (reqMissing && !upg ? ' locked' : ''), !!upg || reqMissing)
   }
-  const heroKs = side === 'gondor' ? [31, 32, 33, 36] : [34, 35, 41]
+  // Gondor: Gimli (Lv1), Legolas (Lv2), Gandalf (Lv3). Aragorn is NEVER trained at the Citadel!
+  const heroKs = side === 'gondor' ? [31, 32, 36] : [34, 35, 41]
   for (const hk of heroKs) {
     const info = typeof HERO_INFO !== 'undefined' ? HERO_INFO[hk] : null
     if (!info) continue
@@ -2967,6 +3017,35 @@ function addUpgradeAndHeroCards(btn, hq, side) {
       if (alive) { cam = { x: alive.x, y: alive.y }; sel = [alive]; view() }
       else train(hk, hq, side)
     }, D[hk][0] + ' · ' + info.powerName + ' (' + info.passive + ')', 'card hero' + (!unlocked ? ' locked' : ''), !unlocked || inQ)
+  }
+  // Gondor Level 4 single button: Ride of the Rohirrim (Éomer, Éowyn & 6 Riders of Rohan in northern grassland!)
+  if (side === 'gondor' && typeof summonRohirrim === 'function') {
+    const rohLeader = rohirrimAlive()
+    const rohUnlocked = lvl >= 4 || !!rohLeader
+    const rohStatus = rohLeader ? 'Active · Locate' : lvl < 4 ? 'Needs Lv 4' : '◉ ' + ROHIRRIM_COST.gold + ' &nbsp; ◈ ' + ROHIRRIM_COST.iron
+    btn('<span class="badge">Lv 4</span><img alt="" data-unit="42" src="' + art[42].src + '">Rohirrim<span>' + rohStatus + '</span>', () => {
+      if (rohLeader) {
+        const riders = units.filter(v => (v.k === 42 || v.k === 43 || v.k === 20) && v.h > 0)
+        cam = { x: rohLeader.x, y: rohLeader.y }; sel = riders.length ? riders : [rohLeader]; view()
+      } else summonRohirrim()
+    }, 'Ride of the Rohirrim (Lv 4) · Summons Éomer, Éowyn & 6 Riders of Rohan in the Northern Pelennor Grasslands!', 'card hero' + (!rohUnlocked ? ' locked' : ''), !rohUnlocked)
+    // Gondor Level 5 + 12:00 Black Ships status / locate card (Aragorn & 3 Army of the Dead clusters — not trainable!)
+    const aragornAlive = units.find(v => v.k === 33 && v.h > 0)
+    const shipSailing = typeof blackShip !== 'undefined' && blackShip && !blackShip.moored
+    const bMin = typeof BLACK_SHIPS_MIN_TIME !== 'undefined' ? BLACK_SHIPS_MIN_TIME : 720
+    if (aragornAlive) {
+      btn('<span class="badge">Lv 5</span><img alt="" data-unit="33" src="' + art[33].src + '">Aragorn<span>Active · Locate</span>', () => {
+        cam = { x: aragornAlive.x, y: aragornAlive.y }; sel = [aragornAlive]; view()
+      }, 'Aragorn & the Army of the Dead · arrived via the Black Ships at Harlond!', 'card hero', false)
+    } else if (shipSailing) {
+      btn('<span class="badge">Harlond</span><img alt="" src="' + corsairArt.src + '">Black Ships<span>' + (blackShip.revealed ? 'Storming!' : 'Sailing...') + '</span>', () => {
+        const age = t - blackShip.since, f = ease(clamp(age / 5.2, 0, 1))
+        cam = { x: mix(blackShip.sx, blackShip.x, f), y: mix(blackShip.sy, blackShip.y, f) }; view()
+      }, 'Disguised Corsair Warship sailing up the River Anduin toward Harlond!', 'card hero', false)
+    } else if (!eco.gondor.blackShipsTriggered) {
+      const bsStat = lvl >= 5 ? 'In ' + clock(Math.max(0, bMin - t)) : 'Lv 5 & 12:00'
+      btn('<span class="badge">Lv 5</span><img alt="" src="' + corsairArt.src + '">Black Ships<span>' + bsStat + '</span>', () => {}, 'Aragorn cannot be trained at the Citadel. Reach Citadel Lv 5 and 12:00 play time to summon the disguised Corsair Warship carrying Aragorn & 3 invulnerable Army of the Dead clusters!', 'card hero locked', true)
+    }
   }
 }
 
@@ -3044,7 +3123,7 @@ function renderScoreCard(sc) {
     + '<div class="scoreBadge"><span class="scoreGrade">' + p.rank.grade + '</span><div class="scoreTitle">' + p.rank.title + '<span>' + (p.won ? 'Victory' : 'Defeat') + '</span></div></div></div>'
     + '<div class="scoreStats"><div class="scoreStat"><small>Enemies Slain</small><b>' + st.kills + '</b><i>' + st.troopsKilled + ' troops · ' + st.beastsKilled + ' beasts · ' + st.structuresKilled + ' buildings</i></div>'
     + '<div class="scoreStat"><small>Force Preservation</small><b>' + p.surviving + ' left · ' + p.hqPct + '% HQ</b><i>' + st.losses + ' lost · ' + st.trained + ' trained</i></div>'
-    + '<div class="scoreStat"><small>Stronghold &amp; Tier</small><b>' + st.built + ' built · Lv ' + p.baseLevel + '</b><i>HQ Tier ' + p.baseLevel + '/' + (p.side === 'mordor' ? 4 : 3) + '</i></div>'
+    + '<div class="scoreStat"><small>Stronghold &amp; Tier</small><b>' + st.built + ' built · Lv ' + p.baseLevel + '</b><i>HQ Tier ' + p.baseLevel + '/' + (p.side === 'mordor' ? 4 : 5) + '</i></div>'
     + '<div class="scoreStat"><small>Tribute Gathered</small><b>◉ ' + fmtNum(st.goldEarned) + ' &nbsp; ◈ ' + fmtNum(st.ironEarned) + '</b><i>Gold &amp; Forged Iron</i></div></div></div>'
 }
 

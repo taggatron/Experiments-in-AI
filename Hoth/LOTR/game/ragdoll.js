@@ -11,14 +11,14 @@ let ragdolls = []
 // Returns null for colossal/anchored/flying entities immune to ragdoll launching.
 function ragdollProfile(k) {
   if (!D[k] || !D[k][3]) return null
-  // Immune: Siege engines (21, 27), Mûmakil (28), Grond (29), Flying Nazgûl (30), Sauron (39)
-  if (k === 21 || k === 27 || k === 28 || k === 29 || k === 30 || k === 39) return null
+  // Immune: Siege engines (21, 27), Mûmakil (28), Grond (29), Flying Nazgûl (30), Sauron (39), Spectral Army of the Dead (44)
+  if (k === 21 || k === 27 || k === 28 || k === 29 || k === 30 || k === 39 || k === 44) return null
   if (k === 26) {
     // Battle Troll: massive weight — heavy low arc, brutal ground slam & rolling tumble
     return { mass: 3.05, bounce: 0.21, spinMul: 0.48, style: 'humanoid', headCut: 0.34, waistCut: 0.60 }
   }
-  if (k === 20) {
-    // Rider of Rohan: warhorse + armored rider — heavy 2-body buckle & launch
+  if (k === 20 || k === 42 || k === 43) {
+    // Riders of Rohan & Mounted Heroes (Éomer, Éowyn): warhorse + armored rider — heavy 2-body buckle & launch
     return { mass: 1.95, bounce: 0.26, spinMul: 0.62, style: 'cavalry', headCut: 0.0, waistCut: 0.54 }
   }
   if (HERO_TYPES.has(k)) {

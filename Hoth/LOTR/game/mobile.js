@@ -380,8 +380,31 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
     ctx.restore(); return
   }
 
-  if (k === 20 || k === 28 || k === 35 || k === 36) {
-    const horse = k === 20, elephant = k === 28
+  if (k === 44) {
+    // ARMY OF THE DEAD: 5-warrior ghostly spectral cluster — always hovering/surging with eerie emerald luminescence!
+    const rate = moving ? (u.stride || 0) / 56 + simT * .35 : simT * .42
+    const phaseG = rate + u.id * .193
+    const hoverY = Math.sin(simT * 3.6 + u.id * 1.7) * h * .028
+    const lungeX = swingF * w * .065
+    ctx.translate(lungeX, hoverY)
+    // Soft spectral ground mist & emerald glow beneath & behind the ghostly warband
+    if (typeof drawCachedGlow === 'function') {
+      const flk = .82 + .18 * Math.sin(simT * 5.2 + u.id)
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .34 * flk
+      drawCachedGlow(ctx, 0, -h * .42, w * .58 * flk, '#1de888', '#c8ffea')
+      ctx.restore()
+    }
+    ctx.globalAlpha *= .92
+    paintMotionFrame(ctx, 44, phaseG, -w / 2, -h, w, h)
+    if (u.flash > .35) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= .38 * u.flash
+      paintMotionFrame(ctx, 44, phaseG, -w / 2, -h, w, h); ctx.restore()
+    }
+    ctx.restore(); return
+  }
+
+  if (k === 20 || k === 42 || k === 43 || k === 28 || k === 35 || k === 36) {
+    const horse = k === 20 || k === 42 || k === 43, elephant = k === 28
     const strideLength = horse ? 54 : elephant ? 76 : 34
     const gait = (u.stride || 0) / strideLength + u.id * .137
     const walk = movementWeight(u, simT)
@@ -396,7 +419,11 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
       ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= .34 * u.flash
       paintPose(); ctx.restore()
     }
-    if (horse && u.chargeReady && moving) drawCachedGlow(ctx, w * .36, -h * .42, 13, '#ffce52', '#fff7cc')
+    if (horse && u.chargeReady && moving) {
+      const gx = k === 42 ? w * .12 : k === 43 ? w * .34 : w * .36
+      const gy = k === 42 ? -h * .88 : k === 43 ? -h * .68 : -h * .42
+      drawCachedGlow(ctx, gx, gy, 11, k === 43 ? '#d8f4ff' : '#ffce52', '#fff7cc')
+    }
     if (k === 36) drawCachedGlow(ctx, -w * .082, -h * .909, 17 + 3 * Math.sin(simT * 4 + u.id), '#fff0b2', '#ffffff')
     if (k === 35) drawCachedGlow(ctx, -w * .36, -h * .68, 17 + 3 * Math.sin(simT * 7 + u.id), '#ff731e', '#fff9d6')
     ctx.restore(); return

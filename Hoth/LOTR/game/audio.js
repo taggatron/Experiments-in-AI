@@ -214,9 +214,36 @@
         noiseBurst(.55, 580, 1.0, .24 * a)
       }
     },
+    rohirrimHorn(x, y) {
+      const a = Math.max(.55, atten(x, y))
+      // Glorious brass Horns of Rohan fanfare (rising heroic fifths + galloping hoof swell)!
+      tone(220, .55, 'sawtooth', .16 * a, 224)
+      tone(293.7, .65, 'sawtooth', .18 * a, 296, null, .24)
+      tone(329.6, .85, 'sawtooth', .17 * a, 332, null, .50)
+      tone(440, 1.35, 'sawtooth', .20 * a, 438, null, .72)
+      tone(220, 1.35, 'triangle', .18 * a, 220, null, .72)
+      noiseBurst(.85, 420, 1.1, .20 * a, 'lowpass', .35)
+    },
+    blackShipsReveal(x, y) {
+      const a = Math.max(.60, atten(x, y))
+      // Haunting spectral Oathbreaker horn & shimmering emerald ghostly chord!
+      tone(146.8, 1.45, 'sawtooth', .19 * a, 145)
+      tone(220, 1.45, 'triangle', .20 * a, 221, null, .10)
+      tone(293.7, 1.55, 'sine', .18 * a, 440, null, .18)
+      tone(587.3, 1.35, 'sine', .12 * a, 659.2, null, .26)
+      noiseBurst(1.3, 1500, 2.4, .22 * a, 'bandpass', .12)
+    },
     heroPower(k, x, y) {
       const a = atten(x, y)
-      if (k === 41) { // Balrog: Blazing Fire Whip crack + roaring inferno lash!
+      if (k === 42) { // Éomer: Forth Eorlingas brass horn + charge thunder!
+        tone(293.7, .55, 'sawtooth', .18 * a, 440)
+        tone(440, .85, 'triangle', .18 * a, 442, null, .20)
+        noiseBurst(.55, 520, 1.0, .24 * a, 'lowpass', .12)
+      } else if (k === 43) { // Éowyn: I Am No Man radiant silver blade-ring!
+        tone(523.3, .55, 'triangle', .18 * a, 784)
+        tone(784, .65, 'sine', .16 * a, 1046.5, null, .08)
+        noiseBurst(.35, 2400, 2.0, .20 * a)
+      } else if (k === 41) { // Balrog: Blazing Fire Whip crack + roaring inferno lash!
         tone(96, .78, 'sawtooth', .34 * a, 30)
         noiseBurst(.26, 2600, 1.8, .34 * a, 'bandpass', .08) // Sonic whip crack!
         noiseBurst(1.15, 680, .9, .32 * a, 'lowpass', .14)   // Roaring fire surge!

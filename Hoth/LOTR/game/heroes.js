@@ -1,16 +1,26 @@
-// Base Upgrade Tiers (Gondor Lv 1->3; Mordor Lv 1->4 requiring Fiery Chasm for Lv 4) and Iconic LOTR Heroes:
-// Good: Gimli (Lv2 + Barracks), Legolas (Lv2 + Archery Range), Aragorn & Gandalf (Lv3 Citadel)
+// Base Upgrade Tiers (Gondor Lv 1->5; Mordor Lv 1->4 requiring Fiery Chasm for Lv 4) and Iconic LOTR Heroes:
+// Good: Gimli (Lv1), Legolas (Lv2 + Archery Range), Gandalf (Lv3), Éomer + Éowyn + Riders of Rohan (Lv4 button),
+//       Aragorn + 3 Army of the Dead clusters (Lv5 + 12:00 disguised enemy Corsair Warship!)
 // Sauron: Gothmog (Lv2 War Camp), Witch-king of Angmar (Lv3 War Camp), Balrog (Lv4 + Fiery Chasm)
 const BASE_UPGRADES = {
   2: { gold: 220, iron: 110, time: 10, hpBonus: 550, label: 'Tier II Stronghold' },
   3: { gold: 340, iron: 170, time: 14, hpBonus: 800, label: 'Tier III Sovereign' },
-  4: { gold: 460, iron: 240, time: 16, hpBonus: 1100, label: 'Tier IV Shadow & Flame', reqBuilding: 40 }
+  4: { gold: 450, iron: 225, time: 15, hpBonus: 1000, label: 'Tier IV Horns of Rohan', mordorGold: 460, mordorIron: 240, mordorTime: 16, mordorHpBonus: 1100, mordorLabel: 'Tier IV Shadow & Flame', reqBuildingMordor: 40 },
+  5: { gold: 560, iron: 290, time: 18, hpBonus: 1250, label: 'Tier V Return of the King' }
 }
-function maxBaseLevel(side) { return side === 'mordor' ? 4 : 3 }
+function maxBaseLevel(side) { return side === 'gondor' ? 5 : 4 }
+function baseUpgradeConfig(side, lvl) {
+  const raw = BASE_UPGRADES[lvl]
+  if (!raw) return null
+  if (side === 'mordor' && lvl === 4) {
+    return { gold: raw.mordorGold, iron: raw.mordorIron, time: raw.mordorTime, hpBonus: raw.mordorHpBonus, label: raw.mordorLabel, reqBuilding: raw.reqBuildingMordor }
+  }
+  return { gold: raw.gold, iron: raw.iron, time: raw.time, hpBonus: raw.hpBonus, label: raw.label, reqBuilding: raw.reqBuilding || 0 }
+}
 
 const HERO_INFO = {
   31: {
-    side: 'gondor', reqLevel: 2, reqBuilding: 3,
+    side: 'gondor', reqLevel: 1, reqBuilding: 0,
     powerName: 'Axe Leap & Earthshatter',
     powerDesc: 'Leaps into foes with thunderous Dwarven slam · 195 AoE dmg (290 vs Trolls/Mûmakil/Grond) & 3.5s stun',
     cooldown: 16, range: 260, radius: 135, color: '#ffad42',
@@ -24,11 +34,11 @@ const HERO_INFO = {
     passive: 'Elven Keen Eye (extreme range) & +65% dmg vs Mûmakil, Trolls & Nazgûl'
   },
   33: {
-    side: 'gondor', reqLevel: 3, reqBuilding: 0,
+    side: 'gondor', reqLevel: 5, reqBuilding: 0, notTrainable: true,
     powerName: 'Army of the Dead',
     powerDesc: 'Summons spectral emerald Oathbreakers surging through target · 255 AoE dmg, 4s terror stun & King\'s Valor',
     cooldown: 18, range: 340, radius: 185, color: '#42ff9e',
-    passive: 'Flame of the West (+22% nearby Good attack rate, -18% dmg taken, gentle heal)'
+    passive: 'Flame of the West (+22% nearby Good attack rate, -18% dmg taken, gentle heal) · arrives aboard Black Ships at Lv 5 & 12:00'
   },
   34: {
     side: 'mordor', reqLevel: 2, reqBuilding: 0,
@@ -57,6 +67,20 @@ const HERO_INFO = {
     powerDesc: 'Lashes a blazing whip of flame across the battlefield · engulfs struck units in lethal fire and sets struck buildings ablaze until they burn to ash',
     cooldown: 14, range: 390, radius: 118, corridorR: 56, color: '#ff5210',
     passive: 'Flame of Udûn · emerges from the Fiery Chasm, cleaves foes with a blazing broadsword & takes 2.8x smiting damage from Gandalf the White'
+  },
+  42: {
+    side: 'gondor', reqLevel: 4, reqBuilding: 0, notTrainable: true,
+    powerName: 'Forth Eorlingas!',
+    powerDesc: 'Thunderous golden Rohirrim lance charge · 225 AoE dmg, 3s stun & rallies nearby Riders (+35% speed/attack)',
+    cooldown: 16, range: 330, radius: 155, color: '#ffd154',
+    passive: 'Marshal of the Mark (+20% nearby Rohan attack speed, +65% charge burst & arrives via Lv 4 Ride of the Rohirrim)'
+  },
+  43: {
+    side: 'gondor', reqLevel: 4, reqBuilding: 0, notTrainable: true,
+    powerName: 'I Am No Man!',
+    powerDesc: 'Fearless Shieldmaiden leap & helm-splitting strike · 205 AoE dmg (560 vs Witch-king, 380 vs Nazgûl!) & 4s stun',
+    cooldown: 15, range: 280, radius: 135, color: '#e8f6ff',
+    passive: 'Bane of the Witch-king (3.0x dmg vs Witch-king of Angmar, 2.2x vs Nazgûl Fellbeasts)'
   }
 }
 
@@ -68,7 +92,7 @@ function baseUpgradeLockReason(side) {
   if (st.upgrade) return 'Already upgrading'
   const hq = side === 'gondor' ? citadel() : mordorCamp()
   if (!hq) return 'Completed HQ required to upgrade'
-  const nextLvl = st.baseLevel + 1, cfg = BASE_UPGRADES[nextLvl]
+  const nextLvl = st.baseLevel + 1, cfg = baseUpgradeConfig(side, nextLvl)
   if (cfg?.reqBuilding && !units.some(u => u.k === cfg.reqBuilding && !u.build && u.h > 0)) {
     return 'Build ' + D[cfg.reqBuilding][0] + ' first'
   }
@@ -80,7 +104,7 @@ function startBaseUpgrade(side, silent = false) {
   if (lock) { if (!silent && side === activeSide) say(lock); return false }
   const st = eco[side]
   const hq = side === 'gondor' ? citadel() : mordorCamp()
-  const nextLvl = st.baseLevel + 1, cfg = BASE_UPGRADES[nextLvl]
+  const nextLvl = st.baseLevel + 1, cfg = baseUpgradeConfig(side, nextLvl)
   if (!paySide(side, cfg.gold, cfg.iron, silent)) return false
   st.upgrade = { target: nextLvl, left: cfg.time, total: cfg.time }
   if (!silent && side === activeSide) say(D[hq.k][0] + ' upgrading to Level ' + nextLvl + '...')
@@ -99,13 +123,13 @@ function tickBaseUpgrades(dt) {
     if (upg.left <= 0) {
       st.baseLevel = upg.target
       st.upgrade = null
-      const cfg = BASE_UPGRADES[st.baseLevel]
+      const cfg = baseUpgradeConfig(side, st.baseLevel)
       hq.h = Math.min(maxHp(hq), hq.h + cfg.hpBonus)
-      heroFX.push({ type: 'ring', x: hq.x, y: hq.y, r: st.baseLevel === 4 ? 275 : 225, color: side === 'gondor' ? '#7ce8ff' : st.baseLevel === 4 ? '#ff4410' : '#ff6828', start: t, dur: 1.45 })
+      heroFX.push({ type: 'ring', x: hq.x, y: hq.y, r: st.baseLevel >= 4 ? 275 : 225, color: side === 'gondor' ? (st.baseLevel === 5 ? '#42ff9e' : st.baseLevel === 4 ? '#ffd154' : '#7ce8ff') : st.baseLevel === 4 ? '#ff4410' : '#ff6828', start: t, dur: 1.45 })
       const unlocked = side === 'gondor'
-        ? (st.baseLevel === 2 ? 'Gimli & Legolas' : 'Aragorn & Gandalf the White')
+        ? (st.baseLevel === 2 ? 'Legolas' : st.baseLevel === 3 ? 'Gandalf the White' : st.baseLevel === 4 ? 'Éomer, Éowyn & Riders of Rohan' : (t >= 720 ? 'Aragorn & the Army of the Dead!' : 'Black Ships ready at 12:00'))
         : (st.baseLevel === 2 ? 'Gothmog' : st.baseLevel === 3 ? 'Witch-king of Angmar' : 'Balrog (Flame of Udûn)')
-      if (side === activeSide) say(D[hq.k][0] + ' Level ' + st.baseLevel + ' complete · ' + unlocked + ' unlocked!')
+      if (side === activeSide) say(D[hq.k][0] + ' Level ' + st.baseLevel + ' complete · ' + unlocked + (side === 'gondor' && st.baseLevel === 5 && t < 720 ? '' : ' unlocked!'))
       if (typeof SFX !== 'undefined' && side === activeSide) SFX.ui('upgrade', { side })
       cache = ''
     }
@@ -115,6 +139,7 @@ function tickBaseUpgrades(dt) {
 function canTrainHero(side, k) {
   const info = HERO_INFO[k]
   if (!info || info.side !== side) return 'Unavailable for this faction'
+  if (info.notTrainable) return k === 33 ? 'Arrives aboard Black Ships (Citadel Lv 5 & 12:00)' : 'Summoned via Ride of the Rohirrim (Citadel Lv 4)'
   if (eco[side].baseLevel < info.reqLevel) return 'Upgrade HQ to Level ' + info.reqLevel
   if (info.reqBuilding && !units.some(u => u.k === info.reqBuilding && !u.build && u.h > 0)) {
     return 'Build ' + D[info.reqBuilding][0] + (side === 'gondor' ? ' in Minas Tirith first' : ' first')
@@ -122,6 +147,62 @@ function canTrainHero(side, k) {
   if (units.some(u => u.k === k && u.h > 0)) return D[k][0] + ' is already on the battlefield'
   if (units.some(u => unitSide(u) === side && u.queue?.some(q => q.k === k))) return D[k][0] + ' is already summoning'
   return ''
+}
+
+const ROHIRRIM_COST = { gold: 380, iron: 160 }
+const ROHIRRIM_SPAWN = { x: 4460, y: 360 }
+
+function rohirrimAlive() {
+  return units.find(u => (u.k === 42 || u.k === 43) && u.h > 0) || null
+}
+
+function canSummonRohirrim(side = 'gondor') {
+  if (side !== 'gondor') return 'Gondor only'
+  if ((eco.gondor.baseLevel || 1) < 4) return 'Upgrade Citadel to Level 4'
+  if (rohirrimAlive()) return 'Rohirrim leaders are already on the field'
+  return ''
+}
+
+function summonRohirrim(silent = false) {
+  const lock = canSummonRohirrim('gondor')
+  if (lock) { if (!silent && activeSide === 'gondor') say(lock); return false }
+  if (!paySide('gondor', ROHIRRIM_COST.gold, ROHIRRIM_COST.iron, silent)) return false
+  eco.gondor.rohirrimSummoned = true
+  // Sweep out of the Northern Pelennor Grasslands (between Mindolluin & River Anduin, above north road)
+  const center = ROHIRRIM_SPAWN
+  const formation = [
+    [42,    0,   15], // Éomer leading the vanguard!
+    [43,  -88,  -24], // Éowyn riding at his left flank!
+    [20, -170,  -62],
+    [20,   98,  -36],
+    [20, -242, -108],
+    [20,  182,  -84],
+    [20,  -52,  -98],
+    [20,   58,  -92]
+  ]
+  const spawned = []
+  const enemyTarget = nearest(center, units.filter(v => v.enemy && v.h > 0), 5000)
+  const chargePt = enemyTarget ? { x: enemyTarget.x, y: enemyTarget.y } : { x: 3760, y: 1480 }
+  const chargeAng = Math.atan2(chargePt.y - center.y, chargePt.x - center.x)
+  for (const [uk, ox, oy] of formation) {
+    const p = accessible({ x: center.x + ox, y: center.y + oy })
+    const u = add(uk, p.x, p.y)
+    u.facing = chargeAng
+    u.chargeReady = true
+    u.frenzyUntil = t + 8.0
+    u.goal = { x: clamp(chargePt.x + ox * .55, 80, MW - 80), y: clamp(chargePt.y + oy * .55, 80, MH - 80) }
+    spawned.push(u)
+  }
+  heroFX.push({ type: 'ring', x: center.x, y: center.y, r: 245, color: '#ffd154', start: t, dur: 1.55 })
+  heroFX.push({ type: 'forceWave', x: center.x, y: center.y, r: 195, color: '#ffe58c', start: t, dur: 1.15 })
+  if (typeof SFX !== 'undefined') SFX.rohirrimHorn(center.x, center.y)
+  if (!silent && activeSide === 'gondor') {
+    say('The Horns of Rohan! Éomer, Éowyn & the Riders of Rohan ride from the northern Pelennor!')
+    sel = spawned.slice()
+    cam = { x: center.x, y: center.y + 60 }; view()
+  }
+  cache = ''
+  return true
 }
 
 function heroReady(u) { return Math.ceil(Math.max(0, (u?.powerCd || 0) - 1e-8)) }
@@ -142,6 +223,8 @@ function heroAuraRate(u, friends) {
       if (ar && ar !== u) { const dx = u.x - ar.x, dy = u.y - ar.y; if (dx * dx + dy * dy <= 44100) mult *= 1.22 }
       const ga = _tickHeroes.gandalf
       if (ga && ga !== u) { const dx = u.x - ga.x, dy = u.y - ga.y; if (dx * dx + dy * dy <= 62500) mult *= 1.15 }
+      const eo = _tickHeroes.eomer
+      if (eo && eo !== u && CAVALRY_TYPES.has(u.k)) { const dx = u.x - eo.x, dy = u.y - eo.y; if (dx * dx + dy * dy <= 52900) mult *= 1.20 }
     } else {
       const go = _tickHeroes.gothmog
       if (go && go !== u) { const dx = u.x - go.x, dy = u.y - go.y; if (dx * dx + dy * dy <= 44100) mult *= 1.20 }
@@ -150,6 +233,7 @@ function heroAuraRate(u, friends) {
   }
   if (!u.enemy && u.k !== 33 && friends.some(f => f.k === 33 && f.h > 0 && dist(u, f) <= 210)) mult *= 1.22
   if (!u.enemy && u.k !== 36 && friends.some(f => f.k === 36 && f.h > 0 && dist(u, f) <= 250)) mult *= 1.15
+  if (!u.enemy && u.k !== 42 && CAVALRY_TYPES.has(u.k) && friends.some(f => f.k === 42 && f.h > 0 && dist(u, f) <= 230)) mult *= 1.20
   if (u.enemy && u.k !== 34 && friends.some(f => f.k === 34 && f.h > 0 && dist(u, f) <= 210)) mult *= 1.20
   return mult
 }
@@ -226,13 +310,13 @@ function heroAttack(u, target, friends, enemies) {
     }
     if (typeof SFX !== 'undefined') SFX.melee('heavy', u.x, u.y)
   } else {
-    // Melee Heroes: Gimli (31), Aragorn (33), Gothmog (34), Witch-king (35) — heavy heroic cleave!
-    u.cd = k === 33 ? .74 : k === 35 ? .82 : .88
+    // Melee Heroes: Gimli (31), Aragorn (33), Gothmog (34), Witch-king (35), Éomer (42), Éowyn (43) — heavy heroic cleave!
+    u.cd = k === 33 ? .74 : k === 42 || k === 43 ? .78 : k === 35 ? .82 : .88
     const col = HERO_INFO[k].color
     dealDamage(u, target, dmg)
-    heroFX.push({ type: 'slash', x: target.x, y: target.y - 14, angle: u.facing, color: col, start: t, dur: .34, r: k === 35 ? 52 : 42 })
+    heroFX.push({ type: 'slash', x: target.x, y: target.y - 14, angle: u.facing, color: col, start: t, dur: .34, r: k === 35 || k === 42 ? 54 : 44 })
     for (const e of enemies) {
-      if (e !== target && e.h > 0 && dist(e, target) <= (k === 35 ? 72 : 58)) dealDamage(u, e, dmg * .55)
+      if (e !== target && e.h > 0 && dist(e, target) <= (k === 35 || k === 42 ? 74 : 58)) dealDamage(u, e, dmg * .55)
     }
     if (typeof SFX !== 'undefined') SFX.melee(k === 31 || k === 35 ? 'heavy' : 'sword', u.x, u.y)
   }
@@ -404,6 +488,48 @@ function castHeroPower(u, rawTarget) {
         : ''
       say('Balrog: Fire Whip unleashed!' + note)
     }
+  } else if (u.k === 42) {
+    // ÉOMER: FORTH EORLINGAS! Thunderous golden Rohirrim charge dash + rally aura for nearby cavalry!
+    const dest = openGround[tile({ x: tx, y: ty })] ? { x: tx, y: ty } : accessible({ x: tx, y: ty })
+    heroFX.push({ type: 'dash', ax: u.x, ay: u.y, bx: dest.x, by: dest.y, color: '#ffd154', start: t, dur: .42 })
+    u.x = dest.x; u.y = dest.y; u.goal = null; u.chargeReady = true; u.frenzyUntil = Math.max(u.frenzyUntil || 0, t + 7.0)
+    heroFX.push({ type: 'forceWave', x: u.x, y: u.y, r: info.radius, color: '#ffd154', start: t, dur: .95 })
+    for (const f of units) {
+      if (!f.enemy && f.h > 0 && CAVALRY_TYPES.has(f.k) && dist(f, u) <= 320) {
+        f.frenzyUntil = Math.max(f.frenzyUntil || 0, t + 7.0); f.chargeReady = true
+      }
+    }
+    for (const e of foes) {
+      const ed = dist(u, e)
+      if (ed > info.radius) continue
+      dealDamage(u, e, 225)
+      if (D[e.k][3]) {
+        e.stun = Math.max(e.stun || 0, 3.0)
+        if (e.k !== 28 && e.k !== 29) {
+          const push = 78 * (1 - ed / (info.radius * 1.3)), ang = Math.atan2(e.y - u.y, e.x - u.x)
+          const q = { x: clamp(e.x + Math.cos(ang) * push, 30, MW - 30), y: clamp(e.y + Math.sin(ang) * push, 30, MH - 30) }
+          if (isFlying(e) || openGround[tile(q)]) { e.x = q.x; e.y = q.y }
+        }
+      }
+    }
+    if (unitSide(u) === activeSide) say('Éomer: Forth Eorlingas! Ride for ruin and the world\'s ending!')
+  } else if (u.k === 43) {
+    // ÉOWYN: I AM NO MAN! Blazing Shieldmaiden leap & Witch-king slaying strike!
+    const dest = openGround[tile({ x: tx, y: ty })] ? { x: tx, y: ty } : accessible({ x: tx, y: ty })
+    heroFX.push({ type: 'dash', ax: u.x, ay: u.y, bx: dest.x, by: dest.y, color: '#e8f6ff', start: t, dur: .38 })
+    u.x = dest.x; u.y = dest.y; u.goal = null; u.chargeReady = true
+    heroFX.push({ type: 'forceWave', x: u.x, y: u.y, r: info.radius, color: '#dff4ff', start: t, dur: .90 })
+    let hitWK = false
+    for (const e of foes) {
+      if (dist(u, e) > info.radius) continue
+      const isWK = e.k === 35, isFell = e.k === 30
+      if (isWK) hitWK = true
+      // Base raw scaled cleanly with dealDamage's 3.0x vs Witch-king (187*3 ~ 560) & 2.2x vs Nazgûl (173*2.2 ~ 380)!
+      const raw = isWK ? 187 : isFell ? 173 : 205
+      dealDamage(u, e, raw)
+      if (D[e.k][3]) e.stun = Math.max(e.stun || 0, isWK || isFell ? 4.2 : 2.8)
+    }
+    if (unitSide(u) === activeSide) say(hitWK ? 'Éowyn: I am no man! Witch-king struck down!' : 'Éowyn: Shieldmaiden Strike!')
   }
   cache = ''
   return true
