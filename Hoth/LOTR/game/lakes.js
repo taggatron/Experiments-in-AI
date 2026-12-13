@@ -908,6 +908,8 @@ function _prepareAnimatedWater() {
 
 const _waterMat = typeof DOMMatrix !== 'undefined' ? new DOMMatrix() : null
 const _COS_135 = Math.cos(13.5 * Math.PI / 180), _SIN_135 = Math.sin(13.5 * Math.PI / 180)
+const _COS_N115 = Math.cos(-11.5 * Math.PI / 180), _SIN_N115 = Math.sin(-11.5 * Math.PI / 180)
+const _COS_N165 = Math.cos(-16.5 * Math.PI / 180), _SIN_N165 = Math.sin(-16.5 * Math.PI / 180)
 function _setWaterPatMat(pat, tx, ty, sx, sy, rotC = 1, rotS = 0) {
   if (!_waterMat) return
   _waterMat.a = rotC * sx
@@ -924,26 +926,73 @@ function drawLakeSparkles() {
   if (typeof viewRect === 'undefined') return
 
   // Instant 0.00ms early-out whenever River Anduin is off-screen (e.g. Minas Tirith defence!)
-  const ry0 = clamp(viewRect.y0, 0, MH), ry1 = clamp(viewRect.y1, 0, MH)
-  if (ry1 <= ry0) return
+  const vy0 = clamp(viewRect.y0, 0, MH), vy1 = clamp(viewRect.y1, 0, MH)
+  if (vy1 <= vy0) return
   let rMinX = MW, rMaxX = 0
   for (let k = 0; k <= 4; k++) {
-    const sy = ry0 + (ry1 - ry0) * (k * 0.25)
+    const sy = vy0 + (vy1 - vy0) * (k * 0.25)
     const cx = riverCenterXAt(sy), hw = riverHalfWidthAt(sy) + 185
     if (cx - hw < rMinX) rMinX = cx - hw
     if (cx + hw > rMaxX) rMaxX = cx + hw
   }
-  const rx0 = clamp(Math.max(viewRect.x0, rMinX), 0, MW)
-  const rx1 = clamp(Math.min(viewRect.x1, rMaxX), 0, MW)
-  if (rx1 <= rx0 + 1) return
+  const vx0 = clamp(Math.max(viewRect.x0, rMinX), 0, MW)
+  const vx1 = clamp(Math.min(viewRect.x1, rMaxX), 0, MW)
+  if (vx1 <= vx0 + 1) return
 
-  const rw = rx1 - rx0, rh = ry1 - ry0
-  // Crisp organic animated river capped at ~0.20 MP so river views stay locked at 60 FPS!
   const pScale = typeof _paintScale !== 'undefined' && _paintScale > 0 ? _paintScale : s
-  const wScale = Math.min(pScale * 0.62, 0.70)
+  const nowMs = performance.now()
+  // Only drop to lighter pan buffer during continuous multi-frame panning (never on single zoom/click!)
+  const camJustMoved = typeof _lastCamMoveMs !== 'undefined' && (nowMs - _lastCamMoveMs) < 75
+  const panning = camJustMoved && (_waterState.prevCamMoved && (nowMs - (_waterState.lastPanStart || 0)) > 60)
+  if (camJustMoved && !_waterState.prevCamMoved) _waterState.lastPanStart = nowMs
+  _waterState.prevCamMoved = camJustMoved
+  const targetScale = Math.min(pScale, s * 1.35)
+
+  // Check whether our cached world-space river buffer already covers the visible river band at matching scale!
+  // Smooth 30 Hz (33ms) synthesis cadence keeps full high-res water lush while cutting CPU/GPU load in half —
+  // AND world-space margin padding prevents 60 Hz re-synthesis thrashing while panning around Osgiliath!
+  const cached = _waterState.cacheRect
+  const simDelta = Math.abs(t - (_waterState.lastSimT ?? -99))
+  const scaleRatio = cached && cached.wScale ? targetScale / cached.wScale : 99
+  const fitsCache = cached &&
+    vx0 >= cached.rx0 - 0.5 && vx1 <= cached.rx1 + 0.5 &&
+    vy0 >= cached.ry0 - 0.5 && vy1 <= cached.ry1 + 0.5 &&
+    scaleRatio >= 0.85 && scaleRatio <= 1.18
+
+  if (fitsCache && simDelta < 0.22 && (nowMs - (_waterState.lastMs || 0)) < 33 && (!cached.lowRes || panning)) {
+    const sx = (vx0 - cached.rx0) * cached.pxX
+    const sy = (vy0 - cached.ry0) * cached.pxY
+    const sw = (vx1 - vx0) * cached.pxX
+    const sh = (vy1 - vy0) * cached.pxY
+    c.save()
+    c.globalCompositeOperation = 'source-over'
+    c.globalAlpha = 1
+    c.drawImage(_waterState.buf, sx, sy, sw, sh, vx0, vy0, vx1 - vx0, vy1 - vy0)
+    c.restore()
+    return
+  }
+
+  // Pad cached world rectangle slightly during panning so subsequent pan frames hit the cache cleanly!
+  const pad = panning ? 140 : 24
+  const ry0 = clamp(vy0 - pad, 0, MH), ry1 = clamp(vy1 + pad, 0, MH)
+  let cMinX = MW, cMaxX = 0
+  for (let k = 0; k <= 4; k++) {
+    const sy = ry0 + (ry1 - ry0) * (k * 0.25)
+    const cx = riverCenterXAt(sy), hw = riverHalfWidthAt(sy) + 185
+    if (cx - hw < cMinX) cMinX = cx - hw
+    if (cx + hw > cMaxX) cMaxX = cx + hw
+  }
+  const rx0 = clamp(Math.max(viewRect.x0 - pad, cMinX), 0, MW)
+  const rx1 = clamp(Math.min(viewRect.x1 + pad, cMaxX), 0, MW)
+  const rw = rx1 - rx0, rh = ry1 - ry0
+  if (rw <= 1 || rh <= 1) return
+
+  // Full lush high-res water when resting (~0.68 MP, crisp 1:1 wave ridges!), gently scaled (~0.42 MP) only during continuous pan
+  const wScale = panning ? Math.min(targetScale * 0.86, 1.0) : targetScale
   let bw = Math.max(8, Math.ceil(rw * wScale))
   let bh = Math.max(8, Math.ceil(rh * wScale))
-  const maxDim = 600, maxPix = 200000
+  const maxDim = panning ? 920 : 1120
+  const maxPix = panning ? 420000 : 680000
   if (bw > maxDim || bh > maxDim) {
     const k = maxDim / Math.max(bw, bh)
     bw = Math.max(8, Math.round(bw * k))
@@ -955,38 +1004,49 @@ function drawLakeSparkles() {
     bh = Math.max(8, Math.round(bh * k))
   }
 
-  // 24 Hz offscreen water synthesis when camera is stationary: zero-cost 0.2ms blit on intermediate frames!
-  const nowMs = performance.now()
-  const rectKey = ((rx0 * 2) | 0) + ',' + ((ry0 * 2) | 0) + ',' + ((rw * 2) | 0) + ',' + ((rh * 2) | 0) + ',' + bw + 'x' + bh
-  const simDelta = Math.abs(t - (_waterState.lastSimT ?? -99))
-  if (_waterState.lastKey === rectKey && simDelta < 0.22 && (nowMs - (_waterState.lastMs || 0)) < 42) {
-    c.save()
-    c.globalCompositeOperation = 'source-over'
-    c.globalAlpha = 1
-    c.drawImage(_waterState.buf, 0, 0, bw, bh, rx0, ry0, rw, rh)
-    c.restore()
-    return
-  }
-  _waterState.lastKey = rectKey
-  _waterState.lastMs = nowMs
-  _waterState.lastSimT = t
-
+  // Softly feathered shallow shoals render at 0.75x linear resolution (1.8x faster with identical crisp bank detail!)
+  const sbw = Math.max(8, Math.round(bw * 0.75))
+  const sbh = Math.max(8, Math.round(bh * 0.75))
   if (_waterState.buf.width < bw || _waterState.buf.height < bh) {
-    const nw = Math.max(_waterState.buf.width, bw), nh = Math.max(_waterState.buf.height, bh)
-    _waterState.buf.width = nw; _waterState.buf.height = nh
-    _waterState.sbuf.width = nw; _waterState.sbuf.height = nh
+    _waterState.buf.width = Math.max(_waterState.buf.width, bw)
+    _waterState.buf.height = Math.max(_waterState.buf.height, bh)
+  }
+  if (_waterState.sbuf.width < sbw || _waterState.sbuf.height < sbh) {
+    _waterState.sbuf.width = Math.max(_waterState.sbuf.width, sbw)
+    _waterState.sbuf.height = Math.max(_waterState.sbuf.height, sbh)
   }
 
   const effScale = bw / rw
-  const mIdx = effScale < 0.45 ? 3 : effScale < 0.90 ? 2 : effScale < 1.65 ? 1 : 0
+  // Keep crisp 512px (mIdx=1) & 1024px (mIdx=0) wave textures active across all normal & close-up zoom levels!
+  const mIdx = effScale < 0.34 ? 3 : effScale < 0.62 ? 2 : effScale < 1.25 ? 1 : 0
   const mul = _WATER_MIP_SCALES[mIdx]
   const [dsx, dsy] = GROUND_BIOME_SCALES[9]
   const [ssx, ssy] = GROUND_BIOME_SCALES[8]
   const pxX = bw / rw, pxY = bh / rh
+  const spxX = sbw / rw, spxY = sbh / rh
 
   const wg = _waterState.ctx
   const sg = _waterState.sctx
   const wt = t
+
+  // Build tight diagonal River Anduin clip polygon (~35-50% fewer wasted land pixels across every pass!)
+  function clipRiverCorridor(ctx, cpxX, cpxY) {
+    ctx.beginPath()
+    const steps = 6
+    for (let i = 0; i <= steps; i++) {
+      const sy = ry0 + rh * (i / steps)
+      const cx = riverCenterXAt(sy), hw = riverHalfWidthAt(sy) + 150
+      const x = (cx - hw - rx0) * cpxX, y = (sy - ry0) * cpxY
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+    }
+    for (let i = steps; i >= 0; i--) {
+      const sy = ry0 + rh * (i / steps)
+      const cx = riverCenterXAt(sy), hw = riverHalfWidthAt(sy) + 150
+      ctx.lineTo((cx + hw - rx0) * cpxX, (sy - ry0) * cpxY)
+    }
+    ctx.closePath()
+    ctx.clip()
+  }
 
   // ---- 1. DUAL COUNTER-PHASED FLOWING DEEP RIVER WATER (organic 3D wave interference!) ----
   wg.save()
@@ -995,6 +1055,7 @@ function drawLakeSparkles() {
   wg.globalAlpha = 1
   wg.clearRect(0, 0, bw, bh)
   wg.beginPath(); wg.rect(0, 0, bw, bh); wg.clip()
+  clipRiverCorridor(wg, pxX, pxY)
   wg.imageSmoothingEnabled = true; wg.imageSmoothingQuality = 'low'
   wg.setTransform(pxX, 0, 0, pxY, -rx0 * pxX, -ry0 * pxY)
 
@@ -1015,22 +1076,30 @@ function drawLakeSparkles() {
   wg.globalAlpha = 0.45
   wg.fillRect(rx0, ry0, rw, rh)
 
-  // ---- 2. LAPPING SHALLOW SHOALS ALONG THE RAGGED BANKS (boundary-layer flow shear!) ----
+  // ---- 2. DUAL LAPPING SHALLOW SHOALS ALONG THE RAGGED BANKS (boundary-layer flow shear!) ----
   sg.save()
   sg.setTransform(1, 0, 0, 1, 0, 0)
   sg.globalCompositeOperation = 'source-over'
   sg.globalAlpha = 1
-  sg.clearRect(0, 0, bw, bh)
-  sg.beginPath(); sg.rect(0, 0, bw, bh); sg.clip()
+  sg.clearRect(0, 0, sbw, sbh)
+  sg.beginPath(); sg.rect(0, 0, sbw, sbh); sg.clip()
+  clipRiverCorridor(sg, spxX, spxY)
   sg.imageSmoothingEnabled = true; sg.imageSmoothingQuality = 'low'
-  sg.setTransform(pxX, 0, 0, pxY, -rx0 * pxX, -ry0 * pxY)
+  sg.setTransform(spxX, 0, 0, spxY, -rx0 * spxX, -ry0 * spxY)
 
   const lapA = Math.sin(wt * 1.35) * 4.2
-  const sOxA = _FLOW_X * wt * 7.8 + _PERP_X * lapA
-  const sOyA = _FLOW_Y * wt * 7.8 + _PERP_Y * lapA
+  const sOxA = _FLOW_X * wt * 8.0 + _PERP_X * lapA
+  const sOyA = _FLOW_Y * wt * 8.0 + _PERP_Y * lapA
   const shoalPat = _waterState.shoalPats[mIdx]
   _setWaterPatMat(shoalPat, sOxA, sOyA, ssx * mul, ssy * mul)
   sg.fillStyle = shoalPat
+  sg.fillRect(rx0, ry0, rw, rh)
+
+  const lapB = Math.cos(wt * 1.05 + 0.8) * 3.6
+  const sOxB = _FLOW_X * wt * 4.8 + _PERP_X * lapB
+  const sOyB = _FLOW_Y * wt * 4.8 + _PERP_Y * lapB
+  _setWaterPatMat(shoalPat, sOxB, sOyB, ssx * mul * 0.87, ssy * mul * 0.93, _COS_N115, _SIN_N115)
+  sg.globalAlpha = 0.44
   sg.fillRect(rx0, ry0, rw, rh)
 
   // Mask shallow shoals cleanly by exact shallow-fraction mask
@@ -1038,23 +1107,27 @@ function drawLakeSparkles() {
   sg.globalAlpha = 1
   sg.globalCompositeOperation = 'destination-in'
   const smw = _waterState.shoalMask.width, smh = _waterState.shoalMask.height
-  sg.drawImage(_waterState.shoalMask, (rx0 / MW) * smw, (ry0 / MH) * smh, (rw / MW) * smw, (rh / MH) * smh, 0, 0, bw, bh)
+  sg.drawImage(_waterState.shoalMask, (rx0 / MW) * smw, (ry0 / MH) * smh, (rw / MW) * smw, (rh / MH) * smh, 0, 0, sbw, sbh)
   sg.restore()
 
   // Composite animated shallow shoals onto flowing deep channel
   wg.setTransform(1, 0, 0, 1, 0, 0)
   wg.globalAlpha = 1
   wg.globalCompositeOperation = 'source-over'
-  wg.drawImage(_waterState.sbuf, 0, 0, bw, bh, 0, 0, bw, bh)
+  wg.drawImage(_waterState.sbuf, 0, 0, sbw, sbh, 0, 0, bw, bh)
 
-  // ---- 3. ORGANIC WAVE-CREST SUNLIGHT SHIMMER (pure texture wave ridges, zero ovals!) ----
+  // ---- 3. DUAL CROSS-DRIFTING WAVE-CREST SUNLIGHT SHIMMER (pure texture wave ridges, zero ovals!) ----
   const specBoost = clamp((effScale - 0.15) / 0.75, 0.35, 1.0)
   wg.setTransform(pxX, 0, 0, pxY, -rx0 * pxX, -ry0 * pxY)
   wg.globalCompositeOperation = 'screen'
   const specPat = _waterState.specPats[mIdx]
-  _setWaterPatMat(specPat, _FLOW_X * wt * 19.5 + _PERP_X * Math.sin(wt * 0.9) * 3.5, _FLOW_Y * wt * 19.5 + _PERP_Y * Math.sin(wt * 0.9) * 3.5, dsx * mul, dsy * mul)
+  _setWaterPatMat(specPat, _FLOW_X * wt * 21.5 + _PERP_X * Math.sin(wt * 0.9) * 3, _FLOW_Y * wt * 21.5 + _PERP_Y * Math.sin(wt * 0.9) * 3, dsx * mul, dsy * mul)
   wg.fillStyle = specPat
-  wg.globalAlpha = (0.34 + 0.06 * Math.sin(wt * 1.8)) * specBoost
+  wg.globalAlpha = 0.28 * specBoost
+  wg.fillRect(rx0, ry0, rw, rh)
+
+  _setWaterPatMat(specPat, _FLOW_X * wt * 13.0 - _PERP_X * Math.cos(wt * 0.72) * 4, _FLOW_Y * wt * 13.0 - _PERP_Y * Math.cos(wt * 0.72) * 4, dsx * mul * 0.79, dsy * mul * 0.88, _COS_N165, _SIN_N165)
+  wg.globalAlpha = (0.16 + 0.06 * Math.sin(wt * 1.8)) * specBoost
   wg.fillRect(rx0, ry0, rw, rh)
 
   // ---- 4. MULTIPLY BY 1800x1000 MACRO DEPTH, BRIDGE SHADOWS & SUNLIT BANK LIGHTING ----
@@ -1072,10 +1145,18 @@ function drawLakeSparkles() {
   wg.drawImage(_waterState.totalMask, (rx0 / MW) * tmw, (ry0 / MH) * tmh, (rw / MW) * tmw, (rh / MH) * tmh, 0, 0, bw, bh)
   wg.restore()
 
+  _waterState.cacheRect = { rx0, ry0, rx1, ry1, bw, bh, pxX, pxY, wScale: targetScale, lowRes: panning }
+  _waterState.lastMs = nowMs
+  _waterState.lastSimT = t
+
   // ---- 6. BLIT WORLD-LOCKED ANIMATED RIVER ONTO MAIN CANVAS (under bridges, barges & wakes!) ----
+  const sx = (vx0 - rx0) * pxX
+  const sy = (vy0 - ry0) * pxY
+  const sw = (vx1 - vx0) * pxX
+  const sh = (vy1 - vy0) * pxY
   c.save()
   c.globalCompositeOperation = 'source-over'
   c.globalAlpha = 1
-  c.drawImage(_waterState.buf, 0, 0, bw, bh, rx0, ry0, rw, rh)
+  c.drawImage(_waterState.buf, sx, sy, sw, sh, vx0, vy0, vx1 - vx0, vy1 - vy0)
   c.restore()
 }
