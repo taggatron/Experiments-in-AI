@@ -135,6 +135,7 @@ function maxHp(u) {
   }
   if (u.k === 37) return u.wallLvl === 1 ? 1350 : 1100
   if (u.k === 2 && u.wallTowerSlotId) return 700
+  if (u.k === 1 && u.archSlotId) return 1200
   return D[u.k][2]
 }
 
@@ -190,6 +191,18 @@ function placeWallTowerOnSlot(ts, isBuild = false) {
   u.elevation = ts.elevBase
   u.h = maxHp(u)
   if (isBuild) u.build = D[2][8]
+  return u
+}
+
+function placeArchGateOnSlot(sl, isBuild = false) {
+  if (!sl || !isArchActive(sl) || archGateUnitOnSlot(sl.id)) return null
+  const u = add(1, sl.x, sl.y)
+  u.archSlotId = sl.id
+  u.archLvl = sl.lvl
+  u.elevation = sl.elevBase
+  u.gateOpen = 0
+  u.h = maxHp(u)
+  if (isBuild) u.build = D[1][8]
   return u
 }
 
@@ -2354,7 +2367,8 @@ function draw(forceUI = true) {
     }
   }
   const gateCentre = mtPt(746, MT_STAIRS[0].aCenter)
-  const mainGate = visible.find(u => u.k === 1 && Math.hypot(u.x - gateCentre.x, u.y - gateCentre.y) < 42)
+  const mainGate = visible.find(u => u.k === 1 && !u.archSlotId && Math.hypot(u.x - gateCentre.x, u.y - gateCentre.y) < 42)
+  const activeArches = hasMtInView && typeof MT_ARCH_SLOTS !== 'undefined' ? MT_ARCH_SLOTS.filter(sl => isArchActive(sl)) : []
   const hasMtLvl = typeof mtLevelAt === 'function'
   const lowerItems = [], summitItems = [], flyingVisible = [], airborneRagUnits = []
   for (let i = 0; i < visible.length; i++) {
@@ -2379,7 +2393,7 @@ function draw(forceUI = true) {
       if (ts && ts.wallIds) for (let wi = 0; wi < ts.wallIds.length; wi++) wy = Math.max(wy, wallYMap.get(ts.wallIds[wi]) ?? -1e9)
       sy = Math.max(u.y, wy) + 44
     } else if (u.k === 1) {
-      sy = u.y + 24
+      sy = u.archSlotId ? u.y + 4 : u.y + 24
     }
     if (mainGate && D[u.k][3] && !u.mountedWallId && Math.abs(u.x - mainGate.x) < 130 && Math.abs(u.y - mainGate.y) < 140) {
       const pos = mtPolar(u)
@@ -2388,8 +2402,30 @@ function draw(forceUI = true) {
         sy = pos.r < MT_WALLS[0].rOut + 5 ? Math.min(sy, order - 1) : Math.max(sy, order + 1)
       }
     }
+    // Depth-sort units passing beneath active Level 2 & Level 3 curved stairway archways!
+    if (activeArches.length && D[u.k][3] && !u.mountedWallId) {
+      for (let ai = 0; ai < activeArches.length; ai++) {
+        const sl = activeArches[ai]
+        if (Math.abs(u.x - sl.x) > 130 || Math.abs(u.y - sl.y) > 130) continue
+        const pos = mtPolar(u)
+        const halfA = (sl.stair ? sl.stair.halfSpan : 0.145) + 0.04
+        if (Math.abs(angDiff(pos.a, sl.aCenter)) < halfA) {
+          const aOrder = sl.y + 4
+          if (sl.id === 'arch_s12_e') {
+            if (pos.r >= sl.rIn - 6 && pos.r <= sl.rOut + 6) sy = Math.min(sy, aOrder - 1)
+          } else {
+            sy = pos.r < sl.rOut + 4 ? Math.min(sy, aOrder - 1) : Math.max(sy, aOrder + 1)
+          }
+        }
+      }
+    }
     u._sortY = sy
     lowerItems.push(u)
+  }
+  // Push standalone active curved stone stairway archways (skipping any slot drawn by a built/building Archway Gate!)
+  for (let ai = 0; ai < activeArches.length; ai++) {
+    const sl = activeArches[ai]
+    if (!archGateUnitOnSlot(sl.id)) lowerItems.push({ isArch: true, slot: sl, y: sl.y, _sortY: sl.y + 4 })
   }
   if (typeof drawDeathFalls === 'function') drawDeathFalls()
   if (typeof drawRagdollsGround === 'function') drawRagdollsGround()
@@ -2429,6 +2465,7 @@ function draw(forceUI = true) {
   for (let i = 0; i < lowerItems.length; i++) {
     const o = lowerItems[i]
     if (o.isProw) drawMinasTirithProw()
+    else if (o.isArch) drawStairArchway(c, o.slot)
     else if (o.isRuin) drawOsgiliathRuin(o)
     else if (o.route) drawTrader(o.route, o)
     else sprite(o)
@@ -2499,6 +2536,28 @@ function draw(forceUI = true) {
       const lbl = wt ? 'Embed Watchtower in Level ' + wt.lvl + ' Wall (+180 HP, +' + (wt.lvl === 3 ? 155 : wt.lvl === 2 ? 105 : 55) + ' range)' : ok ? 'Place Field Watchtower' : 'Snap to a glowing Wall Tower socket or clear ground'
       c.fillStyle = '#0f1822e4'; c.fillRect(-156, -12, 312, 22)
       c.fillStyle = ok ? '#8ef5be' : '#ff8c7a'; c.fillText(lbl, 0, 3); c.restore()
+    } else if (k === 1) {
+      // Great Gate / Inner Archway Gate: magnetically snap inside ANY active open Stairway Archway!
+      const ag = typeof nearestArchGateSlot === 'function' ? nearestArchGateSlot(mouse, 155, true) : null
+      const ok = validSite(mouse, 1)
+      if (ag && typeof drawArchwayGate === 'function') {
+        drawArchwayGate(c, { archSlotId: ag.id }, true)
+        const by = ag.y - ag.elevBase - 12
+        ellipse(ag.x, by, 48, 25, 'transparent', '#3be090')
+        c.save(); c.translate(ag.x, ag.y - ag.elevTop - 28); c.scale(1 / s, 1 / s)
+        c.font = 'bold 12px Arial'; c.textAlign = 'center'
+        c.fillStyle = '#0f1822e4'; c.fillRect(-150, -12, 300, 22)
+        c.fillStyle = '#8ef5be'; c.fillText('Build Level ' + ag.lvl + ' Archway Gate (Blocks enemy ascent)', 0, 3); c.restore()
+      } else {
+        sprite({ ...mouse, k: 1, h: D[1][2], build: D[1][8], enemy: false })
+        const elOff = terrainOffset({ x: mouse.x, y: mouse.y })
+        ellipse(mouse.x, mouse.y + elOff, D[1][1] * .46, D[1][1] * .21, 'transparent', ok ? '#3be090' : '#ea4035')
+        c.save(); c.translate(mouse.x, mouse.y + elOff - 65); c.scale(1 / s, 1 / s)
+        c.font = 'bold 12px Arial'; c.textAlign = 'center'
+        const lbl = ok ? 'Place Outer Great Gate' : 'Snap to a glowing Stairway Archway or outer wall'
+        c.fillStyle = '#0f1822e4'; c.fillRect(-150, -12, 300, 22)
+        c.fillStyle = ok ? '#8ef5be' : '#ff8c7a'; c.fillText(lbl, 0, 3); c.restore()
+      }
     } else {
       const ok = validSite(mouse, k)
       sprite({ ...mouse, k, h: D[k][2], build: D[k][8], enemy: MORDOR_TYPES.has(k) })
@@ -2743,7 +2802,7 @@ function hud() {
   const allInvuln = sel.length > 0 && sel.every(isInvulnerable)
   const total = sel.reduce((a, v) => a + (isInvulnerable(v) ? 0 : maxHp(v)), 0), hp = Math.ceil(sel.reduce((a, v) => a + (isInvulnerable(v) ? 0 : v.h), 0))
   const sameKind = sel.length > 1 && sel.every(v => v.k === k)
-  put('name', sel.length > 1 ? (sameKind ? sel.length + ' ' + D[k][0] + (k === 44 ? ' Clusters' : 's') : sel.length + ' units') : u ? D[k][0] : 'No selection')
+  put('name', sel.length > 1 ? (sameKind ? sel.length + ' ' + D[k][0] + (k === 44 ? ' Clusters' : 's') : sel.length + ' units') : u ? (u.k === 1 && u.archSlotId ? 'Level ' + (u.archLvl || 2) + ' Archway Gate' : D[k][0]) : 'No selection')
   put('side', !u ? (activeSide === 'mordor' ? 'Armies of Sauron' : 'Gondor & Rohan') : u.enemy ? 'Armies of Sauron' : k === 8 ? 'Resources' : 'Gondor & Rohan')
   $('hp').style.width = allInvuln ? '100%' : (total ? 100 * hp / total : 0) + '%'
   $('hp').style.background = allInvuln ? '#42ff9e' : '#67ca98'
@@ -2765,6 +2824,7 @@ function hud() {
       det = (sl ? sl.label : 'Minas Tirith Wall') + ' · ' + nA + '/' + (sl?.maxArchers || 4) + ' Archers Mounted' + (sl?.trebA !== null ? (trebUnitOnSlot('treb_' + sl.id) ? ' · Trebuchet Armed' : ' · Open Trebuchet Pad') : '')
     } else if (u.k === 38) det = 'Level ' + (u.trebLvl || 1) + ' Wall Artillery · Range ' + (D[38][4] + mtRangeBonus(u)) + ' · ' + UNIT_DESC[38]
     else if (u.k === 2 && u.wallTowerSlotId) det = 'Built into Level ' + (u.wallTowerLvl || 1) + ' Wall · 700 HP · +' + mtRangeBonus(u) + ' range · Flaming Volley [Q]'
+    else if (u.k === 1 && u.archSlotId) det = 'Level ' + (u.archLvl || 2) + ' Archway Gate · 1200 HP · Blocks enemy ascent · Auto-opens for Gondor'
     else if (u.mountedWallId) det = 'Mounted on Level ' + mtLevelAt(u) + ' Wall · +' + mtRangeBonus(u) + ' range · 45% parapet cover · [G] Dismount'
     else det = unitDescription(k) + (inTrench(u) ? ' · In Cover' : '') + (u.stun > 0 ? ' · Stunned' : '')
   }
@@ -2779,7 +2839,7 @@ function hud() {
   const goodSig = [3, 4, 5, 6, 7].map(gk => hasGoodBuilding(gk) ? 1 : 0).join('')
   const heroSig = [31, 32, 33, 34, 35, 36, 41, 42, 43, 44].map(hk => units.some(v => v.k === hk && v.h > 0) ? 1 : 0).join('') + (eco.gondor.blackShipsTriggered ? 'B' : eco.gondor.baseLevel >= 5 ? String(Math.floor(t)) : '0') + (typeof blackShip !== 'undefined' && blackShip ? (blackShip.moored ? 'M' : blackShip.revealed ? 'R' : 'S') : '')
   const pCd = u && isHero(u) ? heroReady(u) : 0
-  const cargoSig = u?.k === 28 ? (u.cargo?.length || 0) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0)) : u?.mountedWallId ? 99 : 0
+  const cargoSig = u?.k === 28 ? (u.cargo?.length || 0) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0) + (typeof adjacentOpenArchSlot === 'function' && adjacentOpenArchSlot(u.wallSlotId) ? 1000 : 0)) : u?.mountedWallId ? 99 : 0
   const twSig = (u?.k === 2 || u?.k === 14) ? (u.rapidUntil > t ? 'A' : (u.rapidCd || 0) > t ? Math.ceil(u.rapidCd - t) : 'R') : ''
   const key = [sel.map(v => v.id).join(','), mode, !!u?.build, u?.transform?.targetK || 0, side, matchMode, eco[side].baseLevel, !!eco[side].upgrade, chainSig, goodSig, heroSig, pCd, airCooldown(side) > 0 ? 1 : 0, cargoSig, twSig].join('-')
   if (cache === key) return
@@ -2810,7 +2870,7 @@ function hud() {
         const shortName = i === 3 ? 'Barracks' : i === 4 ? 'Archery' : i === 5 ? 'Rohan Stables' : i === 6 ? 'Siege Works' : i === 7 ? "Eagles' Eyrie" : i === 37 ? 'City Wall' : i === 38 ? 'Trebuchet' : i === 2 ? 'Watchtower' : 'Great Gate'
         btn(badge + '<img alt="" data-unit="' + i + '" src="' + art[i].src + '">' + shortName + '<span>' + (locked ? 'Needs Siege Works' : '◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7]) + '</span>', () => {
           mode = String(i)
-          say(i === 37 ? 'Click any highlighted Level 1–3 Minas Tirith Wall arc to fortify' : i === 38 ? 'Click any glowing Wall Trebuchet Bastion Pad' : i === 2 ? 'Snap into any glowing Wall Tower socket on Levels 1–3 or place on clear ground!' : GOOD_CITY_BUILDINGS.has(i) ? 'Place inside Levels 1–3 of Minas Tirith' : 'Place near Minas Tirith or your Mason')
+          say(i === 37 ? 'Click any highlighted Level 1–3 Minas Tirith Wall arc to fortify' : i === 38 ? 'Click any glowing Wall Trebuchet Bastion Pad' : i === 2 ? 'Snap into any glowing Wall Tower socket on Levels 1–3 or place on clear ground!' : i === 1 ? 'Snap into any glowing Stairway Archway (Lv2/3) or place along the outer Pelennor wall!' : GOOD_CITY_BUILDINGS.has(i) ? 'Place inside Levels 1–3 of Minas Tirith' : 'Place near Minas Tirith or your Mason')
         }, UNIT_DESC[i] + ' · ' + D[i][8] + 's', 'card' + (mode == i ? ' active' : '') + (locked ? ' locked' : ''), locked)
       }
     }
@@ -2849,6 +2909,20 @@ function hud() {
             cache = ''
           }
         }, 'Embed a fortified Gondor Watchtower directly into this Minas Tirith wall (+180 HP, +range, Flaming Volley [Q])', 'card')
+      }
+      const openArch = sl && typeof adjacentOpenArchSlot === 'function' ? adjacentOpenArchSlot(sl.id) : null
+      if (openArch) {
+        btn('<span class="badge">Archway</span><img alt="" src="' + art[1].src + '">Archway Gate<span>◉ ' + D[1][6] + ' &nbsp; ◈ ' + D[1][7] + '</span>', () => {
+          if (pay(1, 'gondor')) {
+            const g = placeArchGateOnSlot(openArch, true)
+            const mason = units.find(w => w.k === 16 && w.h > 0 && !w.workSite && !w.jobs?.length) || units.find(w => w.k === 16 && w.h > 0)
+            if (mason && g) assignBuild(mason, g, false)
+            if (g) sel = [g]
+            if (typeof SFX !== 'undefined') SFX.ui('place', { side: 'gondor' })
+            say('Building Gate inside ' + openArch.label + '!')
+            cache = ''
+          }
+        }, 'Build iron-bound oak double gates inside the adjacent stairway archway (blocks Mordor troops, auto-opens for Gondor!)', 'card')
       }
       if (sl && sl.trebA !== null) {
         const ts = trebSlotById('treb_' + sl.id)
@@ -3157,8 +3231,15 @@ if ($('mute')) $('mute').onclick = () => { if (typeof SFX !== 'undefined') SFX.t
 
 function hit(p) {
   const pt = p._raw || p
-  const direct = [...units].reverse().sort((a, b) => Number(isFlying(b)) - Number(isFlying(a)) || Number(!!D[b.k][3]) - Number(!!D[a.k][3]) || Number(b.k === 38) - Number(a.k === 38)).find(u => {
+  const direct = [...units].reverse().sort((a, b) => Number(isFlying(b)) - Number(isFlying(a)) || Number(!!D[b.k][3]) - Number(!!D[a.k][3]) || Number(b.k === 38) - Number(a.k === 38) || Number(!!b.archSlotId) - Number(!!a.archSlotId)).find(u => {
     if (u.k === 37) return false
+    if (u.k === 1 && u.archSlotId && typeof archSlotById === 'function') {
+      const sl = archSlotById(u.archSlotId)
+      if (sl) {
+        const cy = sl.y - (sl.elevBase + sl.elevTop) * 0.5
+        return Math.abs(pt.x - sl.x) < Math.max(46, 24 / s) && Math.abs(pt.y - cy) < Math.max(66, 30 / s)
+      }
+    }
     const w = D[u.k][1], a = art[u.k], h = a?.naturalWidth ? w * a.height / a.width : 48
     const lift = isFlying(u) ? 72 : 0
     const y = u.y + terrainOffset(u) - lift
@@ -3182,6 +3263,11 @@ function validSite(p, k) {
   if (k === 2 && isEngineer(sel[0]) && unitSide(sel[0]) === 'gondor' && typeof nearestTowerSlot === 'function') {
     const wt = nearestTowerSlot(p, 128, true)
     if (wt) return true
+  }
+  // Gondor Great Gate (k=1) snapping cleanly into an active open Level 2/3 Stairway Archway!
+  if (k === 1 && isEngineer(sel[0]) && unitSide(sel[0]) === 'gondor' && typeof nearestArchGateSlot === 'function') {
+    const ag = nearestArchGateSlot(p, 155, true)
+    if (ag) return true
   }
   const hq = factionBase(side)
   // Good production buildings MUST be built cleanly on Level 1, Level 2, or Level 3 of Minas Tirith!
@@ -3251,6 +3337,20 @@ function order(p, v) {
           sel = [b]; mode = ''
           if (typeof SFX !== 'undefined') SFX.ui('place', { side: 'gondor' })
           say('Building Watchtower into ' + wt.label + ' (+180 HP, +range)!')
+        }
+        return
+      }
+    }
+    // Snap Great Gate (k=1) directly into an active Level 2/3 Stairway Archway!
+    if (k === 1 && activeSide === 'gondor' && typeof nearestArchGateSlot === 'function') {
+      const ag = nearestArchGateSlot(p, 155, true)
+      if (ag) {
+        if (pay(1, 'gondor')) {
+          const g = placeArchGateOnSlot(ag, true)
+          for (const worker of sel.filter(w => isEngineer(w) && isOwned(w, 'gondor'))) assignBuild(worker, g, true)
+          sel = [g]; mode = ''
+          if (typeof SFX !== 'undefined') SFX.ui('place', { side: 'gondor' })
+          say('Building Gate inside ' + ag.label + '!')
         }
         return
       }

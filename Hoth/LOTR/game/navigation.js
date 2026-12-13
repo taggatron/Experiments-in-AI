@@ -364,10 +364,21 @@ function terrainMove(u, dest, speed, dt, tracking) {
     factor *= easeIn * brake
   }
   const v = Math.min(d, speed * factor * dt)
+  const nx = u.x + dx * v, ny = u.y + dy * v
+  if (typeof mtEnemyBlockedByGate === 'function') {
+    const blkGate = mtEnemyBlockedByGate(u, { x: nx, y: ny })
+    if (blkGate) {
+      if (!u.target || u.target.h <= 0 || u.target.enemy === u.enemy || dist(u, u.target) > (D[u.k][4] || 42) + D[u.target.k][1] * .42) {
+        u.target = blkGate
+      }
+      turn(u, blkGate, dt)
+      return
+    }
+  }
   if (!tracking) turn(u, p, dt)
   if ((u.depth || 0) > .35) u.stride += v
   else stepTrail(u, v)
-  u.x += dx * v; u.y += dy * v; u.moving = true
+  u.x = nx; u.y = ny; u.moving = true
   if (dest === u.goal && dist(u, dest) < 4) u.goal = null
 }
 

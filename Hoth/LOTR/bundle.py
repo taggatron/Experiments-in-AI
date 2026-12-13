@@ -8,7 +8,7 @@ assets = {
     for p in sorted(g.iterdir())
     if p.suffix in ['.png', '.jpg', '.webp']
 }
-required = {'ground_macro.webp', 'ground_mini.webp', 'mt_mindolluin.webp', 'ground_props.webp', 'ground_craters.webp', 'white_tree.png', 'eagle.png', 'wagon.png', 'mordor_wagon.png', 'motion_mordor_wagon.webp', 'corsair.png', 'iron-ingot.png', 'barge_hull.png', 'osg_dome.png', 'osg_bridge.png', 'osg_tower.png', 'osg_arch.png', 'mt_base.png', 'mt_prow.png', 'mt_walls.png', 'mt_stone_white.jpg', 'mt_stone_black.jpg', 'mt_pave.jpg', 'gate_bastion.png', 'gate_returns.png', 'gate_open.png', 'gate_door_l.png', 'gate_door_r.png', 'wt_wall_black.png', 'wt_wall_white.png', 'boulder_sheet.png', 'chasm_front_rim.png'}
+required = {'ground_macro.webp', 'ground_mini.webp', 'mt_mindolluin.webp', 'ground_props.webp', 'ground_craters.webp', 'white_tree.png', 'eagle.png', 'wagon.png', 'mordor_wagon.png', 'motion_mordor_wagon.webp', 'corsair.png', 'iron-ingot.png', 'barge_hull.png', 'osg_dome.png', 'osg_bridge.png', 'osg_tower.png', 'osg_arch.png', 'mt_base.png', 'mt_prow.png', 'mt_walls.png', 'mt_archways.webp', 'mt_stone_white.jpg', 'mt_stone_black.jpg', 'mt_pave.jpg', 'gate_bastion.png', 'gate_returns.png', 'gate_open.png', 'gate_door_l.png', 'gate_door_r.png', 'wt_wall_black.png', 'wt_wall_white.png', 'boulder_sheet.png', 'chasm_front_rim.png'}
 required.update(f'{i}.png' for i in range(45))
 required.update({'sauron_lift.webp', 'sauron_strike.webp', 'sauron_follow.webp', 'sauron_start.webp', 'sauron_stop.webp', 'balrog_whip.webp', 'guard_17.webp', 'guard_23.webp', 'ground_materials.webp', 'ground_coverage.png'})
 required.update(f'motion_{k}.webp' for k in (*range(16, 37), 39, 41, 42, 43, 44, 'eagle'))

@@ -17,6 +17,10 @@ function workPoint(site, worker) {
     const wt = towerSlotById(site.wallTowerSlotId)
     if (wt) return accessible({ x: wt.workX, y: wt.workY })
   }
+  if (site.k === 1 && site.archSlotId && typeof archSlotById === 'function') {
+    const sl = archSlotById(site.archSlotId)
+    if (sl) return accessible({ x: sl.workX, y: sl.workY })
+  }
   const w = D[site.k][1], h = w * (art[site.k]?.naturalHeight || 1) / (art[site.k]?.naturalWidth || 1)
   const occupied = units.flatMap(v => v !== worker && v.h > 0 ? (v.jobs || []).filter(j => j.site === site).map(j => j.point) : [])
   let best = null, score = Infinity
@@ -110,8 +114,8 @@ function finishConstruction(site, crew) {
   if (site.k === 37 && typeof rebuildNavGrid === 'function') rebuildNavGrid()
   if (typeof heroFX !== 'undefined') heroFX.push({ type: 'ring', x: site.x, y: site.y + (typeof terrainOffset === 'function' ? terrainOffset(site) : 0), r: D[site.k][1] * .58, color: bSide === 'mordor' ? '#ff8432' : '#ffe38a', start: t, dur: .75 })
   if (bSide === activeSide) {
-    const extra = site.k === 37 ? ' — Archers can now mount this wall!' : site.k === 38 ? ' — Ready to rain boulders across Pelennor Fields!' : ' complete!'
-    say(D[site.k][0] + (extra.startsWith(' —') ? ' complete' + extra : extra))
+    const extra = site.k === 37 ? ' — Archers can now mount this wall!' : site.k === 38 ? ' — Ready to rain boulders across Pelennor Fields!' : (site.k === 1 && site.archSlotId) ? ' — Seals stairway against Mordor!' : ' complete!'
+    say((site.k === 1 && site.archSlotId ? 'Level ' + (site.archLvl || 2) + ' Archway Gate' : D[site.k][0]) + (extra.startsWith(' —') ? ' complete' + extra : extra))
     if (typeof SFX !== 'undefined') SFX.ui('complete', { side: bSide })
   }
   cache = ''

@@ -25,6 +25,7 @@ const mtArt = {
   gateDoorR: img('gate_door_r.png'),
   wtBlack: img('wt_wall_black.png'),
   wtWhite: img('wt_wall_white.png'),
+  archways: img('mt_archways.webp'),
   whiteTree: img('white_tree.png')
 }
 let mtPats = null
@@ -174,9 +175,30 @@ const MT_TOWER_SLOTS = [
 const MT_WALL_MAP = new Map(MT_WALL_SLOTS.map(s => [s.id, s]))
 const MT_TREB_MAP = new Map(MT_TREB_SLOTS.map(s => [s.id, s]))
 const MT_TOWER_MAP = new Map(MT_TOWER_SLOTS.map(s => [s.id, s]))
+
+// ---- 3 CURVED STONE STAIRWAY ARCHWAYS (AUTO-FORMED WHEN FLANKING WALLS STAND, SUPPORT BUILDABLE GATES!) ----
+const MT_ARCH_SLOTS = (typeof MT_ARCH_META !== 'undefined' ? Object.values(MT_ARCH_META) : []).map(m => {
+  const tier = MT_WALLS[m.wallIdx]
+  const rWall = (tier.rIn + tier.rOut) * 0.5
+  const mid = mtPt(rWall, m.aCenter)
+  const workP = mtPt(tier.rIn - 32, m.aCenter)
+  const stair = MT_STAIRS.find(st => st.id === m.stairId) || null
+  return {
+    ...m,
+    rWall,
+    x: mid.x, y: mid.y,
+    workX: workP.x, workY: workP.y,
+    elevBase: tier.elevTop,
+    elevTop: tier.wallTop,
+    stair
+  }
+})
+const MT_ARCH_MAP = new Map(MT_ARCH_SLOTS.map(s => [s.id, s]))
+
 function wallSlotById(id) { return MT_WALL_MAP.get(id) || null }
 function trebSlotById(id) { return MT_TREB_MAP.get(id) || null }
 function towerSlotById(id) { return MT_TOWER_MAP.get(id) || null }
+function archSlotById(id) { return MT_ARCH_MAP.get(id) || null }
 
 function wallUnitOnSlot(slotId) {
   if (typeof units === 'undefined') return null
@@ -194,12 +216,37 @@ function towerUnitOnSlot(towerSlotId) {
   if (typeof units === 'undefined') return null
   return units.find(u => u.k === 2 && u.h > 0 && u.wallTowerSlotId === towerSlotId) || null
 }
+function archGateUnitOnSlot(archId) {
+  if (typeof units === 'undefined') return null
+  return units.find(u => u.k === 1 && u.h > 0 && u.archSlotId === archId) || null
+}
+function isArchActive(slot) {
+  if (!slot) return false
+  return (isWallSlotBuilt(slot.leftWall) && isWallSlotBuilt(slot.rightWall)) || !!archGateUnitOnSlot(slot.id)
+}
 function wallArchersOn(wallUnit) {
   if (!wallUnit || typeof units === 'undefined') return []
   return units.filter(u => u.h > 0 && u.mountedWallId === wallUnit.id)
 }
 function adjacentOpenTowerSlot(wallSlotId) {
   return MT_TOWER_SLOTS.find(ts => ts.wallIds.includes(wallSlotId) && !towerUnitOnSlot(ts.id)) || null
+}
+function adjacentOpenArchSlot(wallSlotId) {
+  return MT_ARCH_SLOTS.find(sl => (sl.leftWall === wallSlotId || sl.rightWall === wallSlotId) && isArchActive(sl) && !archGateUnitOnSlot(sl.id)) || null
+}
+function nearestArchGateSlot(p, maxDist = 155, onlyOpen = true) {
+  if (!p) return null
+  let best = null, bd = maxDist
+  const raw = p._raw || p
+  for (const sl of MT_ARCH_SLOTS) {
+    if (onlyOpen && (!isArchActive(sl) || archGateUnitOnSlot(sl.id))) continue
+    const dWorld = Math.hypot(p.x - sl.x, p.y - sl.y)
+    const midY = sl.y - (sl.elevBase + sl.elevTop) * 0.5
+    const dVis = raw ? Math.hypot(raw.x - sl.x, raw.y - midY) : dWorld
+    const d = Math.min(dWorld, dVis)
+    if (d < bd) { bd = d; best = sl }
+  }
+  return best
 }
 
 function nearestWallSlot(p, maxDist = 210, onlyFree = true) {
@@ -283,6 +330,7 @@ function mtLevelAt(p) {
   if (p?.k === 37 && p.wallLvl) return p.wallLvl
   if (p?.k === 38 && p.trebLvl) return p.trebLvl
   if (p?.k === 2 && p.wallTowerLvl) return p.wallTowerLvl
+  if (p?.k === 1 && p.archLvl) return p.archLvl
   if (isOnProwDeck(p)) return 4
   const { r } = mtPolar(p)
   if (r <= 188) return 4
@@ -307,6 +355,10 @@ function mtElevationAt(p) {
   }
   if (p?.k === 37 && p.wallSlotId) {
     const sl = wallSlotById(p.wallSlotId)
+    if (sl) return sl.elevBase
+  }
+  if (p?.k === 1 && p.archSlotId) {
+    const sl = archSlotById(p.archSlotId)
     if (sl) return sl.elevBase
   }
   if (isOnProwDeck(p)) return 276
@@ -339,6 +391,10 @@ function mtRangeBonus(u) {
   if (u.k === 2 && u.wallTowerSlotId) {
     const lv = u.wallTowerLvl || 1
     return lv === 3 ? 155 : lv === 2 ? 105 : 55
+  }
+  if (u.k === 1 && u.archSlotId) {
+    const lv = u.archLvl || 2
+    return lv === 3 ? 135 : 85
   }
   const lvl = mtLevelAt(u)
   return lvl === 4 ? 135 : lvl === 3 ? 105 : lvl === 2 ? 60 : lvl === 1 ? 22 : 0
@@ -373,6 +429,8 @@ function mtValidBuildSpot(p, k) {
   }
   // Gondor Watchtower (k=2) can snap directly into ANY open Wall Watchtower Socket on Levels 1, 2 & 3!
   if (k === 2 && nearestTowerSlot(p, 128, true)) return true
+  // Gondor Great Gate (k=1) can snap directly into ANY active open Stairway Archway on Levels 2 & 3!
+  if (k === 1 && nearestArchGateSlot(p, 155, true)) return true
   const { r, a } = mtPolar(p)
   if (k === 1) return r >= 690 && r <= 880
   if (r <= 795) {
@@ -598,12 +656,13 @@ function tickGreatGates(dt) {
     if (u.k !== 1 || u.h <= 0 || u.build) continue
     if (u.gateOpen == null) u.gateOpen = 0
     if (u.gateHold == null) u.gateHold = 0
-    // Detect friendly Gondor ground units entering or leaving through the Great Gate archway!
+    // Detect friendly Gondor ground units entering or leaving through the Great Gate or Inner Archway Gate!
     let traffic = false
+    const openR = u.archSlotId ? 138 : 168
     for (const v of units) {
       if (v.h <= 0 || v.enemy || !D[v.k][3] || isFlying(v) || v.mountedWallId) continue
       const d = Math.hypot(v.x - u.x, v.y - u.y)
-      if (d < 168) { traffic = true; break }
+      if (d < openR) { traffic = true; break }
     }
     if (traffic) u.gateHold = 0.78
     else u.gateHold = Math.max(0, u.gateHold - dt)
@@ -618,7 +677,143 @@ function tickGreatGates(dt) {
   }
 }
 
+// Block enemy ground units from advancing inward up any stairway sealed by a standing Gate!
+function mtEnemyBlockedByGate(u, nextPt) {
+  if (!u || !u.enemy || isFlying(u) || typeof units === 'undefined') return null
+  if (Math.abs(nextPt.x - MT.x) > 820 || Math.abs(nextPt.y - MT.y) > 610) return null
+  const pCur = mtPolar(u), pNxt = mtPolar(nextPt)
+  if (pNxt.r >= pCur.r - 0.05) return null
+  for (let i = 0; i < MT_ARCH_SLOTS.length; i++) {
+    const sl = MT_ARCH_SLOTS[i]
+    const gate = archGateUnitOnSlot(sl.id)
+    if (!gate || gate.build || gate.h <= 0) continue
+    const st = sl.stair; if (!st) continue
+    if (Math.abs(angDiff(pNxt.a, st.aCenter)) > st.halfSpan + 0.06) continue
+    const blockR = sl.rOut - 2
+    if (pCur.r >= blockR - 16 && pNxt.r < blockR) return gate
+  }
+  const st0 = MT_STAIRS[0]
+  if (Math.abs(angDiff(pNxt.a, st0.aCenter)) <= st0.halfSpan + 0.06) {
+    const gc = mtPt(746, st0.aCenter)
+    const g0 = units.find(v => v.k === 1 && !v.build && v.h > 0 && !v.archSlotId && Math.hypot(v.x - gc.x, v.y - gc.y) < 65)
+    if (g0) {
+      const blockR = MT_WALLS[0].rOut - 2
+      if (pCur.r >= blockR - 16 && pNxt.r < blockR) return g0
+    }
+  }
+  return null
+}
+
+// ---- 3D CURVED STAIRWAY ARCHWAYS & ANIMATED INNER ARCHWAY GATES ----
+function drawStairArchway(ctx, slot) {
+  const im = mtArt.archways
+  if (!im?.naturalWidth || !slot) return false
+  const [sx, sy, sw, sh] = slot.archRect
+  const dx = MT.x + slot.wx, dy = MT.y + slot.wy
+  ctx.drawImage(im, sx, sy, sw, sh, dx, dy, slot.ww, slot.wh)
+  return true
+}
+
+function drawArchwayGate(ctx, u, ghost = false) {
+  const slot = archSlotById(u?.archSlotId)
+  const im = mtArt.archways
+  if (!slot || !im?.naturalWidth) return false
+  const [ax, ay, aw, ah] = slot.archRect
+  const dx = MT.x + slot.wx, dy = MT.y + slot.wy, w = slot.ww, h = slot.wh
+
+  ctx.save()
+  if (!ghost && sel.includes(u)) {
+    ctx.strokeStyle = '#7ae2ff'; ctx.fillStyle = '#70d8ff1c'; ctx.lineWidth = 2.2
+    ctx.beginPath(); ctx.ellipse(slot.x, slot.y - slot.elevBase + 10, 56, 28, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+  }
+
+  // 1. Always render the solid 3D curved stone archway bridge!
+  if (!ghost) ctx.drawImage(im, ax, ay, aw, ah, dx, dy, w, h)
+
+  // 2. Render perspective-matched twin iron-bound oak double doors tucked cleanly inside the Gothic arch!
+  const open = ghost ? 0 : clamp(u.gateOpen || 0, 0, 1)
+  const e = open * open * (3 - 2 * open)
+  const paintDoors = () => {
+    ctx.save()
+    ctx.beginPath()
+    slot.archPoly.forEach((pt, idx) => {
+      const px = dx + pt[0] * w, py = dy + pt[1] * h
+      if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py)
+    })
+    ctx.closePath()
+    ctx.clip()
+
+    const swingCos = Math.max(0.05, Math.cos(e * 1.44))
+    const doorFade = 1 - 0.16 * e
+    const isEast = slot.id === 'arch_s12_e'
+
+    // Left oak door leaf
+    if (slot.doorLRect[2] > 3) {
+      const [sx, sy, sw, sh] = slot.doorLRect
+      const [bx, by, bw, bh] = slot.doorLBox
+      const hxL = dx + slot.hingeL[0] * w, hyL = dy + slot.hingeL[1] * h
+      ctx.save()
+      ctx.globalAlpha *= doorFade
+      ctx.translate(hxL, hyL)
+      if (isEast) {
+        ctx.transform(swingCos, 0.24 * e, 0, 1 - 0.04 * e, 4.5 * e, -2.5 * e)
+      } else {
+        ctx.transform(swingCos, -0.34 * e, 0, 1 - 0.04 * e, -2.2 * e, -6.5 * e)
+      }
+      ctx.drawImage(im, sx, sy, sw, sh, dx + bx * w - hxL, dy + by * h - hyL, bw * w, bh * h)
+      ctx.restore()
+    }
+
+    // Right oak door leaf
+    if (slot.doorRRect[2] > 3) {
+      const [sx, sy, sw, sh] = slot.doorRRect
+      const [bx, by, bw, bh] = slot.doorRBox
+      const hxR = dx + slot.hingeR[0] * w, hyR = dy + slot.hingeR[1] * h
+      ctx.save()
+      ctx.globalAlpha *= doorFade
+      ctx.translate(hxR, hyR)
+      ctx.transform(swingCos, 0.24 * e, 0, 1 - 0.04 * e, 2.2 * e, -6.5 * e)
+      ctx.drawImage(im, sx, sy, sw, sh, dx + bx * w - hxR, dy + by * h - hyR, bw * w, bh * h)
+      ctx.restore()
+    }
+    ctx.restore()
+  }
+
+  if (ghost) {
+    ctx.globalAlpha = 0.78
+    paintDoors()
+  } else if (u.build) {
+    ctx.globalAlpha = 0.34; paintDoors(); ctx.globalAlpha = 1
+    ctx.save()
+    const prog = 1 - u.build / D[1][8]
+    const topY = dy + Math.min(slot.doorLBox[1], slot.doorRBox[1]) * h
+    const botY = dy + Math.max(slot.doorLBox[1] + slot.doorLBox[3], slot.doorRBox[1] + slot.doorRBox[3]) * h
+    const dh = Math.max(12, botY - topY)
+    ctx.beginPath(); ctx.rect(dx - 4, botY - dh * prog, w + 8, dh * prog + 6); ctx.clip()
+    paintDoors()
+    ctx.restore()
+  } else {
+    paintDoors()
+  }
+  ctx.restore()
+
+  if (!ghost) {
+    const mh = maxHp(u)
+    const barY = slot.y - slot.elevTop - 22
+    if (u.h < mh * 0.45 && typeof smoke === 'function') smoke(slot.x, slot.y - slot.elevBase - 18, u.id)
+    if (sel.includes(u) || u.h < mh || u.build) {
+      const l = 84
+      ctx.fillStyle = '#12171e'; ctx.fillRect(slot.x - l / 2 - 1, barY - 1, l + 2, 6)
+      ctx.fillStyle = '#59e2a4'
+      const ratio = u.build ? 1 - u.build / D[1][8] : u.h / mh
+      ctx.fillRect(slot.x - l / 2, barY, l * clamp(ratio, 0, 1), 4)
+    }
+  }
+  return true
+}
+
 function drawGreatGate(ctx, u) {
+  if (u?.archSlotId) return drawArchwayGate(ctx, u, false)
   const im = mtArt.gateOpen
   if (!im?.naturalWidth || typeof MT_GATE_META === 'undefined') return false
   const stair = MT_STAIRS[0], tier = MT_WALLS[stair.wallIdx]
@@ -862,6 +1057,26 @@ function drawWallAndTrebGuides() {
       c.font = 'bold 11px Arial'; c.textAlign = 'center'
       c.fillStyle = '#0d1620dd'; c.fillRect(-66, -10, 132, 19)
       c.fillStyle = '#8ee8ff'; c.fillText('Wall Tower (Lv' + ts.lvl + ')', 0, 3)
+      c.restore()
+    }
+  }
+
+  // B2) Placing a Great Gate / Archway Gate (mode === '1'): pulse ALL 3 Stairway Archway Gate Sockets!
+  if (mode === '1') {
+    for (const sl of MT_ARCH_SLOTS) {
+      if (archGateUnitOnSlot(sl.id)) continue
+      const ok = isArchActive(sl)
+      const by = sl.y - sl.elevBase - 12
+      c.save()
+      c.strokeStyle = ok ? `rgba(92, 245, 168, ${0.65 + 0.35 * pulse})` : 'rgba(255, 178, 76, 0.72)'
+      c.fillStyle = ok ? 'rgba(84, 240, 162, 0.24)' : 'rgba(255, 160, 62, 0.14)'
+      c.lineWidth = 3 / Math.max(0.7, s)
+      c.beginPath(); c.ellipse(sl.x, by, 44, 24, 0, 0, Math.PI * 2); c.fill(); c.stroke()
+      c.translate(sl.x, by - 38); c.scale(1 / s, 1 / s)
+      c.font = 'bold 11px Arial'; c.textAlign = 'center'
+      const lbl = ok ? 'Archway Gate (Lv' + sl.lvl + ')' : 'Build Flanking Lv' + sl.lvl + ' Walls First'
+      c.fillStyle = '#0d1620dd'; c.fillRect(-82, -10, 164, 19)
+      c.fillStyle = ok ? '#8ef5be' : '#ffc278'; c.fillText(lbl, 0, 3)
       c.restore()
     }
   }

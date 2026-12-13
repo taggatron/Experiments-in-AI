@@ -118,6 +118,14 @@ function tickGondorAI() {
         const w = masons.find(e => !e.workSite && !e.jobs?.length) || masons[0]
         if (w && wl) assignBuild(w, wl, false)
       }
+    } else if (t > 90 && eco.gondor.baseLevel >= 2 && typeof MT_ARCH_SLOTS !== 'undefined' && eco.gondor.cash >= D[1][6] + 90 && eco.gondor.metal >= D[1][7] + 45) {
+      // Seal active Level 2 & Level 3 stairway archways with fortified oak double gates!
+      const openArch = MT_ARCH_SLOTS.find(sl => isArchActive(sl) && !archGateUnitOnSlot(sl.id))
+      if (openArch && pay(1, 'gondor', true)) {
+        const g = placeArchGateOnSlot(openArch, true)
+        const w = masons.find(e => !e.workSite && !e.jobs?.length) || masons[0]
+        if (w && g) assignBuild(w, g, false)
+      }
     }
   }
 
