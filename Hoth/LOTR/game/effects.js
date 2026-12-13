@@ -755,6 +755,24 @@ function igniteByCatapult(caster, target, isDirect) {
     target.fireBurn.caster = caster
   }
 }
+function igniteByBeam(caster, target, isDirect) {
+  if (!target || target.h <= 0 || target.k === 8 || !D[target.k][3]) return
+  if (typeof isInvulnerable === 'function' && isInvulnerable(target)) return
+  if (target.fireBurn && target.fireBurn.lethal !== false) return
+  const burnDur = isDirect ? 2.4 : 1.6
+  const dps = isDirect ? 6.0 : 4.0
+  if (!target.fireBurn) {
+    target.fireBurn = {
+      start: t, extinguishAt: t + burnDur, lethal: false, source: 'aerieBeam',
+      caster, isBuilding: false, dur: burnDur, char: 0, dps, smokeAcc: 0, sparkAcc: 0
+    }
+  } else {
+    target.fireBurn.extinguishAt = Math.max(target.fireBurn.extinguishAt || 0, t + burnDur)
+    target.fireBurn.dps = Math.max(target.fireBurn.dps, dps)
+    target.fireBurn.caster = caster
+  }
+}
+
 function tickBurningUnits(dt) {
   for (let i = 0; i < units.length; i++) {
     const u = units[i]

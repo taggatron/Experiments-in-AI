@@ -71,7 +71,7 @@ function completeTransform(site, crew) {
   if (typeof SFX !== 'undefined') SFX.ui('complete', { side: 'mordor' })
   cache = ''
   if (activeSide === 'mordor' || matchMode === 'versus') {
-    const extra = targetK === 10 ? ' — Call more Lake Barges or build Orc War Pits & Foundry!' : targetK === 11 ? ' — Nazgûl Fellbeasts & Winged Terror Raid unlocked!' : targetK === 12 ? ' — Orc Warriors, Pikemen & Archers ready!' : targetK === 13 ? ' — Trolls, Ballistas, Mûmakil & GROND online!' : ''
+    const extra = targetK === 10 ? ' — Call more Lake Barges or build Orc War Pits & Foundry!' : targetK === 11 ? ' — Eye-Fire Beam defense, Nazgûl Fellbeasts & Winged Terror Raid unlocked!' : targetK === 12 ? ' — Orc Warriors, Pikemen & Archers ready!' : targetK === 13 ? ' — Trolls, Ballistas, Mûmakil & GROND online!' : ''
     say(D[targetK][0] + ' fortified' + extra)
   }
 }

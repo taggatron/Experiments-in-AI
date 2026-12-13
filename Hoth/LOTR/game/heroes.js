@@ -677,6 +677,77 @@ function drawHeroFX() {
     } else if (fx.type === 'dash') {
       c.globalAlpha = fade * .8; c.strokeStyle = fx.color; c.lineWidth = 14 * fade; c.lineCap = 'round'
       c.beginPath(); c.moveTo(fx.ax, fx.ay - 16); c.lineTo(fx.bx, fx.by - 16); c.stroke()
+    } else if (fx.type === 'aerieBeam') {
+      // NAZGÛL AERIE: Searing Eye-of-Sauron crimson-gold beam lancing from the dark obsidian spire crown!
+      const tgt = fx.targetId && typeof getUnitById === 'function' ? getUnitById(fx.targetId) : null
+      if (tgt && tgt.h > 0) {
+        fx.bx = tgt.x
+        fx.by = tgt.y + terrainOffset(tgt) - (isFlying(tgt) ? 74 : !D[tgt.k][3] ? 26 : 16)
+      }
+      const env = f < 0.12 ? ease(f / 0.12) : f < 0.68 ? 1.0 : 1.0 - ease((f - 0.68) / 0.32)
+      const pulse = 0.88 + 0.12 * Math.sin(t * 58 + fx.ax * 0.1)
+      const dx = fx.bx - fx.ax, dy = fx.by - fx.ay
+      const len = Math.max(1, Math.hypot(dx, dy))
+      const nx = -dy / len, ny = dx / len
+      c.save()
+      c.lineCap = 'round'
+      // 1. Deep shadow-crimson outer aura (creates razor-sharp Mordor contrast even over sunlit Pelennor!)
+      c.globalAlpha = env * 0.44
+      c.strokeStyle = '#680806'
+      c.lineWidth = 26 * env * pulse
+      c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.bx, fx.by); c.stroke()
+
+      // 2. Additive blazing Eye-fire plasma layers
+      c.globalCompositeOperation = 'lighter'
+      c.globalAlpha = env * 0.68
+      c.strokeStyle = '#ff3608'
+      c.lineWidth = 15 * env * pulse
+      c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.bx, fx.by); c.stroke()
+
+      c.globalAlpha = env * 0.90
+      c.strokeStyle = '#ff9c22'
+      c.lineWidth = 7.2 * env * pulse
+      c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.bx, fx.by); c.stroke()
+
+      c.globalAlpha = env * 0.98
+      c.strokeStyle = '#fff5cc'
+      c.lineWidth = 2.8 * env
+      c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.bx, fx.by); c.stroke()
+
+      // 3. Two crackling helical dark-fire tendrils spiraling from the Eye crown down to the target!
+      const segs = 14
+      for (let strand = 0; strand < 2; strand++) {
+        c.globalAlpha = env * (strand === 0 ? 0.78 : 0.56)
+        c.strokeStyle = strand === 0 ? '#ff6a18' : '#ffd866'
+        c.lineWidth = (strand === 0 ? 2.4 : 1.5) * env
+        c.beginPath()
+        for (let si = 0; si <= segs; si++) {
+          const p = si / segs
+          const taper = Math.sin(p * Math.PI)
+          const wave = Math.sin(p * 18 - t * 34 + strand * Math.PI) * 8.5 * taper * env
+          const px = fx.ax + dx * p + nx * wave
+          const py = fx.ay + dy * p + ny * wave
+          if (si === 0) c.moveTo(px, py); else c.lineTo(px, py)
+        }
+        c.stroke()
+      }
+
+      // 4. Intense blazing Eye-crown origin corona & searing impact inferno rings!
+      c.globalAlpha = env * 0.92
+      glow(fx.ax, fx.ay, 34 * env * pulse, '#ff5c14')
+      glow(fx.ax, fx.ay, 16 * env, '#fff0b8')
+      glow(fx.bx, fx.by, fx.r * (0.62 + 0.52 * env) * pulse, '#ff4810')
+      glow(fx.bx, fx.by, 20 * env, '#ffe694')
+
+      for (let ring = 0; ring < 2; ring++) {
+        const rf = clamp(f * 1.45 - ring * 0.18, 0, 1)
+        const rr = fx.r * (0.18 + 0.86 * ease(rf))
+        c.globalAlpha = (1 - rf) * 0.85 * env
+        c.strokeStyle = ring === 0 ? '#ffcc52' : '#ff4412'
+        c.lineWidth = (3.4 - ring * 1.1) * (1 - rf * 0.35)
+        c.beginPath(); c.ellipse(fx.bx, fx.by + 8, rr, rr * 0.48, 0, 0, Math.PI * 2); c.stroke()
+      }
+      c.restore()
     } else if (fx.type === 'whiteBeam') {
       // Gandalf's radiant blinding staff beam of white light!
       c.save()

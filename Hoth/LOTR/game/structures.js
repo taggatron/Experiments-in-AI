@@ -74,9 +74,11 @@ function structureFX(c, u, x, y, w, h, t) {
     if (lvl >= 4) flame(.50, .30, .34, '#ff4e14', .28)
     tierBadge(lvl, true)
   } else if (k === 11) {
-    // Nazgûl Aerie (Dark Spire): blazing lidless Eye-fire crown!
-    flame(.52, .12, .22, '#ff5210', .98)
-    plume(.52, .08, true)
+    // Nazgûl Aerie (Dark Spire): blazing lidless Eye-fire crown (flares fiercely when channeling Eye-Fire Beam!)
+    const beaming = (u.beamUntil || 0) > t
+    flame(.496, .154, beaming ? .34 : .22, beaming ? '#ff3a0c' : '#ff5210', beaming ? 1.0 : .98)
+    if (beaming) flame(.496, .154, .18, '#ffd24c', .95)
+    plume(.50, .10, true)
   } else if (k === 12) {
     // Orc War Pits: smoldering subterranean pit glow & smoke
     flame(.52, .56, .24, '#ff3a10', .52)

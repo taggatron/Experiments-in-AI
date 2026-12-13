@@ -187,14 +187,14 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
 .startDiffGrid button i{display:block;font-style:normal;font-size:10.8px;color:#bcae9e}
 #loader.gondorTheme .startDiffGrid button i{color:#a9bdd0}
 .diffRec{display:inline-block;margin-left:5px;padding:1px 5px;border-radius:2px;background:#e6c478;color:#18130a;font:bold 8.5px Arial;letter-spacing:.6px;text-transform:uppercase;vertical-align:middle}
-.startDiffGrid button.active[data-diff="easy"]{border-color:#74d89e;background:linear-gradient(160deg,#1c3b2c,#11231b);box-shadow:0 0 14px #52cf8836}
-.startDiffGrid button.active[data-diff="easy"] strong{color:#9bf0be}
-.startDiffGrid button.active[data-diff="normal"]{border-color:#f0ca78;background:linear-gradient(160deg,#443419,#241b0e);box-shadow:0 0 14px #e8be663a}
-.startDiffGrid button.active[data-diff="normal"] strong{color:#ffe6a3}
-.startDiffGrid button.active[data-diff="hard"]{border-color:#ff8b42;background:linear-gradient(160deg,#4d2416,#26120d);box-shadow:0 0 14px #ff7a2b3d}
-.startDiffGrid button.active[data-diff="hard"] strong{color:#ffc292}
-.startDiffGrid button.active[data-diff="legendary"]{border-color:#ff4c36;background:linear-gradient(160deg,#521619,#270b0d);box-shadow:0 0 16px #ff3a2448}
-.startDiffGrid button.active[data-diff="legendary"] strong{color:#ffa090}
+#loader .startDiffGrid button.active[data-diff="easy"]{border-color:#74d89e;background:linear-gradient(160deg,#1c3b2c,#11231b);box-shadow:0 0 14px #52cf8836}
+#loader .startDiffGrid button.active[data-diff="easy"] strong{color:#9bf0be}
+#loader .startDiffGrid button.active[data-diff="normal"]{border-color:#f0ca78;background:linear-gradient(160deg,#443419,#241b0e);box-shadow:0 0 14px #e8be663a}
+#loader .startDiffGrid button.active[data-diff="normal"] strong{color:#ffe6a3}
+#loader .startDiffGrid button.active[data-diff="hard"]{border-color:#ff8b42;background:linear-gradient(160deg,#4d2416,#26120d);box-shadow:0 0 14px #ff7a2b3d}
+#loader .startDiffGrid button.active[data-diff="hard"] strong{color:#ffc292}
+#loader .startDiffGrid button.active[data-diff="legendary"]{border-color:#ff4c36;background:linear-gradient(160deg,#521619,#270b0d);box-shadow:0 0 16px #ff3a2448}
+#loader .startDiffGrid button.active[data-diff="legendary"] strong{color:#ffa090}
 .startFooter{display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:12px;border-top:1px solid #ffffff1c}
 .startLoadRow{width:100%;display:flex;flex-direction:column;align-items:center;gap:6px}
 #loadBarWrap{width:100%;height:9px;background:#0e0809;border:1px solid #8a4b32;border-radius:5px;overflow:hidden;box-shadow:0 0 16px #ff4c1422,inset 0 1px 4px #000}
@@ -594,6 +594,15 @@ const GROUND_ROADS = [{"id": "sw_main", "hw": 50, "pairs": 2, "ts": 190, "te": 2
       tone(880, .38, 'triangle', .12 * a, 1174.7, null, .04)
       noiseBurst(.26, 2800, 2.2, .12 * a)
     },
+    aerieBeam(x, y) {
+      if (!gate('aerieBeam', 240)) return
+      const a = atten(x, y)
+      // Searing Barad-dûr Eye-Fire Beam: sub-bass dread hum + scorching sorcery resonance + crackle!
+      tone(74, .58, 'sawtooth', .22 * a, 52)
+      tone(540, .46, 'triangle', .13 * a, 270, null, .02)
+      tone(810, .32, 'sine', .08 * a, 420, null, .04)
+      noiseBurst(.48, 1650, 1.8, .18 * a, 'bandpass')
+    },
     trebuchet(x, y) {
       if (!gate('treb', 180)) return
       const a = atten(x, y)
@@ -752,7 +761,7 @@ const D = [
   // Mordor Buildings (9..15)
   ['Mordor War Barge',     235, 1150, 0, 0, 0, 140, 65, 9],        // 9
   ['Mordor War Camp',      255, 2200, 0, 0, 0, 0, 0, 10],          // 10
-  ['Nazgûl Aerie',         145, 1050, 0, 0, 0, 130, 65, 11],       // 11
+  ['Nazgûl Aerie',         145, 1050, 0, 380, 44, 130, 65, 11],     // 11 (Dark Spire · Searing Eye-Fire Beam!)
   ['Orc War Pits',         205,  980, 0, 0, 0, 110, 50, 9],        // 12
   ['Siege & Harad Foundry',225, 1250, 0, 0, 0, 165, 90, 12],       // 13
   ['Mordor Watchtower',     96,  520, 0, 310, 26, 95, 60, 7],      // 14
@@ -799,7 +808,7 @@ const D = [
 const MORDOR_TYPES = new Set([9, 10, 11, 12, 13, 14, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 39, 40, 41, 45, 46])
 const HERO_TYPES = new Set([31, 32, 33, 34, 35, 36, 41, 42, 43])
 const GOOD_CITY_BUILDINGS = new Set([3, 4, 5, 6, 7])
-const RANGED_TYPES = new Set([1, 2, 14, 19, 21, 25, 27, 32, 36, 38, 46])
+const RANGED_TYPES = new Set([1, 2, 11, 14, 19, 21, 25, 27, 32, 36, 38, 46])
 const CAVALRY_TYPES = new Set([20, 42, 43])
 const BEAST_TYPES = new Set([26, 28])
 const SIEGE_TYPES = new Set([21, 27, 29, 38, 45, 46])
@@ -1677,6 +1686,7 @@ function tick(dt) {
       if (isHero(u) && typeof tickHeroPassive === 'function') tickHeroPassive(u, dt, friends, enemies)
       if (isEngineer(u) && approachSite(u, dt)) continue
       if (u.target?.h <= 0) u.target = null
+      if (!speed && range && u.target && dist(u, u.target) > range + D[u.target.k][1] * .44) u.target = null
 
       // Ground melee units cannot directly melee troops perched atop an intact stone wall —
       // EXCEPT troops already ON THE SAME WALL RING who clash freely in melee across the wide battlements!
@@ -1707,7 +1717,7 @@ function tick(dt) {
           startWallDescent(u, null, null)
         }
       } else {
-        target = u.target || (!u.goal && range && nearest(u, enemies, sideAI ? (u.k === 38 ? range + 80 : 420) : Math.max(range + 45, 220), noMounted))
+        target = u.target || (!u.goal && range && nearest(u, enemies, sideAI ? (u.k === 38 || u.k === 11 ? range + 80 : 420) : Math.max(range + 45, 220), noMounted))
       }
       let dest = u.mountedWallId ? null : u.goal
 
@@ -1976,7 +1986,40 @@ function looseArrow(u, target, damage, color, flaming, duration) {
 function performUnitAttack(u, target, friends, enemies) {
   const k = u.k, dmg = D[k][5] * (typeof heroAuraDamage === 'function' ? heroAuraDamage(u, friends) : 1)
   u.swingTime = t
-  if (k === 19 || k === 25 || k === 1 || k === 2 || k === 14) {
+  if (k === 11) {
+    // NAZGÛL AERIE (DARK SPIRE): Searing crimson-gold Eye-Fire Beam from the obsidian crown!
+    u.cd = 1.45
+    u.beamUntil = t + .68
+    const w = D[11][1], h = w * (art[11].naturalHeight || 480) / (art[11].naturalWidth || 215)
+    const ax = u.x - w * .004
+    const ay = u.y + terrainOffset(u) - h * .586
+    const ty = target.y + terrainOffset(target) - (isFlying(target) ? 74 : !D[target.k][3] ? 26 : 16)
+    dealDamage(u, target, dmg)
+    if (D[target.k][3] && target.h > 0 && typeof igniteByBeam === 'function') {
+      igniteByBeam(u, target, true)
+    }
+    // Scorching radiant splash around the beam's impact point
+    for (let ei = 0; ei < enemies.length; ei++) {
+      const e = enemies[ei]
+      if (e !== target && e.h > 0 && dist(e, target) <= 52) {
+        dealDamage(u, e, dmg * .42)
+        if (D[e.k][3] && e.h > 0 && typeof igniteByBeam === 'function') igniteByBeam(u, e, false)
+      }
+    }
+    if (typeof heroFX !== 'undefined') {
+      heroFX.push({ type: 'aerieBeam', ax, ay, bx: target.x, by: ty, targetId: target.id, r: 52, start: t, dur: .68 })
+    }
+    if (typeof spawnSpark === 'function') {
+      for (let i = 0; i < 8; i++) {
+        const a = Math.random() * Math.PI * 2, spd = 35 + Math.random() * 85
+        spawnSpark(target.x, ty, Math.cos(a) * spd, Math.sin(a) * spd * .5 - 48, .32 + Math.random() * .28, 1.6)
+      }
+    }
+    if (typeof spawnSmokePuff === 'function') {
+      spawnSmokePuff(target.x, ty + 4, (Math.random() - .5) * 18, -26, 7, 22, .62, 'warm', .52)
+    }
+    if (typeof SFX !== 'undefined' && typeof SFX.aerieBeam === 'function') SFX.aerieBeam(u.x, u.y)
+  } else if (k === 19 || k === 25 || k === 1 || k === 2 || k === 14) {
     // Archers & Watchtowers: crisp arced arrows / flaming shots from exact elevated parapet height!
     u.cd = k === 2 || k === 14 ? .82 : k === 1 ? .95 : 1.02
     const flaming = k === 2 || k === 14 || k === 1 || u.rapidUntil > t
@@ -3713,7 +3756,7 @@ const UNIT_DESC = [
   'War Supply Stockpile · gather Forged Iron & Stone',
   'Moored Mordor War Barge · fortify with Orc Pioneers into War Camp buildings',
   'Sauron HQ · calls Lake War Barges & upgrades unlock Gothmog & Witch-king',
-  'Dark Spire · trains Nazgûl Fellbeasts & unlocks Winged Terror Raid',
+  'Dark Spire · Fires searing Eye-Fire Beam · trains Nazgûl Fellbeasts & unlocks Winged Terror Raid',
   'Orc War Pits · trains Orc Warriors, Mordor Pikemen & Orc Archers (+10 cap)',
   'Siege & Harad Foundry · trains Trolls, Ballistas, Catapults, Mûmakil, GROND & Siege Towers (+8 cap)',
   'Spiked iron flame tower · Fire-Bolt Barrage [Q]',
@@ -4680,6 +4723,16 @@ function order(p, v) {
     return
   }
   const group = sel.filter(u => isOwned(u, activeSide) && D[u.k][3])
+  // Allow selected defensive structures (Nazgûl Aerie, Watchtowers, Wall Trebuchets) to focus-fire a right-clicked enemy!
+  if (!group.length && v && sel.some(u => isOwned(u, activeSide) && !D[u.k][3] && D[u.k][4] > 0 && !u.build && isHostile(u, v))) {
+    for (const u of sel) {
+      if (isOwned(u, activeSide) && !D[u.k][3] && D[u.k][4] > 0 && !u.build && isHostile(u, v)) u.target = v
+    }
+    mark = { x: v.x, y: v.y, t, attack: true }
+    if (typeof SFX !== 'undefined') SFX.ui('attack', { side: activeSide })
+    mode = ''
+    return
+  }
   // Special: right-clicking a friendly Mûmakil with Mordor infantry boards them onto its howdah!
   if (v && isMumakil(v) && isOwned(v, 'mordor') && activeSide === 'mordor' && group.some(u => BOARDABLE_TYPES.has(u.k))) {
     orderBoardMumakil(group, v)
@@ -8056,6 +8109,24 @@ function igniteByCatapult(caster, target, isDirect) {
     target.fireBurn.caster = caster
   }
 }
+function igniteByBeam(caster, target, isDirect) {
+  if (!target || target.h <= 0 || target.k === 8 || !D[target.k][3]) return
+  if (typeof isInvulnerable === 'function' && isInvulnerable(target)) return
+  if (target.fireBurn && target.fireBurn.lethal !== false) return
+  const burnDur = isDirect ? 2.4 : 1.6
+  const dps = isDirect ? 6.0 : 4.0
+  if (!target.fireBurn) {
+    target.fireBurn = {
+      start: t, extinguishAt: t + burnDur, lethal: false, source: 'aerieBeam',
+      caster, isBuilding: false, dur: burnDur, char: 0, dps, smokeAcc: 0, sparkAcc: 0
+    }
+  } else {
+    target.fireBurn.extinguishAt = Math.max(target.fireBurn.extinguishAt || 0, t + burnDur)
+    target.fireBurn.dps = Math.max(target.fireBurn.dps, dps)
+    target.fireBurn.caster = caster
+  }
+}
+
 function tickBurningUnits(dt) {
   for (let i = 0; i < units.length; i++) {
     const u = units[i]
@@ -9771,9 +9842,11 @@ function structureFX(c, u, x, y, w, h, t) {
     if (lvl >= 4) flame(.50, .30, .34, '#ff4e14', .28)
     tierBadge(lvl, true)
   } else if (k === 11) {
-    // Nazgûl Aerie (Dark Spire): blazing lidless Eye-fire crown!
-    flame(.52, .12, .22, '#ff5210', .98)
-    plume(.52, .08, true)
+    // Nazgûl Aerie (Dark Spire): blazing lidless Eye-fire crown (flares fiercely when channeling Eye-Fire Beam!)
+    const beaming = (u.beamUntil || 0) > t
+    flame(.496, .154, beaming ? .34 : .22, beaming ? '#ff3a0c' : '#ff5210', beaming ? 1.0 : .98)
+    if (beaming) flame(.496, .154, .18, '#ffd24c', .95)
+    plume(.50, .10, true)
   } else if (k === 12) {
     // Orc War Pits: smoldering subterranean pit glow & smoke
     flame(.52, .56, .24, '#ff3a10', .52)
@@ -12347,7 +12420,7 @@ function completeTransform(site, crew) {
   if (typeof SFX !== 'undefined') SFX.ui('complete', { side: 'mordor' })
   cache = ''
   if (activeSide === 'mordor' || matchMode === 'versus') {
-    const extra = targetK === 10 ? ' — Call more Lake Barges or build Orc War Pits & Foundry!' : targetK === 11 ? ' — Nazgûl Fellbeasts & Winged Terror Raid unlocked!' : targetK === 12 ? ' — Orc Warriors, Pikemen & Archers ready!' : targetK === 13 ? ' — Trolls, Ballistas, Mûmakil & GROND online!' : ''
+    const extra = targetK === 10 ? ' — Call more Lake Barges or build Orc War Pits & Foundry!' : targetK === 11 ? ' — Eye-Fire Beam defense, Nazgûl Fellbeasts & Winged Terror Raid unlocked!' : targetK === 12 ? ' — Orc Warriors, Pikemen & Archers ready!' : targetK === 13 ? ' — Trolls, Ballistas, Mûmakil & GROND online!' : ''
     say(D[targetK][0] + ' fortified' + extra)
   }
 }
@@ -13448,6 +13521,77 @@ function drawHeroFX() {
     } else if (fx.type === 'dash') {
       c.globalAlpha = fade * .8; c.strokeStyle = fx.color; c.lineWidth = 14 * fade; c.lineCap = 'round'
       c.beginPath(); c.moveTo(fx.ax, fx.ay - 16); c.lineTo(fx.bx, fx.by - 16); c.stroke()
+    } else if (fx.type === 'aerieBeam') {
+      // NAZGÛL AERIE: Searing Eye-of-Sauron crimson-gold beam lancing from the dark obsidian spire crown!
+      const tgt = fx.targetId && typeof getUnitById === 'function' ? getUnitById(fx.targetId) : null
+      if (tgt && tgt.h > 0) {
+        fx.bx = tgt.x
+        fx.by = tgt.y + terrainOffset(tgt) - (isFlying(tgt) ? 74 : !D[tgt.k][3] ? 26 : 16)
+      }
+      const env = f < 0.12 ? ease(f / 0.12) : f < 0.68 ? 1.0 : 1.0 - ease((f - 0.68) / 0.32)
+      const pulse = 0.88 + 0.12 * Math.sin(t * 58 + fx.ax * 0.1)
+      const dx = fx.bx - fx.ax, dy = fx.by - fx.ay
+      const len = Math.max(1, Math.hypot(dx, dy))
+      const nx = -dy / len, ny = dx / len
+      c.save()
+      c.lineCap = 'round'
+      // 1. Deep shadow-crimson outer aura (creates razor-sharp Mordor contrast even over sunlit Pelennor!)
+      c.globalAlpha = env * 0.44
+      c.strokeStyle = '#680806'
+      c.lineWidth = 26 * env * pulse
+      c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.bx, fx.by); c.stroke()
+
+      // 2. Additive blazing Eye-fire plasma layers
+      c.globalCompositeOperation = 'lighter'
+      c.globalAlpha = env * 0.68
+      c.strokeStyle = '#ff3608'
+      c.lineWidth = 15 * env * pulse
+      c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.bx, fx.by); c.stroke()
+
+      c.globalAlpha = env * 0.90
+      c.strokeStyle = '#ff9c22'
+      c.lineWidth = 7.2 * env * pulse
+      c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.bx, fx.by); c.stroke()
+
+      c.globalAlpha = env * 0.98
+      c.strokeStyle = '#fff5cc'
+      c.lineWidth = 2.8 * env
+      c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.bx, fx.by); c.stroke()
+
+      // 3. Two crackling helical dark-fire tendrils spiraling from the Eye crown down to the target!
+      const segs = 14
+      for (let strand = 0; strand < 2; strand++) {
+        c.globalAlpha = env * (strand === 0 ? 0.78 : 0.56)
+        c.strokeStyle = strand === 0 ? '#ff6a18' : '#ffd866'
+        c.lineWidth = (strand === 0 ? 2.4 : 1.5) * env
+        c.beginPath()
+        for (let si = 0; si <= segs; si++) {
+          const p = si / segs
+          const taper = Math.sin(p * Math.PI)
+          const wave = Math.sin(p * 18 - t * 34 + strand * Math.PI) * 8.5 * taper * env
+          const px = fx.ax + dx * p + nx * wave
+          const py = fx.ay + dy * p + ny * wave
+          if (si === 0) c.moveTo(px, py); else c.lineTo(px, py)
+        }
+        c.stroke()
+      }
+
+      // 4. Intense blazing Eye-crown origin corona & searing impact inferno rings!
+      c.globalAlpha = env * 0.92
+      glow(fx.ax, fx.ay, 34 * env * pulse, '#ff5c14')
+      glow(fx.ax, fx.ay, 16 * env, '#fff0b8')
+      glow(fx.bx, fx.by, fx.r * (0.62 + 0.52 * env) * pulse, '#ff4810')
+      glow(fx.bx, fx.by, 20 * env, '#ffe694')
+
+      for (let ring = 0; ring < 2; ring++) {
+        const rf = clamp(f * 1.45 - ring * 0.18, 0, 1)
+        const rr = fx.r * (0.18 + 0.86 * ease(rf))
+        c.globalAlpha = (1 - rf) * 0.85 * env
+        c.strokeStyle = ring === 0 ? '#ffcc52' : '#ff4412'
+        c.lineWidth = (3.4 - ring * 1.1) * (1 - rf * 0.35)
+        c.beginPath(); c.ellipse(fx.bx, fx.by + 8, rr, rr * 0.48, 0, 0, Math.PI * 2); c.stroke()
+      }
+      c.restore()
     } else if (fx.type === 'whiteBeam') {
       // Gandalf's radiant blinding staff beam of white light!
       c.save()

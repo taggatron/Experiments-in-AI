@@ -192,6 +192,15 @@
       tone(880, .38, 'triangle', .12 * a, 1174.7, null, .04)
       noiseBurst(.26, 2800, 2.2, .12 * a)
     },
+    aerieBeam(x, y) {
+      if (!gate('aerieBeam', 240)) return
+      const a = atten(x, y)
+      // Searing Barad-dûr Eye-Fire Beam: sub-bass dread hum + scorching sorcery resonance + crackle!
+      tone(74, .58, 'sawtooth', .22 * a, 52)
+      tone(540, .46, 'triangle', .13 * a, 270, null, .02)
+      tone(810, .32, 'sine', .08 * a, 420, null, .04)
+      noiseBurst(.48, 1650, 1.8, .18 * a, 'bandpass')
+    },
     trebuchet(x, y) {
       if (!gate('treb', 180)) return
       const a = atten(x, y)

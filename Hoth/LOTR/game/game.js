@@ -25,7 +25,7 @@ const D = [
   // Mordor Buildings (9..15)
   ['Mordor War Barge',     235, 1150, 0, 0, 0, 140, 65, 9],        // 9
   ['Mordor War Camp',      255, 2200, 0, 0, 0, 0, 0, 10],          // 10
-  ['Nazgûl Aerie',         145, 1050, 0, 0, 0, 130, 65, 11],       // 11
+  ['Nazgûl Aerie',         145, 1050, 0, 380, 44, 130, 65, 11],     // 11 (Dark Spire · Searing Eye-Fire Beam!)
   ['Orc War Pits',         205,  980, 0, 0, 0, 110, 50, 9],        // 12
   ['Siege & Harad Foundry',225, 1250, 0, 0, 0, 165, 90, 12],       // 13
   ['Mordor Watchtower',     96,  520, 0, 310, 26, 95, 60, 7],      // 14
@@ -72,7 +72,7 @@ const D = [
 const MORDOR_TYPES = new Set([9, 10, 11, 12, 13, 14, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 39, 40, 41, 45, 46])
 const HERO_TYPES = new Set([31, 32, 33, 34, 35, 36, 41, 42, 43])
 const GOOD_CITY_BUILDINGS = new Set([3, 4, 5, 6, 7])
-const RANGED_TYPES = new Set([1, 2, 14, 19, 21, 25, 27, 32, 36, 38, 46])
+const RANGED_TYPES = new Set([1, 2, 11, 14, 19, 21, 25, 27, 32, 36, 38, 46])
 const CAVALRY_TYPES = new Set([20, 42, 43])
 const BEAST_TYPES = new Set([26, 28])
 const SIEGE_TYPES = new Set([21, 27, 29, 38, 45, 46])
@@ -950,6 +950,7 @@ function tick(dt) {
       if (isHero(u) && typeof tickHeroPassive === 'function') tickHeroPassive(u, dt, friends, enemies)
       if (isEngineer(u) && approachSite(u, dt)) continue
       if (u.target?.h <= 0) u.target = null
+      if (!speed && range && u.target && dist(u, u.target) > range + D[u.target.k][1] * .44) u.target = null
 
       // Ground melee units cannot directly melee troops perched atop an intact stone wall —
       // EXCEPT troops already ON THE SAME WALL RING who clash freely in melee across the wide battlements!
@@ -980,7 +981,7 @@ function tick(dt) {
           startWallDescent(u, null, null)
         }
       } else {
-        target = u.target || (!u.goal && range && nearest(u, enemies, sideAI ? (u.k === 38 ? range + 80 : 420) : Math.max(range + 45, 220), noMounted))
+        target = u.target || (!u.goal && range && nearest(u, enemies, sideAI ? (u.k === 38 || u.k === 11 ? range + 80 : 420) : Math.max(range + 45, 220), noMounted))
       }
       let dest = u.mountedWallId ? null : u.goal
 
@@ -1249,7 +1250,40 @@ function looseArrow(u, target, damage, color, flaming, duration) {
 function performUnitAttack(u, target, friends, enemies) {
   const k = u.k, dmg = D[k][5] * (typeof heroAuraDamage === 'function' ? heroAuraDamage(u, friends) : 1)
   u.swingTime = t
-  if (k === 19 || k === 25 || k === 1 || k === 2 || k === 14) {
+  if (k === 11) {
+    // NAZGÛL AERIE (DARK SPIRE): Searing crimson-gold Eye-Fire Beam from the obsidian crown!
+    u.cd = 1.45
+    u.beamUntil = t + .68
+    const w = D[11][1], h = w * (art[11].naturalHeight || 480) / (art[11].naturalWidth || 215)
+    const ax = u.x - w * .004
+    const ay = u.y + terrainOffset(u) - h * .586
+    const ty = target.y + terrainOffset(target) - (isFlying(target) ? 74 : !D[target.k][3] ? 26 : 16)
+    dealDamage(u, target, dmg)
+    if (D[target.k][3] && target.h > 0 && typeof igniteByBeam === 'function') {
+      igniteByBeam(u, target, true)
+    }
+    // Scorching radiant splash around the beam's impact point
+    for (let ei = 0; ei < enemies.length; ei++) {
+      const e = enemies[ei]
+      if (e !== target && e.h > 0 && dist(e, target) <= 52) {
+        dealDamage(u, e, dmg * .42)
+        if (D[e.k][3] && e.h > 0 && typeof igniteByBeam === 'function') igniteByBeam(u, e, false)
+      }
+    }
+    if (typeof heroFX !== 'undefined') {
+      heroFX.push({ type: 'aerieBeam', ax, ay, bx: target.x, by: ty, targetId: target.id, r: 52, start: t, dur: .68 })
+    }
+    if (typeof spawnSpark === 'function') {
+      for (let i = 0; i < 8; i++) {
+        const a = Math.random() * Math.PI * 2, spd = 35 + Math.random() * 85
+        spawnSpark(target.x, ty, Math.cos(a) * spd, Math.sin(a) * spd * .5 - 48, .32 + Math.random() * .28, 1.6)
+      }
+    }
+    if (typeof spawnSmokePuff === 'function') {
+      spawnSmokePuff(target.x, ty + 4, (Math.random() - .5) * 18, -26, 7, 22, .62, 'warm', .52)
+    }
+    if (typeof SFX !== 'undefined' && typeof SFX.aerieBeam === 'function') SFX.aerieBeam(u.x, u.y)
+  } else if (k === 19 || k === 25 || k === 1 || k === 2 || k === 14) {
     // Archers & Watchtowers: crisp arced arrows / flaming shots from exact elevated parapet height!
     u.cd = k === 2 || k === 14 ? .82 : k === 1 ? .95 : 1.02
     const flaming = k === 2 || k === 14 || k === 1 || u.rapidUntil > t
@@ -2986,7 +3020,7 @@ const UNIT_DESC = [
   'War Supply Stockpile · gather Forged Iron & Stone',
   'Moored Mordor War Barge · fortify with Orc Pioneers into War Camp buildings',
   'Sauron HQ · calls Lake War Barges & upgrades unlock Gothmog & Witch-king',
-  'Dark Spire · trains Nazgûl Fellbeasts & unlocks Winged Terror Raid',
+  'Dark Spire · Fires searing Eye-Fire Beam · trains Nazgûl Fellbeasts & unlocks Winged Terror Raid',
   'Orc War Pits · trains Orc Warriors, Mordor Pikemen & Orc Archers (+10 cap)',
   'Siege & Harad Foundry · trains Trolls, Ballistas, Catapults, Mûmakil, GROND & Siege Towers (+8 cap)',
   'Spiked iron flame tower · Fire-Bolt Barrage [Q]',
@@ -3953,6 +3987,16 @@ function order(p, v) {
     return
   }
   const group = sel.filter(u => isOwned(u, activeSide) && D[u.k][3])
+  // Allow selected defensive structures (Nazgûl Aerie, Watchtowers, Wall Trebuchets) to focus-fire a right-clicked enemy!
+  if (!group.length && v && sel.some(u => isOwned(u, activeSide) && !D[u.k][3] && D[u.k][4] > 0 && !u.build && isHostile(u, v))) {
+    for (const u of sel) {
+      if (isOwned(u, activeSide) && !D[u.k][3] && D[u.k][4] > 0 && !u.build && isHostile(u, v)) u.target = v
+    }
+    mark = { x: v.x, y: v.y, t, attack: true }
+    if (typeof SFX !== 'undefined') SFX.ui('attack', { side: activeSide })
+    mode = ''
+    return
+  }
   // Special: right-clicking a friendly Mûmakil with Mordor infantry boards them onto its howdah!
   if (v && isMumakil(v) && isOwned(v, 'mordor') && activeSide === 'mordor' && group.some(u => BOARDABLE_TYPES.has(u.k))) {
     orderBoardMumakil(group, v)
