@@ -3,7 +3,8 @@ const MW = 7200, MH = 4000, mx = 420 / MW, my = 240 / MH
 const $ = id => document.getElementById(id)
 const field = $('field'), c = field.getContext('2d', { alpha: false }), m = $('map').getContext('2d', { alpha: false })
 const img = src => Object.assign(new Image(), { src: typeof embeddedArt === 'undefined' ? src : embeddedArt[src] })
-const art = Array.from({ length: 45 }, (_, i) => img(i + '.png'))
+const art = Array.from({ length: 47 }, (_, i) => img(i + '.png'))
+const siegeTowerOpenArt = img('45_open.png')
 const chasmFrontRimArt = img('chasm_front_rim.png')
 const eagleArt = img('eagle.png'), wagonArt = img('wagon.png'), mordorWagonArt = img('mordor_wagon.png'), mordorWagonMotion = img('motion_mordor_wagon.webp'), corsairArt = img('corsair.png'), ironIconArt = img('iron-ingot.png')
 
@@ -63,17 +64,20 @@ const D = [
   // Gondor Lv 4 Rohirrim Heroes & Lv 5 + 12:00 Black Ships Army of the Dead (42..44)
   ['Éomer',                 86,  680, 96,  68,  62,   0,   0,  0], // 42 Gondor Lv 4 Rohirrim Hero · Forth Eorlingas! [Q]
   ['Éowyn',                 82,  560, 94,  62,  54,   0,   0,  0], // 43 Gondor Lv 4 Rohirrim Hero · Bane of Witch-king · I Am No Man! [Q]
-  ['Army of the Dead',      94, 999999, 76, 64, 20,   0,   0,  0]  // 44 Spectral Oathbreaker Cluster · Infinite HP · Modest Attack
+  ['Army of the Dead',      94, 999999, 76, 64, 20,   0,   0,  0], // 44 Spectral Oathbreaker Cluster · Infinite HP · Modest Attack
+  ['Mordor Siege Tower',   192, 1150, 34,   0,  0, 360, 195, 18],  // 45 Troll-Pushed Siege Tower · 15 Auto-Loaded Orcs · Wall-Top Drawbridge!
+  ['Mordor Catapult',      108,  340, 26, 495, 56, 225, 120, 12]   // 46 Flaming Siege Artillery · Ignites Troops Briefly & Buildings After Multiple Hits
 ]
 
-const MORDOR_TYPES = new Set([9, 10, 11, 12, 13, 14, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 39, 40, 41])
+const MORDOR_TYPES = new Set([9, 10, 11, 12, 13, 14, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 39, 40, 41, 45, 46])
 const HERO_TYPES = new Set([31, 32, 33, 34, 35, 36, 41, 42, 43])
 const GOOD_CITY_BUILDINGS = new Set([3, 4, 5, 6, 7])
-const RANGED_TYPES = new Set([1, 2, 14, 19, 21, 25, 27, 32, 36, 38])
+const RANGED_TYPES = new Set([1, 2, 14, 19, 21, 25, 27, 32, 36, 38, 46])
 const CAVALRY_TYPES = new Set([20, 42, 43])
 const BEAST_TYPES = new Set([26, 28])
-const SIEGE_TYPES = new Set([21, 27, 29, 38])
-const WALL_MOUNTABLE = new Set([19, 31, 32, 33, 36, 42, 43]) // Gondor Archers & Heroes can mount walls & walk across gently arched bridges!
+const SIEGE_TYPES = new Set([21, 27, 29, 38, 45, 46])
+const WALL_WALKABLE = new Set([16, 17, 18, 19, 23, 24, 25, 31, 32, 33, 34, 35, 36, 39, 42, 43, 44]) // All foot troops & heroes can walk & fight along walls!
+const WALL_MOUNTABLE = new Set([17, 18, 19, 31, 32, 33, 36, 42, 43, 44]) // Gondor Soldiers, Pikemen, Archers & Heroes can climb & walk freely on walls!
 const isEngineer = u => !!u && (u.k === 16 || u.k === 22)
 const isHero = u => !!u && HERO_TYPES.has(u.k)
 const isInvulnerable = u => !!u && u.k === 44
@@ -96,7 +100,7 @@ function makeStats() {
 function makeEco() {
   return {
     mordor: { cash: 460, metal: 260, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, bargeCooldownAt: 0, cam: { x: 5150, y: 2380 }, zoom: 1, sel: [], stats: makeStats() },
-    gondor: { cash: 460, metal: 280, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, cam: { x: 2340, y: 1320 }, zoom: 1, sel: [], rohirrimSummoned: false, blackShipsTriggered: false, stats: makeStats() }
+    gondor: { cash: 460, metal: 280, queue: [], baseLevel: 1, upgrade: null, airAvailableAt: 0, cam: { x: 2340, y: 1320 }, zoom: 1, sel: [], rohirrimSummoned: false, blackShipsTriggered: false, denethorTriggered: false, stats: makeStats() }
   }
 }
 let eco = makeEco()
@@ -145,6 +149,11 @@ function add(k, x, y) {
   if (k === 0 || k === 10) u.h = maxHp(u)
   if ([0, 3, 4, 5, 6, 10, 11, 12, 13, 40].includes(k)) u.queue = []
   if (k === 28) u.cargo = []
+  if (k === 45) {
+    u.siegeCrew = typeof SIEGE_TOWER_CREW_TEMPLATE !== 'undefined' ? [...SIEGE_TOWER_CREW_TEMPLATE] : [23,23,23,23,23,23,23,23,24,24,24,24,25,25,25]
+    u.bridgeOpen = 0
+    u.dockedWallId = null
+  }
   units.push(u)
   _unitMap.set(u.id, u)
   return u
@@ -206,23 +215,29 @@ function placeArchGateOnSlot(sl, isBuild = false) {
   return u
 }
 
-function mountArcherImmediate(u, wallUnit, slotIdx, targetAngle = null) {
+function mountArcherImmediate(u, wallUnit, slotIdx, targetAngle = null, targetLane = null) {
   if (!u || !wallUnit || wallUnit.h <= 0 || wallUnit.build) return false
   const sl = wallSlotById(wallUnit.wallSlotId); if (!sl) return false
   const sIdx = clamp(slotIdx, 0, sl.archerSlots.length - 1)
   const slot = sl.archerSlots[sIdx]
+  const startA = u.mountTarget?.stairAngle != null ? u.mountTarget.stairAngle : slot.a
+  const lane = targetLane != null ? targetLane : (sl.lvl === 1 ? (slot.lane ?? ((u.id % 5) - 2) * 7) : 0)
   u.mountedWallId = wallUnit.id
   u.wallSlotIdx = sIdx
   u.wallRing = sl.wallIdx
-  u.wallAngle = slot.a
-  u.wallGoalAngle = (targetAngle != null && typeof mtCanWalkParapet === 'function' && mtCanWalkParapet(sl.wallIdx, slot.a, targetAngle)) ? targetAngle : null
+  u.wallAngle = startA
+  u.wallLane = lane
+  u.wallGoalLane = lane
+  const destA = targetAngle != null ? targetAngle : slot.a
+  u.wallGoalAngle = (Math.abs(destA - startA) > 0.015 && typeof mtCanWalkParapet === 'function' && mtCanWalkParapet(sl.wallIdx, startA, destA)) ? destA : null
   u.mountedArchId = null
+  u.wallDescent = null
   u.mountTarget = null
   u.goal = null
-  const rWalk = sl.rWall - 5
-  const pos = mtPt(rWalk, u.wallAngle)
+  const info = typeof mtWallWalkInfoAt === 'function' ? mtWallWalkInfoAt(sl.wallIdx, u.wallAngle, lane) : null
+  const pos = mtPt(info?.ok ? info.rWalk : sl.rWall - 5, u.wallAngle)
   u.x = pos.x; u.y = pos.y
-  u.elevation = sl.elevTop
+  u.elevation = info?.ok ? info.elev : sl.elevTop
   u.facing = slot.a
   return true
 }
@@ -233,7 +248,7 @@ function dismountArcher(u, destPt = null) {
   const sl = w && wallSlotById(w.wallSlotId)
   const dropA = u.wallAngle != null ? u.wallAngle : sl?.aMid
   const dropR = sl ? sl.rIn - 24 : (u.wallRing != null && MT_WALLS[u.wallRing] ? MT_WALLS[u.wallRing].rIn - 24 : null)
-  u.mountedWallId = null; u.wallSlotIdx = -1; u.wallRing = null; u.wallAngle = null; u.wallGoalAngle = null; u.mountedArchId = null; u.mountTarget = null
+  u.mountedWallId = null; u.wallSlotIdx = -1; u.wallRing = null; u.wallAngle = null; u.wallGoalAngle = null; u.mountedArchId = null; u.wallDescent = null; u.mountTarget = null; u._playerWallOrder = false
   const rawDrop = (dropR != null && dropA != null) ? mtPt(dropR, dropA) : (sl ? { x: sl.approachX, y: sl.approachY } : u)
   const landP = accessible(rawDrop)
   u.x = landP.x; u.y = landP.y
@@ -241,12 +256,39 @@ function dismountArcher(u, destPt = null) {
   if (destPt) u.goal = destPt
 }
 
+// Smoothly march a wall-mounted Gondor or Mordor troop to the nearest interior stone staircase & down onto the city streets!
+function startWallDescent(u, finalGoal = null, finalTarget = null) {
+  if (!u || !u.mountedWallId) return false
+  const ring = u.wallRing != null ? u.wallRing : 0
+  const curA = u.wallAngle != null ? u.wallAngle : 0
+  const stair = typeof mtNearestWallStair === 'function' ? mtNearestWallStair(ring, curA) : null
+  if (!stair) {
+    dismountArcher(u, finalGoal)
+    if (finalTarget) u.target = finalTarget
+    return true
+  }
+  u._playerWallOrder = false
+  u.wallDescent = {
+    aStair: stair.aStair,
+    rTop: stair.rTop, rStreet: stair.rStreet,
+    elevTop: stair.elevTop, elevDeck: stair.elevDeck,
+    topPt: stair.topPt, streetPt: stair.streetPt,
+    finalGoal, finalTarget,
+    phase: Math.abs(curA - stair.aStair) < 0.03 ? 'downStairs' : 'walkToStair',
+    prog: 0
+  }
+  u.wallGoalAngle = u.wallDescent.phase === 'walkToStair' ? stair.aStair : null
+  u.wallGoalLane = ring === 0 ? -16 : -4
+  u.target = null; u.goal = null
+  return true
+}
+
 function dismountWallArchers(wallUnit, fallDamage = 0) {
   if (!wallUnit) return
   const sl = wallSlotById(wallUnit.wallSlotId)
   const mounted = wallArchersOn(wallUnit)
   mounted.forEach((a, idx) => {
-    a.mountedWallId = null; a.wallSlotIdx = -1; a.wallRing = null; a.wallAngle = null; a.wallGoalAngle = null; a.mountedArchId = null; a.mountTarget = null
+    a.mountedWallId = null; a.wallSlotIdx = -1; a.wallRing = null; a.wallAngle = null; a.wallGoalAngle = null; a.mountedArchId = null; a.wallDescent = null; a.mountTarget = null
     const baseP = sl ? { x: sl.approachX + (idx - 1) * 18, y: sl.approachY + (idx % 2) * 14 } : a
     const safe = accessible(baseP)
     a.x = safe.x; a.y = safe.y; a.elevation = groundHeight(a.x, a.y)
@@ -255,46 +297,48 @@ function dismountWallArchers(wallUnit, fallDamage = 0) {
   for (const u of units) if (u.mountTarget?.wallId === wallUnit.id) u.mountTarget = null
 }
 
-function orderMountWall(group, wallUnit, silent = false, targetAngle = null) {
+function orderMountWall(group, wallUnit, silent = false, targetAngle = null, targetLane = null) {
   if (!wallUnit || wallUnit.k !== 37 || wallUnit.h <= 0 || wallUnit.build) {
-    if (!silent && activeSide === 'gondor') say('Finish building this wall before mounting Archers or Heroes')
+    if (!silent && activeSide === 'gondor') say('Finish building this wall before mounting troops')
     return 0
   }
   const sl = wallSlotById(wallUnit.wallSlotId); if (!sl) return 0
-  const archers = group.filter(u => WALL_MOUNTABLE.has(u.k) && !u.enemy && u.h > 0)
-  if (!archers.length) return 0
+  const troops = group.filter(u => WALL_WALKABLE.has(u.k) && u.h > 0 && (!u.enemy || u.mountedWallId || inMinasTirithCity(u)))
+  if (!troops.length) return 0
   let assigned = 0
   let walked = 0
-  archers.forEach((a, idx) => {
-    const spread = archers.length > 1 ? (idx - (archers.length - 1) * 0.5) * 0.034 : 0
+  troops.forEach((a, idx) => {
+    const spread = troops.length > 1 ? (idx - (troops.length - 1) * 0.5) * 0.030 : 0
+    const laneSpread = sl.lvl === 1 ? ((idx % 3) - 1) * 10 : 0
     const baseDestA = targetAngle != null ? targetAngle : sl.aMid
     let destA = baseDestA + spread
-    if (typeof mtWallWalkInfoAt === 'function' && !mtWallWalkInfoAt(sl.wallIdx, destA).ok) destA = baseDestA
+    if (typeof mtWallWalkInfoAt === 'function' && !mtWallWalkInfoAt(sl.wallIdx, destA, laneSpread).ok) destA = baseDestA
+    const destLane = targetLane != null ? clamp(targetLane + laneSpread * 0.5, -18, 14) : (sl.lvl === 1 ? laneSpread : 0)
     // Already mounted on the SAME wall ring with a continuous built-wall + archway path? Walk straight along!
     if (a.mountedWallId && a.wallRing === sl.wallIdx && a.wallAngle != null && typeof mtCanWalkParapet === 'function' && mtCanWalkParapet(sl.wallIdx, a.wallAngle, destA)) {
+      a.wallDescent = null
       a.wallGoalAngle = destA
+      a.wallGoalLane = destLane
+      if (a.enemy) a._playerWallOrder = true
       a.target = null; a.goal = null; a.mountTarget = null
       assigned++; walked++
       return
     }
     if (a.mountedWallId === wallUnit.id) { assigned++; return }
     if (a.mountedWallId) dismountArcher(a)
-    const used = new Set([
-      ...wallArchersOn(wallUnit).map(v => v.wallSlotIdx),
-      ...units.filter(v => v.h > 0 && v.mountTarget?.wallId === wallUnit.id).map(v => v.mountTarget.slotIdx)
-    ])
-    let freeIdx = -1
-    for (let i = 0; i < sl.maxArchers; i++) if (!used.has(i)) { freeIdx = i; break }
-    if (freeIdx < 0) return
-    const ap = accessible({ x: sl.approachX, y: sl.approachY })
-    a.target = null; a.goal = ap
-    a.mountTarget = { wallId: wallUnit.id, slotIdx: freeIdx, approach: ap, targetAngle: targetAngle != null ? destA : null }
+    if (wallArchersOn(wallUnit).length + assigned >= sl.maxArchers) return
+    const freeIdx = (wallArchersOn(wallUnit).length + idx) % sl.archerSlots.length
+    const stInfo = typeof mtClosestStairOnWall === 'function' ? mtClosestStairOnWall(sl, a) : null
+    const ap = accessible(stInfo ? stInfo.streetPt : { x: sl.approachX, y: sl.approachY })
+    a.target = null; a.goal = ap; a.wallDescent = null
+    if (a.enemy) a._playerWallOrder = true
+    a.mountTarget = { wallId: wallUnit.id, slotIdx: freeIdx, approach: ap, stairAngle: stInfo ? stInfo.aStair : sl.aMid, targetAngle: targetAngle != null ? destA : null, targetLane: destLane }
     assigned++
   })
-  if (!silent && activeSide === 'gondor') {
-    const troopWord = archers.every(a => isHero(a)) ? (assigned > 1 ? 'Heroes' : 'Hero') : (assigned > 1 ? 'Troops' : (isHero(archers[0]) ? 'Hero' : 'Archer'))
-    say(walked ? walked + ' ' + troopWord + ' marching along the battlements & archway!' : assigned ? assigned + ' ' + troopWord + ' mounting ' + sl.label + ' (+range & 45% cover)' : 'This wall battlement is full (' + sl.maxArchers + '/' + sl.maxArchers + ')')
-    if (assigned && typeof SFX !== 'undefined') SFX.ui('order', { side: 'gondor' })
+  if (!silent) {
+    const label = troops.every(a => isHero(a)) ? (assigned > 1 ? 'Heroes' : 'Hero') : (assigned > 1 ? 'Troops' : D[troops[0].k][0])
+    say(walked ? walked + ' ' + label + ' moving freely along the battlements!' : assigned ? assigned + ' ' + label + ' climbing stairs onto ' + sl.label : 'Wall battlement is at full capacity (' + sl.maxArchers + ')')
+    if (assigned && typeof SFX !== 'undefined') SFX.ui('order', { side: activeSide })
   }
   return assigned
 }
@@ -347,7 +391,7 @@ function tickWallMounting() {
     const ap = u.mountTarget.approach
     const slot = sl.archerSlots[clamp(u.mountTarget.slotIdx, 0, sl.archerSlots.length - 1)]
     if (dist(u, ap) <= 68 || (mtLevelAt(u) === sl.lvl && dist(u, slot) <= 125)) {
-      mountArcherImmediate(u, w, u.mountTarget.slotIdx, u.mountTarget.targetAngle ?? null)
+      mountArcherImmediate(u, w, u.mountTarget.slotIdx, u.mountTarget.targetAngle ?? null, u.mountTarget.targetLane ?? null)
       cache = ''
     } else if (!u.goal) {
       u.goal = ap
@@ -373,6 +417,7 @@ function setupBattlefield(newMode = 'mordor') {
   if (typeof explosions !== 'undefined') explosions.length = 0
   if (typeof craters !== 'undefined') craters.length = 0
   if (typeof ashPiles !== 'undefined') ashPiles.length = 0
+  if (typeof resetWhiteTreeAndDenethor === 'function') resetWhiteTreeAndDenethor()
   if (typeof deathFalls !== 'undefined') deathFalls.length = 0
   if (typeof resetRagdolls === 'function') resetRagdolls()
   if (typeof resetTrade === 'function') resetTrade()
@@ -553,7 +598,7 @@ function troopPrereqReason(side, k) {
     if (k === 21 && !hasGoodBuilding(6)) return 'Build Siege Workshop in Minas Tirith first'
   } else {
     if ([23, 24, 25].includes(k) && !units.some(u => u.k === 12 && !u.build && u.h > 0)) return 'Build Orc War Pits first'
-    if ([26, 27, 28, 29].includes(k) && !units.some(u => u.k === 13 && !u.build && u.h > 0)) return 'Build Siege & Harad Foundry first'
+    if ([26, 27, 28, 29, 45, 46].includes(k) && !units.some(u => u.k === 13 && !u.build && u.h > 0)) return 'Build Siege & Harad Foundry first'
     if (k === 30 && !units.some(u => u.k === 11 && !u.build && u.h > 0)) return 'Build Nazgûl Aerie first'
   }
   return ''
@@ -568,7 +613,7 @@ function producesUnit(bk, uk) {
   if (bk === 10) return [22, 34, 35, 41].includes(uk)
   if (bk === 11) return [30].includes(uk)
   if (bk === 12) return [23, 24, 25].includes(uk)
-  if (bk === 13) return [26, 27, 28, 29].includes(uk)
+  if (bk === 13) return [26, 27, 28, 29, 45, 46].includes(uk)
   if (bk === 40) return uk === 41
   return false
 }
@@ -660,9 +705,10 @@ function spawnFrom(producer, k) {
   if (isHero(u) && side === activeSide) say(D[k][0] + ' has entered the Battle of Minas Tirith!')
   if (k === 29 && side === activeSide) say('GROND! The Hammer of the Underworld rolls forth!')
   if (k === 28 && side === activeSide) say('Mûmakil deployed! Right-click Mordor infantry onto it to board its howdah!')
+  if (k === 45 && side === activeSide) say('Mordor Siege Tower deployed with 15 Orcs aboard! Push against Minas Tirith outer walls to drop the drawbridge!')
   if (typeof SFX !== 'undefined') {
     if (isHero(u)) SFX.ui('hero_spawn', { side })
-    else if (k === 29) SFX.grond('horn', u.x, u.y)
+    else if (k === 29 || k === 45) SFX.grond('horn', u.x, u.y)
     else if (k === 28) SFX.mumakil('trumpet', u.x, u.y)
     else if (k === 30) SFX.nazgul('screech', u.x, u.y)
     else if (k === 20) SFX.rohan('horn', u.x, u.y)
@@ -709,6 +755,7 @@ function dealDamage(attacker, target, rawAmt, options) {
   if ((ak === 21 || ak === 27) && (!D[tk][3] || BEAST_TYPES.has(tk) || tk === 29)) amt *= 2.0
   // Wall Trebuchet (38) deals 1.8x siege boulder damage vs Siege/Beasts/Structures!
   if (ak === 38 && (!D[tk][3] || BEAST_TYPES.has(tk) || SIEGE_TYPES.has(tk))) amt *= 1.8
+  if (ak === 46 && !D[tk][3]) amt *= 1.85
   // Pikemen (18, 24) deal 2.2x vs Riders of Rohan (1.4x vs mounted Heroes) & 1.8x vs Mûmakil / Trolls
   if ((ak === 18 || ak === 24) && CAVALRY_TYPES.has(tk)) amt *= HERO_TYPES.has(tk) ? 1.4 : 2.2
   if ((ak === 18 || ak === 24) && BEAST_TYPES.has(tk)) amt *= 1.8
@@ -737,7 +784,7 @@ function dealDamage(attacker, target, rawAmt, options) {
   if (tk === 10 && darkForges().length > 0) amt *= .50
   // Pelennor earthwork cover (-35% incoming damage) & Minas Tirith Wall parapet cover (-45% dmg!)
   if (inTrench(target)) amt *= trenchDefence(target)
-  if (target.mountedWallId) amt *= .55
+  if (target.mountedWallId && !attacker?.mountedWallId) amt *= .55
   // Aragorn passive royal shield aura (-18% dmg to nearby Good troops)
   if (!target.enemy && target.k !== 33) {
     const ar = _tickHeroes ? _tickHeroes.aragorn : units.find(h => h.k === 33 && h.h > 0)
@@ -885,7 +932,7 @@ function tick(dt) {
         }
         continue
       }
-      if (u.fireBurn && !u.fireBurn.isBuilding) speed *= .45
+      if (u.fireBurn && !u.fireBurn.isBuilding) speed *= (u.fireBurn.lethal === false ? .86 : .45)
       if (u.stun > 0 || u.boardTarget) { u.weaponPose = null; u.shieldGuard = null; continue }
       if (shieldIsBraced(u, t)) {
         const bearing = u.shieldGuard.bearing
@@ -897,32 +944,65 @@ function tick(dt) {
       if (isEngineer(u) && approachSite(u, dt)) continue
       if (u.target?.h <= 0) u.target = null
 
-      // Ground melee units cannot directly melee archers perched atop an intact stone wall!
-      const noMounted = !isFlying(u) && range < 110
+      // Ground melee units cannot directly melee troops perched atop an intact stone wall —
+      // EXCEPT troops already ON THE SAME WALL RING who clash freely in melee across the wide battlements!
+      const noMounted = !isFlying(u) && range < 110 && !u.mountedWallId
       if (u.target && noMounted && u.target.mountedWallId) u.target = null
+      if (u.target && u.mountedWallId && range < 110 && u.target.mountedWallId && u.target.wallRing !== u.wallRing) u.target = null
 
-      let target = u.target || (!u.goal && range && nearest(u, enemies, sideAI ? (u.k === 38 ? range + 80 : 420) : Math.max(range + 45, 220), noMounted))
+      let target = null
+      if (u.mountedWallId && u.wallDescent) {
+        // Explicitly descending interior wall stairs onto the city streets — do not get stuck fighting on the parapet!
+        target = null
+      } else if (u.mountedWallId && range < 110) {
+        // Melee troops on a wall prioritize hostiles standing ON THE SAME WALL RING!
+        if (u.target && u.target.h > 0 && u.target.mountedWallId && u.target.wallRing === u.wallRing) {
+          target = u.target
+        } else if (!u.wallDescent) {
+          let bestFoe = null, bd2 = (u.enemy ? 360 : 280) ** 2
+          for (let ei = 0; ei < enemies.length; ei++) {
+            const v = enemies[ei]
+            if (v.h <= 0 || !v.mountedWallId || v.wallRing !== u.wallRing) continue
+            const dx = u.x - v.x, dy = u.y - v.y, d2 = dx * dx + dy * dy
+            if (d2 < bd2) { bd2 = d2; bestFoe = v }
+          }
+          target = bestFoe
+        }
+        // Mordor wall invaders automatically march to the nearest interior stone staircase & pour down onto the streets once nearby wall defenders fall!
+        if (u.enemy && !target && !u.wallDescent && !u.wallGoalAngle && !u._playerWallOrder && started) {
+          startWallDescent(u, null, null)
+        }
+      } else {
+        target = u.target || (!u.goal && range && nearest(u, enemies, sideAI ? (u.k === 38 ? range + 80 : 420) : Math.max(range + 45, 220), noMounted))
+      }
       let dest = u.mountedWallId ? null : u.goal
 
       // AI combat steering
       if (sideAI && !isEngineer(u) && speed && !u.mountedWallId) {
         if (side === 'mordor') {
-          const objective = (cachedGates.length ? nearest(u, cachedGates) : null) || cachedCit
-          if (objective) {
-            // Find nearest enemy skipping Citadel while Gate stands
-            let nearby = null, nearD2 = Math.max(range + 60, 240) ** 2
-            const skipBase = objective !== base
-            for (let ei = 0; ei < enemies.length; ei++) {
-              const v = enemies[ei]
-              if (v.h <= 0 || (noMounted && v.mountedWallId) || (skipBase && v === base)) continue
-              const dx = u.x - v.x, dy = u.y - v.y, d2 = dx * dx + dy * dy
-              if (d2 < nearD2) { nearD2 = d2; nearby = v }
+          if (u.k === 45) {
+            if (!u.dockedWallId && !u.siegeTargetWallId && !u.goal && typeof orderSiegeTowerNearestWall === 'function') {
+              orderSiegeTowerNearestWall(u, true)
             }
-            const reachBonus = !D[objective.k][3] ? D[objective.k][1] * .36 : 0
-            const objDist = dist(u, objective)
-            const inReach = objDist <= range + reachBonus
-            target = (u.k === 29 && objDist < 620) ? objective : (inReach ? objective : nearby)
-            dest = target ? null : u.goal || objective
+            dest = u.goal
+          } else {
+            const objective = (cachedGates.length ? nearest(u, cachedGates) : null) || cachedCit
+            if (objective) {
+              // Find nearest enemy skipping Citadel while Gate stands
+              let nearby = null, nearD2 = Math.max(range + 60, 240) ** 2
+              const skipBase = objective !== base
+              for (let ei = 0; ei < enemies.length; ei++) {
+                const v = enemies[ei]
+                if (v.h <= 0 || (noMounted && v.mountedWallId) || (skipBase && v === base)) continue
+                const dx = u.x - v.x, dy = u.y - v.y, d2 = dx * dx + dy * dy
+                if (d2 < nearD2) { nearD2 = d2; nearby = v }
+              }
+              const reachBonus = !D[objective.k][3] ? D[objective.k][1] * .36 : 0
+              const objDist = dist(u, objective)
+              const inReach = objDist <= range + reachBonus
+              target = (u.k === 29 && objDist < 620) ? objective : (inReach ? objective : nearby)
+              dest = target ? null : u.goal || objective
+            }
           }
         } else {
           const nearby = nearest(u, enemies, u.k === 20 || isHero(u) ? 720 : Math.max(range + 150, 420), noMounted)
@@ -952,6 +1032,12 @@ function tick(dt) {
           if (engaging) {
             attackInRange(u, target, friends, enemies, rateBoost)
             if ((u.weaponPose && !u.weaponPose.released) || isSwordDuel(u, target)) dest = null
+          }
+        } else if (u.mountedWallId && range < 110 && target.mountedWallId && target.wallRing === u.wallRing && target.wallAngle != null) {
+          // March smoothly along the wide battlements to engage enemy wall defenders/boarders sword-to-sword!
+          if (typeof mtCanWalkParapet === 'function' && mtCanWalkParapet(u.wallRing, u.wallAngle, target.wallAngle)) {
+            u.wallGoalAngle = target.wallAngle
+            u.wallGoalLane = target.wallLane ?? 0
           }
         } else if (range && speed && !u.mountedWallId) {
           dest = isSwordDuel(u, target) && d < 65 ? swordApproach(u, target) : target
@@ -1016,6 +1102,9 @@ function tick(dt) {
       u._countedDead = true
       if (u.k === 28 && u.cargo?.length && typeof deployMumakilCargo === 'function') {
         deployMumakilCargo(u, true)
+      }
+      if (u.k === 45 && typeof deploySiegeTowerWreck === 'function') {
+        deploySiegeTowerWreck(u)
       }
       if (u.k === 37) {
         wallCollapsed = true
@@ -1212,6 +1301,76 @@ function performUnitAttack(u, target, friends, enemies) {
           dealDamage(u, e, dmg * mult)
           if (typeof launchUnitRagdoll === 'function') {
             launchUnitRagdoll(e, { kind: 'boulder', srcX: impWx, srcY: impWy, direct: isDirect, dist: dImp, radius: splashR })
+          }
+        }
+      }
+    })
+    if (typeof SFX !== 'undefined') SFX.trebuchet(u.x, u.y)
+  } else if (k === 46) {
+    // MORDOR SIEGE CATAPULT: flaming volcanic boulder with poor accuracy vs small troops & fast cavalry (horsemen),
+    // short-lived fire ignition on troops, and structural fire ignition on buildings after multiple hits!
+    u.cd = 4.1
+    u.catapultFireStart = t
+    const fx = u.x + (Math.cos(u.facing || 0) > 0 ? 12 : -12)
+    const fy = u.y + terrainOffset(u) - 46
+    const shotDist = dist(u, target)
+    const dur = clamp(shotDist / 410, .62, 1.32)
+    const tk = target.k
+    const isBuildingOrHuge = !D[tk][3] || tk === 28 || tk === 29 || tk === 45
+    const isFastOrCav = !isBuildingOrHuge && (CAVALRY_TYPES.has(tk) || (D[tk][3] || 0) >= 72)
+    const isSmallFoot = !isBuildingOrHuge && !isFastOrCav && D[tk][1] < 58
+    // Clumsy siege weapon: barely leads moving targets, so fast horsemen routinely outrun arcing boulders!
+    const lead = (target.moving && D[tk][3] && !isFlying(target))
+      ? Math.min(isBuildingOrHuge ? 20 : isFastOrCav ? 7 : 10, D[tk][3] * dur * (isBuildingOrHuge ? 0.25 : isFastOrCav ? 0.04 : 0.08))
+      : 0
+    const rangeMul = clamp(0.78 + (shotDist / 520) * 0.45, 0.80, 1.36)
+    const baseSpread = isBuildingOrHuge ? 46 : isFastOrCav ? 172 : isSmallFoot ? 140 : 100
+    const movePenalty = (target.moving && D[tk][3]) ? (isBuildingOrHuge ? 14 : isFastOrCav ? 96 : isSmallFoot ? 54 : 32) : 0
+    const spread = (baseSpread + movePenalty) * rangeMul
+    const scatterX = ((Math.random() + Math.random() + Math.random()) - 1.5) * spread
+    const scatterY = ((Math.random() + Math.random() + Math.random()) - 1.5) * spread * .84
+    const impWx = clamp(target.x + Math.cos(target.facing || 0) * lead + scatterX, 40, MW - 40)
+    const impWy = clamp(target.y + Math.sin(target.facing || 0) * lead + scatterY, 40, MH - 40)
+    const impVisY = impWy + terrainOffset(target) - (isFlying(target) ? 68 : 6)
+    if (typeof spawnSmokePuff === 'function') {
+      spawnSmokePuff(fx, fy, (impWx - fx) * 0.03, -24, 7, 18, 0.48, 'warm', 0.58)
+      spawnSmokePuff(fx, fy + 4, (impWx - fx) * 0.02, -16, 8, 22, 0.62, 'dark', 0.45)
+    }
+    spawnProjectile({
+      kind: 'boulder',
+      from: { x: fx, y: fy },
+      to: { x: impWx, y: impVisY },
+      fromGroundY: u.y + terrainOffset(u) + 8,
+      toGroundY: impWy + terrainOffset(target) + 6,
+      color: '#ff6418',
+      flaming: true,
+      dur,
+      onImpact() {
+        if (typeof spawnBoulderImpact === 'function') spawnBoulderImpact(impWx, impVisY, 54)
+        else spawnExplosion(impWx, impVisY, 54, true)
+        const impPt = { x: impWx, y: impWy }
+        for (let ei = 0; ei < units.length; ei++) {
+          const e = units[ei]
+          if (e.h <= 0 || !isHostile(u, e)) continue
+          const dImp = dist(e, impPt)
+          const isBld = !D[e.k][3]
+          const bodyR = clamp(D[e.k][1] * (isBld ? 0.34 : 0.24), 9, isBld ? 68 : 36)
+          const directR = 18 + bodyR
+          const splashR = 72 + bodyR * 0.42
+          if (dImp > splashR) continue
+          const isDirect = dImp <= directR
+          let mult = 1.0
+          if (!isDirect) {
+            const frac = clamp((dImp - directR) / Math.max(1, splashR - directR), 0, 1)
+            mult = 0.14 + 0.46 * (1 - frac) * (1 - frac)
+          }
+          dealDamage(u, e, dmg * mult)
+          if (typeof launchUnitRagdoll === 'function') {
+            launchUnitRagdoll(e, { kind: 'boulder', srcX: impWx, srcY: impWy, direct: isDirect, dist: dImp, radius: splashR })
+          }
+          // Flaming projectile sets troops alight briefly & ignites buildings after multiple hits!
+          if (e.h > 0 && typeof igniteByCatapult === 'function' && (isDirect || dImp <= directR + (isBld ? 34 : 24))) {
+            igniteByCatapult(u, e, isDirect)
           }
         }
       }
@@ -2176,8 +2335,8 @@ function sprite(u) {
   const hideGroundDisc = k === 40 || (u.emerge && u.emerge.prog < .72)
   if (!isFlying(u) && !hideGroundDisc) ellipse(u.x, u.y + h * .22 + terrainOffset(u), w * .4, w * .12, 'rgba(18,22,12,.22)')
   if (k === 2 && u.wallTowerSlotId && typeof drawWallTowerPlinth === 'function') drawWallTowerPlinth(c, u)
-  if (u.mountedWallId) {
-    // Subtle sky-blue parapet cover ring beneath wall-mounted archers!
+  if (u.mountedWallId && !u.enemy) {
+    // Subtle sky-blue parapet cover ring beneath Gondorian wall defenders!
     ellipse(u.x, u.y + h * .20 + terrainOffset(u), w * .48, w * .20, 'rgba(116,220,255,0.22)', '#8ce8ff')
   }
   if (isHero(u) && !hideGroundDisc && typeof drawHeroUnderlay === 'function') drawHeroUnderlay(u, w, h)
@@ -2416,6 +2575,9 @@ function draw(forceUI = true) {
       let wy = u.y
       if (ts && ts.wallIds) for (let wi = 0; wi < ts.wallIds.length; wi++) wy = Math.max(wy, wallYMap.get(ts.wallIds[wi]) ?? -1e9)
       sy = Math.max(u.y, wy) + 44
+    } else if (u.k === 45 && u.dockedWallId) {
+      const wu = _unitMap.get(u.dockedWallId)
+      sy = Math.max(u.y, wu ? wu.y : u.y) + 28
     } else if (u.k === 1) {
       sy = u.archSlotId ? u.y + 4 : u.y + 24
     }
@@ -2502,12 +2664,14 @@ function draw(forceUI = true) {
     if (summitItems[i].isWhiteTree) drawWhiteTreeOfGondor()
     else sprite(summitItems[i])
   }
+  if (typeof drawDenethorSpireRun === 'function') drawDenethorSpireRun(c, 'summit')
 
   drawSalvage()
   if (typeof drawProjectiles === 'function') drawProjectiles()
   if (typeof drawRagdollsAir === 'function') drawRagdollsAir()
   for (let i = 0; i < airborneRagUnits.length; i++) sprite(airborneRagUnits[i])
   if (typeof drawExplosions === 'function') drawExplosions()
+  if (typeof drawDenethorSpireRun === 'function') drawDenethorSpireRun(c, 'fall')
   for (const o of flyingVisible) { if (o.route) drawTrader(o.route, o); else sprite(o) }
   if (typeof drawHeroFX === 'function') drawHeroFX()
   drawAir()
@@ -2706,7 +2870,7 @@ const UNIT_DESC = [
   'Sauron HQ · calls Lake War Barges & upgrades unlock Gothmog & Witch-king',
   'Dark Spire · trains Nazgûl Fellbeasts & unlocks Winged Terror Raid',
   'Orc War Pits · trains Orc Warriors, Mordor Pikemen & Orc Archers (+10 cap)',
-  'Siege & Harad Foundry · trains Trolls, Ballistas, Mûmakil & GROND (+8 cap)',
+  'Siege & Harad Foundry · trains Trolls, Ballistas, Catapults, Mûmakil, GROND & Siege Towers (+8 cap)',
   'Spiked iron flame tower · Fire-Bolt Barrage [Q]',
   'Mordor War Brazier · protects War Camp (-50% dmg) & +8 cap',
   'Builds Minas Tirith facilities, harvests Iron & repairs walls',
@@ -2737,7 +2901,9 @@ const UNIT_DESC = [
   'Level 4 Demon of Shadow & Flame · emerges from Fiery Chasm · Fire Whip [Q] turns units to flame & burns buildings to ash · vulnerable to Gandalf (2.8x dmg)',
   'Level 4 Marshal of the Riddermark · Cavalry Aura & Forth Eorlingas! [Q] · arrives in northern Pelennor',
   'Level 4 Shieldmaiden of Rohan · 3.0x vs Witch-king & 2.2x vs Nazgûl · I Am No Man! [Q]',
-  'Immortal Spectral Oathbreaker Cluster · Infinite Health (∞) · relentless moderate ghostly strikes'
+  'Immortal Spectral Oathbreaker Cluster · Infinite Health (∞) · relentless moderate ghostly strikes',
+  'Troll-Pushed Mordor Siege Tower · auto-loaded with 15 Orcs · drops spiked drawbridge onto Minas Tirith outer walls!',
+  'Mordor Siege Catapult · hurls flaming boulders that set troops briefly alight & ignite buildings after multiple hits · poor accuracy vs small & fast horsemen'
 ]
 
 function unitDescription(k) {
@@ -2839,6 +3005,7 @@ function hud() {
     else if (u.jobs?.length) det = engineerStatus(u)
     else if (u.target?.k === 8) det = collecting(u) ? 'Gathering +' + yieldRate(u.target, unitSide(u)) + ' iron/s' : 'Marching to Supply Stockpile'
     else if (u.k === 28) det = cargoSummary(u)
+    else if (u.k === 45 && typeof siegeTowerSummary === 'function') det = siegeTowerSummary(u)
     else if (u.k === 8) det = '+' + yieldRate(u, activeSide) + ' iron/s per worker'
     else if (u.k === 7 || u.k === 11) det = airCooldown(unitSide(u)) ? 'Next air strike in ' + airCooldown(unitSide(u)) + 's' : UNIT_DESC[k]
     else if (u.k === 0 || u.k === 10) det = 'Level ' + eco[unitSide(u)].baseLevel + ' HQ · ' + UNIT_DESC[k]
@@ -2863,14 +3030,14 @@ function hud() {
   const goodSig = [3, 4, 5, 6, 7].map(gk => hasGoodBuilding(gk) ? 1 : 0).join('')
   const heroSig = [31, 32, 33, 34, 35, 36, 41, 42, 43, 44].map(hk => units.some(v => v.k === hk && v.h > 0) ? 1 : 0).join('') + (eco.gondor.blackShipsTriggered ? 'B' : eco.gondor.baseLevel >= 5 ? String(Math.floor(t)) : '0') + (typeof blackShip !== 'undefined' && blackShip ? (blackShip.moored ? 'M' : blackShip.revealed ? 'R' : 'S') : '')
   const pCd = u && isHero(u) ? heroReady(u) : 0
-  const cargoSig = u?.k === 28 ? (u.cargo?.length || 0) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0) + (typeof adjacentOpenArchSlot === 'function' && adjacentOpenArchSlot(u.wallSlotId) ? 1000 : 0)) : u?.mountedWallId ? 99 : 0
+  const cargoSig = u?.k === 28 ? (u.cargo?.length || 0) : u?.k === 45 ? ((u.siegeCrew?.length || 0) * 10 + (u.dockedWallId ? 1 : 0)) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0) + (typeof adjacentOpenArchSlot === 'function' && adjacentOpenArchSlot(u.wallSlotId) ? 1000 : 0)) : u?.mountedWallId ? 99 : 0
   const twSig = (u?.k === 2 || u?.k === 14) ? (u.rapidUntil > t ? 'A' : (u.rapidCd || 0) > t ? Math.ceil(u.rapidCd - t) : 'R') : ''
   const key = [sel.map(v => v.id).join(','), mode, !!u?.build, u?.transform?.targetK || 0, side, matchMode, eco[side].baseLevel, !!eco[side].upgrade, chainSig, goodSig, heroSig, pCd, airCooldown(side) > 0 ? 1 : 0, cargoSig, twSig].join('-')
   if (cache === key) return
   cache = key
 
   $('portrait').style.visibility = u ? 'visible' : 'hidden'
-  put('heading', !u ? 'Commands' : !owned ? 'Enemy Intel' : u.transform ? 'Barge Fortification' : u.build ? 'Under Construction' : k === 0 ? 'Minas Tirith Citadel' : k === 10 ? 'Mordor War Camp' : k === 9 ? 'Fortify War Barge' : isEngineer(u) ? 'Build Structures' : k === 28 ? 'Mûmakil Transport' : isHero(u) ? 'Hero Powers & Orders' : !D[k][3] ? D[k][0] : 'Battle Orders')
+  put('heading', !u ? 'Commands' : !owned ? 'Enemy Intel' : u.transform ? 'Barge Fortification' : u.build ? 'Under Construction' : k === 0 ? 'Minas Tirith Citadel' : k === 10 ? 'Mordor War Camp' : k === 9 ? 'Fortify War Barge' : isEngineer(u) ? 'Build Structures' : k === 28 ? 'Mûmakil Transport' : k === 45 ? 'Mordor Siege Tower' : isHero(u) ? 'Hero Powers & Orders' : !D[k][3] ? D[k][0] : 'Battle Orders')
 
   const box = $('actions'); box.replaceChildren()
   function btn(html, fn, title, cls = '', disabled = false) {
@@ -3004,9 +3171,9 @@ function hud() {
     }
     // ---- SIEGE & HARAD FOUNDRY (k=13) ----
     if (k === 13 && !u.build) {
-      for (const i of [26, 27, 28, 29]) {
-        const nm = i === 29 ? 'GROND Ram' : i === 28 ? 'Mûmakil' : i === 26 ? 'Battle Troll' : 'Ballista'
-        const bdg = i === 28 ? '<span class="badge">Transport</span>' : i === 29 ? '<span class="badge">Siege 4.5x</span>' : ''
+      for (const i of [26, 27, 28, 29, 45, 46]) {
+        const nm = i === 46 ? 'Catapult' : i === 45 ? 'Siege Tower' : i === 29 ? 'GROND Ram' : i === 28 ? 'Mûmakil' : i === 26 ? 'Battle Troll' : 'Ballista'
+        const bdg = i === 46 ? '<span class="badge">Fire AoE</span>' : i === 45 ? '<span class="badge">15 Orcs</span>' : i === 28 ? '<span class="badge">Transport</span>' : i === 29 ? '<span class="badge">Siege 4.5x</span>' : ''
         btn(bdg + '<img alt="" data-unit="' + i + '" src="' + art[i].src + '">' + nm + '<span>◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7] + '</span>', () => train(i, u, 'mordor'), UNIT_DESC[i], 'card')
       }
     }
@@ -3055,6 +3222,10 @@ function hud() {
       const count = u.cargo?.length || 0
       btn('<span class="badge">[R] Load</span><img alt="" data-unit="25" src="' + art[25].src + '">Board Nearby<span>' + count + '/' + MUMAKIL_CAP + ' aboard</span>', () => rallyNearbyIntoMumakil(u), 'Summon up to ' + (MUMAKIL_CAP - count) + ' nearby Mordor infantry (Orc Archers first!) to climb into the Mûmakil howdah', 'card' + (count >= MUMAKIL_CAP ? ' locked' : ''), count >= MUMAKIL_CAP)
       btn('<span class="badge">[E] Unload</span><img alt="" data-unit="23" src="' + art[23].src + '">Deploy Troops<span>' + (count ? 'Unload ' + count : 'Empty') + '</span>', () => deployMumakilCargo(u), 'Deploy all troops carried inside this Mûmakil howdah onto the battlefield [E]', 'card power' + (!count ? ' locked' : ''), !count)
+    }
+    if (k === 45) {
+      const nCrew = u.siegeCrew?.length || 0
+      btn('<span class="badge">Assault</span><img alt="" data-unit="45" src="' + art[45].src + '">' + (u.dockedWallId ? 'Docked on Wall' : 'Storm Outer Wall') + '<span>' + nCrew + '/15 Orcs ready</span>', () => orderSiegeTowerNearestWall(u), 'Order Trolls to push this Siege Tower against the nearest Minas Tirith outer wall and lower the drawbridge!', 'card power' + (u.dockedWallId ? ' active' : ''), !!u.dockedWallId)
     }
     // ---- HERO SPECIAL POWER CARD [Q] ----
     if (isHero(u) && typeof HERO_INFO !== 'undefined') {
@@ -3161,7 +3332,7 @@ function recordUnitDestroyed(u) {
   else if (SIEGE_TYPES.has(k)) ks.siegeKilled++
   else if (!D[k][3]) ks.structuresKilled++
   else ks.troopsKilled++
-  const val = (k === 0 || k === 10) ? 1200 : (k === 28 || k === 29 || k === 1) ? 650 : HERO_TYPES.has(k) ? 600 : Math.max(40, Math.round(D[k][6] + D[k][7] * 1.6))
+  const val = (k === 0 || k === 10) ? 1200 : (k === 28 || k === 29 || k === 45 || k === 1) ? 650 : HERO_TYPES.has(k) ? 600 : Math.max(40, Math.round(D[k][6] + D[k][7] * 1.6))
   ks.killScore += val
 }
 
@@ -3396,16 +3567,34 @@ function order(p, v) {
     mode = ''
     return
   }
+  // Special: right-clicking a docked Mordor Siege Tower with Mordor infantry climbs them onto the outer wall!
+  if (v && typeof isSiegeTower === 'function' && isSiegeTower(v) && v.dockedWallId && isOwned(v, 'mordor') && activeSide === 'mordor' && group.some(u => WALL_WALKABLE.has(u.k) && !u.mountedWallId)) {
+    orderBoardDockedSiegeTower(group, v)
+    mode = ''
+    return
+  }
+  // Special: right-clicking an intact Level 1 Minas Tirith outer wall with Mordor Siege Tower(s) pushes them to dock & lower drawbridge!
+  if (activeSide === 'mordor' && group.some(u => typeof isSiegeTower === 'function' && isSiegeTower(u))) {
+    const wpM = typeof hitParapetPoint === 'function' ? hitParapetPoint(p._raw || p) : null
+    const wallTgt = (v && v.k === 37 && v.wallLvl === 1 && !v.build) ? v : (wpM && wpM.wallIdx === 0 && wpM.wallUnit ? wpM.wallUnit : null)
+    if (wallTgt) {
+      let launched = false
+      for (const tw of group.filter(u => isSiegeTower(u))) {
+        if (orderSiegeTowerAssault(tw, wallTgt, wpM ? wpM.a : null)) launched = true
+      }
+      if (launched) { mode = ''; return }
+    }
+  }
   // Special: right-clicking a standing Minas Tirith Wall (37), Archway Gate (1), or any walkable parapet/arched bridge
-  // with Gondor Archers or Heroes mounts them OR smoothly walks them along the battlements & over gentle archways!
-  if (activeSide === 'gondor' && group.some(u => WALL_MOUNTABLE.has(u.k))) {
+  // with Gondor OR Mordor foot troops/heroes walks them freely along the battlements & over gentle archways!
+  if (group.some(u => WALL_WALKABLE.has(u.k) && (activeSide === 'gondor' || u.mountedWallId || inMinasTirithCity(u)))) {
     const wp = typeof hitParapetPoint === 'function' ? hitParapetPoint(p._raw || p) : null
     if (wp && wp.wallUnit && !(v && isHostile(group[0], v))) {
-      orderMountWall(group, wp.wallUnit, false, wp.a)
+      orderMountWall(group, wp.wallUnit, false, wp.a, wp.lane)
       mode = ''
       return
     }
-    if (v && v.k === 1 && v.archSlotId && isOwned(v, 'gondor') && typeof archSlotById === 'function') {
+    if (v && v.k === 1 && v.archSlotId && isOwned(v, 'gondor') && activeSide === 'gondor' && typeof archSlotById === 'function') {
       const ar = archSlotById(v.archSlotId)
       const wSide = ar && (wallUnitOnSlot(ar.leftWall) || wallUnitOnSlot(ar.rightWall))
       if (ar && wSide && !wSide.build) {
@@ -3414,7 +3603,7 @@ function order(p, v) {
         return
       }
     }
-    if (v && v.k === 37 && isOwned(v, 'gondor')) {
+    if (v && v.k === 37 && !v.build && (activeSide === 'gondor' || group.some(u => u.mountedWallId || inMinasTirithCity(u)))) {
       const sl = wallSlotById(v.wallSlotId)
       const polClick = sl ? mtPolar({ x: (p._raw || p).x, y: (p._raw || p).y + sl.elevTop }) : null
       const clickA = (sl && polClick && polClick.a >= sl.a0 && polClick.a <= sl.a1) ? polClick.a : null
@@ -3424,11 +3613,12 @@ function order(p, v) {
     }
   }
   group.forEach((u, i) => {
-    u.boardTarget = null
-    // If archer is mounted on a wall and given a ground move order (not focusing fire on a hostile), dismount smoothly!
-    if (u.mountedWallId && !(v && isHostile(u, v))) {
-      dismountArcher(u, terrainOrder(u, p, i, group.length))
-      u.target = null
+    u.boardTarget = null; u.siegeBoardTarget = null
+    if (u.k === 45) { u.dockedWallId = null; u.siegeTargetWallId = null; u.siegeTargetSpot = null; u.bridgeSlammed = false }
+    // If troop is on a wall and ordered to a street/ground destination (or ground melee foe), walk cleanly down the nearest interior stone stairs!
+    if (u.mountedWallId && !(v && isHostile(u, v) && (RANGED_TYPES.has(u.k) || (v.mountedWallId && v.wallRing === u.wallRing)))) {
+      const destPt = (v && isHostile(u, v)) ? null : terrainOrder(u, p, i, group.length)
+      startWallDescent(u, destPt, (v && isHostile(u, v)) ? v : null)
       return
     }
     if (u.mountTarget) u.mountTarget = null
@@ -3577,10 +3767,14 @@ onkeydown = e => {
       const side = activeSide
       const st = eco[side]
       const maxLvl = typeof maxBaseLevel === 'function' ? maxBaseLevel(side) : (side === 'mordor' ? 4 : 3)
+      const prevLvl = st.baseLevel
       st.baseLevel = maxLvl
       st.upgrade = null
       st.cash += 10000
       st.metal += 10000
+      if (side === 'gondor' && prevLvl <= 3 && maxLvl >= 4 && typeof triggerDenethorSpireRun === 'function') {
+        triggerDenethorSpireRun()
+      }
       const hq = factionBase(side)
       if (hq && (hq.k === 0 || hq.k === 10)) hq.h = maxHp(hq)
       const fxPt = hq || cam

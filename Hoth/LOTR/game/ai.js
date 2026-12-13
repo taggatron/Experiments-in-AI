@@ -264,7 +264,12 @@ function tickMordorAI() {
     }
     if (foundry && foundry.queue.length < 1) {
       const needGrond = greatGates().length > 0 && !mUnits.some(u => u.k === 29)
+      const hasOuterWalls = units.some(u => u.k === 37 && u.wallLvl === 1 && !u.build && u.h > 0)
+      const wantTower = hasOuterWalls && mUnits.filter(u => u.k === 45).length < 2 && eco.mordor.cash >= D[45][6] + 30 && eco.mordor.metal >= D[45][7] + 15
+      const wantCatapult = mUnits.filter(u => u.k === 46).length < 2 && eco.mordor.cash >= D[46][6] + 25 && eco.mordor.metal >= D[46][7] + 15
       const pick = needGrond && eco.mordor.cash >= D[29][6] && eco.mordor.metal >= D[29][7] ? 29
+        : wantCatapult && Math.random() < .42 ? 46
+        : wantTower && Math.random() < .52 ? 45
         : eco.mordor.cash >= D[28][6] + 40 && eco.mordor.metal >= D[28][7] + 20 ? 28
         : Math.random() < .55 ? 26 : 27
       if (eco.mordor.cash >= D[pick][6] && eco.mordor.metal >= D[pick][7]) train(pick, foundry, 'mordor', true)

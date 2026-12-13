@@ -45,63 +45,86 @@ def chroma_key_magenta(im_rgb):
 
 
 def make_open_doorway_variant(rgba_1024):
-    """Create 45_open.png by removing the raised front drawbridge slab & upper ropes so the live
-    world-aligned drawbridge in mobile.js hinges smoothly down from an authentic open dark timber portal!"""
+    """Create 45_open.png by removing the raised front drawbridge slab & cloning REAL textured charred timber
+    floorboards + structural corner post from the tower itself so the lowered drawbridge opens out of an
+    authentic, crisp open timber assault deck!"""
     im = rgba_1024.copy()
-    arr = np.asarray(im, dtype=np.float32).copy()
+    orig = np.asarray(rgba_1024, dtype=np.float32)
+    arr = orig.copy()
     H, W = arr.shape[:2]
 
-    # Mask of the raised front drawbridge slab & its protruding top spikes (carefully preserving right corner post x>=358!)
+    # 1. Remove ONLY the raised spiked drawbridge board & its two front hanging drop-ropes
     m_slab = Image.new('L', (W, H), 0)
     dr = ImageDraw.Draw(m_slab)
-    # Main raised drawbridge board + top spikes on left side
     dr.polygon([
-        (138, 224), (200, 240), (318, 298), (344, 344),
+        (138, 224), (195, 238), (318, 298), (344, 344),
         (350, 502), (206, 456), (178, 398), (138, 265)
     ], fill=255)
-    # Remove only the two front hanging bridge ropes between gallows pulleys & bridge top (keep rear structural cables!)
-    dr.line([(194, 152), (182, 268)], fill=255, width=10)
-    dr.line([(322, 200), (298, 326)], fill=255, width=10)
-    slab_m = np.asarray(m_slab.filter(ImageFilter.GaussianBlur(radius=1.2)), dtype=np.float32) / 255.0
-
-    # Clear the raised drawbridge slab pixels cleanly
+    dr.line([(194, 152), (182, 268)], fill=255, width=9)
+    dr.line([(322, 200), (298, 326)], fill=255, width=9)
+    slab_m = np.asarray(m_slab.filter(ImageFilter.GaussianBlur(radius=1.1)), dtype=np.float32) / 255.0
     arr[:, :, 3] *= (1.0 - slab_m)
 
-    # Paint a realistic shadowed open dark-timber doorway threshold & deck lip right inside the top-front portal
-    # so the top platform looks solid & dark inside when Orcs pour out across the lowered drawbridge!
-    portal = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-    drp = ImageDraw.Draw(portal)
-    # Shadowed interior bay opening beneath the top assault deck (between front posts x=215..354, y=322..465)
-    drp.polygon([(224, 338), (348, 386), (348, 492), (218, 444)], fill=(20, 17, 15, 238))
-    # Dark charred timber horizontal sill beam at the exact doorway floor where the drawbridge hinges!
-    drp.polygon([(214, 434), (354, 484), (354, 504), (214, 454)], fill=(48, 42, 36, 255), outline=(24, 21, 18, 255))
-    # Front-left corner timber post restored cleanly right up to the crane gallows!
-    drp.polygon([(216, 258), (236, 265), (236, 454), (216, 446)], fill=(54, 47, 40, 255), outline=(26, 22, 19, 255))
-    # Subtle wood planking inside the darkened doorway threshold
-    for k in range(5):
-        f = (k + 0.5) / 5.0
-        px = 238 + (342 - 238) * f
-        py0 = 346 + (386 - 346) * f
-        py1 = 444 + (484 - 444) * f
-        drp.line([(px, py0), (px, py1)], fill=(34, 29, 24, 180), width=3)
+    # 2. Clone real textured wood/iron samples directly from the tower's own open deck & main vertical post!
+    # A) Restore the open wooden middle-deck interior shadow bay (y=340..470, x=224..352) using real dark interior timber!
+    # Sample real shadowed deck/beam region from (355..495, 345..475) and darken slightly for realistic interior depth
+    patch_mid = Image.fromarray(np.uint8(np.clip(orig[342:478, 355:485], 0, 255)), 'RGBA')
+    pm_arr = np.asarray(patch_mid, dtype=np.float32)
+    pm_arr[:, :, :3] *= 0.68
+    patch_mid = Image.fromarray(np.uint8(np.clip(pm_arr, 0, 255)), 'RGBA')
 
-    p_arr = np.asarray(portal, dtype=np.float32)
-    # Composite portal UNDER the existing front-right vertical post & lower hide cladding (destination-over where alpha existed,
-    # or source-over inside the cleared doorway)!
-    # Simply composite portal over cleared arr, then re-composite original right-front timber post & lower hides on top!
-    a_p = p_arr[:, :, 3:4] / 255.0
+    # B) Clone real weathered horizontal deck planks from top deck (285..405, 225..345) shifted slightly down-left
+    # to complete the open assault platform threshold right up to the doorway lip!
+    deck_patch = rgba_1024.crop((292, 238, 412, 338))
+
+    # C) Clone real charred timber vertical post from the front-right corner post (358..392, 200..470) for the left post!
+    post_patch = rgba_1024.crop((364, 210, 394, 465))
+
+    layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    # Paste shadowed interior timber bay cleanly masked to the open lower doorway frame
+    m_bay = Image.new('L', (W, H), 0)
+    ImageDraw.Draw(m_bay).polygon([(224, 340), (350, 392), (350, 496), (220, 448)], fill=255)
+    bay_full = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    # Solid shadowed dark oak backstop inside bay + cloned interior timber cross-bracing
+    ImageDraw.Draw(bay_full).polygon([(224, 340), (350, 392), (350, 496), (220, 448)], fill=(30, 25, 21, 245))
+    bay_full.alpha_composite(patch_mid, (224, 352))
+    bf_arr = np.asarray(bay_full, dtype=np.float32)
+    bf_arr[:, :, 3] *= (np.asarray(m_bay.filter(ImageFilter.GaussianBlur(radius=0.8)), dtype=np.float32) / 255.0)
+    layer.alpha_composite(Image.fromarray(np.uint8(np.clip(bf_arr, 0, 255)), 'RGBA'))
+
+    # Paste open top wooden assault platform threshold cleanly extending to front doorway lip
+    m_deck = Image.new('L', (W, H), 0)
+    ImageDraw.Draw(m_deck).polygon([(226, 298), (308, 272), (366, 314), (350, 386), (222, 338)], fill=255)
+    deck_full = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    deck_full.alpha_composite(deck_patch, (226, 276))
+    df_arr = np.asarray(deck_full, dtype=np.float32)
+    df_arr[:, :, 3] *= (np.asarray(m_deck.filter(ImageFilter.GaussianBlur(radius=0.8)), dtype=np.float32) / 255.0)
+    layer.alpha_composite(Image.fromarray(np.uint8(np.clip(df_arr, 0, 255)), 'RGBA'))
+
+    # Paste textured front-left vertical corner timber post seamlessly meeting the left crane gallows!
+    layer.alpha_composite(post_patch, (214, 198))
+
+    # Crisp dark-iron hinged doorway threshold sill beam at the top assault deck lip (where the drawbridge pivots!)
+    drl = ImageDraw.Draw(layer)
+    drl.polygon([(218, 332), (354, 384), (354, 398), (218, 346)], fill=(44, 38, 32, 255), outline=(22, 19, 16, 255))
+    # Iron hinge brackets on doorway lip
+    for hx, hy in [(242, 344), (332, 378)]:
+        drl.rectangle([hx - 6, hy - 5, hx + 6, hy + 5], fill=(64, 68, 74, 255), outline=(26, 28, 32, 255))
+
+    # Composite open-doorway layer onto cleared tower, then restore intact front-right post, gallows & lower hides on top!
+    l_arr = np.asarray(layer, dtype=np.float32)
+    a_l = l_arr[:, :, 3:4] / 255.0
     a_d = arr[:, :, 3:4] / 255.0
-    oa = a_p + a_d * (1.0 - a_p)
-    arr[:, :, :3] = (p_arr[:, :, :3] * a_p + arr[:, :, :3] * a_d * (1.0 - a_p)) / np.maximum(oa, 1e-5)
+    oa = a_l + a_d * (1.0 - a_l)
+    arr[:, :, :3] = (l_arr[:, :, :3] * a_l + arr[:, :, :3] * a_d * (1.0 - a_l)) / np.maximum(oa, 1e-5)
     arr[:, :, 3:4] = oa * 255.0
 
-    # Preserve original intact lower hides & front-right corner post cleanly on top!
-    orig = np.asarray(rgba_1024, dtype=np.float32)
     m_keep = Image.new('L', (W, H), 0)
     drk = ImageDraw.Draw(m_keep)
-    # Right-front main structural vertical post + lower wall hides (below y = 458..500)
-    drk.polygon([(346, 160), (415, 160), (415, 620), (346, 620)], fill=255)
+    # Keep intact right-front vertical post, upper crane gallows & intact lower hide cladding!
+    drk.polygon([(346, 120), (425, 120), (425, 620), (346, 620)], fill=255)
     drk.polygon([(195, 454), (360, 502), (360, 720), (195, 720)], fill=255)
+    drk.polygon([(170, 90), (295, 90), (295, 250), (170, 250)], fill=255)
     km = np.asarray(m_keep.filter(ImageFilter.GaussianBlur(radius=1.0)), dtype=np.float32) / 255.0
     km_a = km[:, :, None] * (orig[:, :, 3:4] / 255.0)
     a_cur = arr[:, :, 3:4] / 255.0

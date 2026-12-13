@@ -630,6 +630,9 @@ function igniteByFireWhip(caster, target) {
   if (!target.fireBurn) {
     target.fireBurn = {
       start: t,
+      extinguishAt: null,
+      lethal: true,
+      source: 'whip',
       caster,
       isBuilding,
       dur,
@@ -639,7 +642,10 @@ function igniteByFireWhip(caster, target) {
       sparkAcc: 0
     }
   } else {
-    // Re-whipping intensifies the blaze!
+    // Re-whipping (or upgrading a milder catapult blaze) turns it into a lethal Balrog inferno!
+    target.fireBurn.extinguishAt = null
+    target.fireBurn.lethal = true
+    target.fireBurn.source = 'whip'
     target.fireBurn.dps = Math.max(target.fireBurn.dps, isBuilding ? Math.max(165, mh / 3.8) : Math.max(75, mh / 0.65))
     target.fireBurn.caster = caster
   }
@@ -658,23 +664,122 @@ function igniteByFireWhip(caster, target) {
     )
   }
 }
+// Mordor Catapult flaming boulder ignition:
+// - Troops catch fire for a SHORT finite duration (~3.2-4.2s) with moderate DoT before flames extinguish cleanly!
+// - Buildings require MULTIPLE flaming hits (>= 3) to fully catch fire & burn!
+function igniteByCatapult(caster, target, isDirect) {
+  if (!target || target.h <= 0 || target.k === 8) return
+  if (typeof isInvulnerable === 'function' && isInvulnerable(target)) return
+  const isBuilding = !D[target.k][3]
+  const mh = maxHp(target)
+  const ty = target.y + terrainOffset(target)
+
+  if (!isBuilding) {
+    // Never downgrade an already-lethal Balrog Fire Whip burn
+    if (target.fireBurn && target.fireBurn.lethal !== false) return
+    const burnDur = isDirect ? 4.2 : 3.2
+    const dps = isDirect ? 9.5 : 6.0
+    if (!target.fireBurn) {
+      target.fireBurn = {
+        start: t,
+        extinguishAt: t + burnDur,
+        lethal: false,
+        source: 'catapult',
+        caster,
+        isBuilding: false,
+        dur: burnDur,
+        char: 0,
+        dps,
+        smokeAcc: 0,
+        sparkAcc: 0
+      }
+    } else {
+      target.fireBurn.extinguishAt = Math.max(target.fireBurn.extinguishAt || 0, t + burnDur)
+      target.fireBurn.dps = Math.max(target.fireBurn.dps, dps)
+      target.fireBurn.caster = caster
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = Math.random() * 6.283, spd = 22 + Math.random() * 58
+      spawnSpark(
+        target.x + (Math.random() - .5) * D[target.k][1] * .45,
+        ty - 8 - Math.random() * 20,
+        Math.cos(a) * spd, -38 - Math.random() * 65,
+        0.28 + Math.random() * 0.32, 1.2 + Math.random() * 1.1
+      )
+    }
+    return
+  }
+
+  // Buildings accumulate scorching hits before igniting into a structural fire (>= 3 flaming catapult hits!)
+  target.catapultFireHits = (target.catapultFireHits || 0) + (isDirect ? 1.0 : 0.55)
+  if (target.catapultFireHits < 3.0) {
+    // Visible scorch sparks & rising black smoke warning before full ignition!
+    for (let i = 0; i < 8; i++) {
+      const a = Math.random() * 6.283, spd = 28 + Math.random() * 72
+      spawnSpark(
+        target.x + (Math.random() - .5) * D[target.k][1] * .55,
+        ty - 12 - Math.random() * 34,
+        Math.cos(a) * spd, -42 - Math.random() * 75,
+        0.32 + Math.random() * 0.35, 1.3 + Math.random() * 1.2
+      )
+    }
+    spawnSmokePuff(target.x + (Math.random() - .5) * D[target.k][1] * .4, ty - 22, -10, -34, 10, 30, 0.95, 'warm', 0.52)
+    return
+  }
+
+  if (!target.fireBurn) {
+    target.fireBurn = {
+      start: t,
+      extinguishAt: null,
+      lethal: true,
+      source: 'catapult',
+      caster,
+      isBuilding: true,
+      dur: 22,
+      char: 0.14,
+      dps: Math.max(22, mh / 34),
+      smokeAcc: 0,
+      sparkAcc: 0
+    }
+    for (let i = 0; i < 16; i++) {
+      const a = Math.random() * 6.283, spd = 32 + Math.random() * 88
+      spawnSpark(
+        target.x + (Math.random() - .5) * D[target.k][1] * .62,
+        ty - 14 - Math.random() * 48,
+        Math.cos(a) * spd, -52 - Math.random() * 92,
+        0.40 + Math.random() * 0.45, 1.5 + Math.random() * 1.4
+      )
+    }
+  } else if (target.fireBurn.source === 'catapult') {
+    target.fireBurn.dps = Math.min(Math.max(48, mh / 18), target.fireBurn.dps + (isDirect ? 5 : 2))
+    target.fireBurn.caster = caster
+  }
+}
 function tickBurningUnits(dt) {
   for (let i = 0; i < units.length; i++) {
     const u = units[i]
     const fb = u.fireBurn
     if (!fb || u.h <= 0) continue
+    // Finite-duration troop fires (from Mordor Catapults) extinguish cleanly after burning briefly!
+    if (fb.extinguishAt && t >= fb.extinguishAt) {
+      u.fireBurn = null
+      continue
+    }
     const age = t - fb.start
     const mh = maxHp(u)
-    // Apply Fire Whip inferno burn directly so struck units ALWAYS die in flame and struck buildings burn down to ash!
     u.h = Math.max(0, u.h - fb.dps * dt)
-    fb.char = clamp(Math.max(fb.char, age / fb.dur, 1 - u.h / mh), 0, 1)
-    u._lastHit = { x: fb.caster?.x ?? u.x, y: fb.caster?.y ?? u.y, power: 1.4 }
+    if (fb.lethal === false) {
+      fb.char = clamp(Math.min(0.36, age / Math.max(1, fb.dur) * 0.36), 0, 0.36)
+    } else {
+      fb.char = clamp(Math.max(fb.char, age / fb.dur, 1 - u.h / mh), 0, 1)
+    }
+    u._lastHit = { x: fb.caster?.x ?? u.x, y: fb.caster?.y ?? u.y, power: fb.lethal === false ? 0.6 : 1.4 }
 
     const w = D[u.k][1]
     const ty = u.y + terrainOffset(u)
     fb.smokeAcc += dt
     fb.sparkAcc += dt
-    const smokeInt = fb.isBuilding ? 0.085 : 0.12
+    const smokeInt = fb.isBuilding ? 0.085 : (fb.lethal === false ? 0.20 : 0.12)
     if (fb.smokeAcc >= smokeInt) {
       fb.smokeAcc = 0
       const ox = (Math.random() - .5) * w * (fb.isBuilding ? .68 : .42)
@@ -687,10 +792,10 @@ function tickBurningUnits(dt) {
         fb.isBuilding ? 38 + Math.random() * 24 : 20 + Math.random() * 10,
         fb.isBuilding ? 1.2 + Math.random() * 0.7 : 0.65 + Math.random() * 0.35,
         Math.random() < (0.28 + fb.char * 0.55) ? 'dark' : 'warm',
-        fb.isBuilding ? 0.62 : 0.52
+        fb.isBuilding ? 0.62 : 0.48
       )
     }
-    const sparkInt = fb.isBuilding ? 0.045 : 0.075
+    const sparkInt = fb.isBuilding ? 0.045 : (fb.lethal === false ? 0.13 : 0.075)
     if (fb.sparkAcc >= sparkInt) {
       fb.sparkAcc = 0
       spawnSpark(
@@ -704,12 +809,16 @@ function tickBurningUnits(dt) {
     }
 
     if (u.h <= 0) {
-      u._burnedToAsh = true
-      const ashR = fb.isBuilding ? clamp(w * .54, 44, 118) : clamp(w * .48, 17, 46)
-      spawnAshPile(u.x, ty + (fb.isBuilding ? 8 : 6), ashR, fb.isBuilding)
+      if (fb.lethal !== false) {
+        u._burnedToAsh = true
+        const ashR = fb.isBuilding ? clamp(w * .54, 44, 118) : clamp(w * .48, 17, 46)
+        spawnAshPile(u.x, ty + (fb.isBuilding ? 8 : 6), ashR, fb.isBuilding)
+      }
       if (fb.isBuilding) {
+        if (!u.enemy && typeof recordGondorBuildingBurned === 'function') recordGondorBuildingBurned()
         // Fiery collapse into billowing dark ash clouds & glowing cinders!
         spawnExplosion(u.x, ty - 14, clamp(w * .56, 54, 124), true)
+        const ashR = clamp(w * .54, 44, 118)
         for (let k = 0; k < 14; k++) {
           const a = (k / 14) * 6.283, rad = Math.random() * ashR * .65
           spawnSmokePuff(
@@ -720,7 +829,7 @@ function tickBurningUnits(dt) {
           )
         }
       } else {
-        // Unit consumed completely into a burst of flame & dark ash!
+        // Unit consumed/felled in flame & ember burst
         for (let k = 0; k < 6; k++) {
           spawnSmokePuff(
             u.x + (Math.random() - .5) * 16, ty - 8 - Math.random() * 14,
@@ -735,21 +844,442 @@ function tickBurningUnits(dt) {
       }
     }
   }
+  tickWhiteTreeFire(dt)
+  tickDenethorSpireRun(dt)
 }
 
-// High-realism animated roaring fire tongues + charring soot vignette rendered over Fire-Whipped units & buildings!
+// ============================================================================
+// BURNING WHITE TREE OF GONDOR (Ignites when >= 3 Gondor buildings are on fire!)
+// ============================================================================
+let whiteTreeFire = null
+let gondorBurnedTimes = []
+
+function recordGondorBuildingBurned() {
+  gondorBurnedTimes.push(t)
+  if (gondorBurnedTimes.length > 20) gondorBurnedTimes.shift()
+}
+
+function resetWhiteTreeAndDenethor() {
+  whiteTreeFire = null
+  gondorBurnedTimes = []
+  denethorRun = null
+}
+
+function whiteTreeScreenPos() {
+  const al = 194, elev = 277.2
+  const wx = (typeof MT !== 'undefined' ? MT.x : 2000) + Math.cos(typeof MT !== 'undefined' ? MT.prowAng : 0.56) * al
+  const wy = (typeof MT !== 'undefined' ? MT.y : 1070) + Math.sin(typeof MT !== 'undefined' ? MT.prowAng : 0.56) * al * (typeof MT !== 'undefined' ? MT.ry : 0.72)
+  return { wx, wy, sy: wy - elev }
+}
+
+function tickWhiteTreeFire(dt) {
+  // Prune burned-down Gondor building timestamps older than 75s
+  while (gondorBurnedTimes.length && t - gondorBurnedTimes[0] > 75) gondorBurnedTimes.shift()
+  let burningBuildings = 0
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i]
+    if (!u.enemy && !D[u.k][3] && u.k !== 8 && u.h > 0 && u.fireBurn) burningBuildings++
+  }
+  const fireSeverity = burningBuildings + gondorBurnedTimes.length
+  const tp = whiteTreeScreenPos()
+
+  if (fireSeverity >= 3 && (!whiteTreeFire || !whiteTreeFire.active)) {
+    whiteTreeFire = { active: true, start: t, intensity: 0.16, coolStart: null, smokeAcc: 0, sparkAcc: 0 }
+    // Dramatic initial flare of sparks & warm smoke rising from the Court of the Fountain!
+    for (let i = 0; i < 18; i++) {
+      const a = Math.random() * 6.283, spd = 25 + Math.random() * 72
+      spawnSpark(
+        tp.wx + (Math.random() - .5) * 46,
+        tp.sy - 24 - Math.random() * 62,
+        Math.cos(a) * spd - 12, -55 - Math.random() * 88,
+        0.45 + Math.random() * 0.55, 1.5 + Math.random() * 1.4
+      )
+    }
+    if (typeof say === 'function') say('Minas Tirith burns! The White Tree of Gondor has caught fire!')
+  }
+
+  if (!whiteTreeFire || !whiteTreeFire.active) return
+
+  if (burningBuildings > 0 || (t - whiteTreeFire.start) < 28) {
+    whiteTreeFire.intensity = Math.min(1, whiteTreeFire.intensity + dt * 0.45)
+    whiteTreeFire.coolStart = null
+  } else {
+    if (whiteTreeFire.coolStart == null) whiteTreeFire.coolStart = t
+    const coolFrac = clamp((t - whiteTreeFire.coolStart) / 14, 0, 1)
+    whiteTreeFire.intensity = Math.max(0, 1 - coolFrac)
+    if (whiteTreeFire.intensity <= 0.01) {
+      whiteTreeFire.active = false
+      return
+    }
+  }
+
+  const inten = whiteTreeFire.intensity
+  whiteTreeFire.smokeAcc += dt * inten
+  whiteTreeFire.sparkAcc += dt * inten
+  if (whiteTreeFire.smokeAcc >= 0.11) {
+    whiteTreeFire.smokeAcc = 0
+    spawnSmokePuff(
+      tp.wx + (Math.random() - .5) * 44,
+      tp.sy - 46 - Math.random() * 44,
+      -16 + (Math.random() - .5) * 20,
+      -(32 + Math.random() * 34),
+      10 + Math.random() * 7,
+      36 + Math.random() * 20,
+      1.35 + Math.random() * 0.75,
+      Math.random() < 0.42 ? 'dark' : 'warm',
+      0.56 * inten
+    )
+  }
+  if (whiteTreeFire.sparkAcc >= 0.055) {
+    whiteTreeFire.sparkAcc = 0
+    spawnSpark(
+      tp.wx + (Math.random() - .5) * 52,
+      tp.sy - 20 - Math.random() * 68,
+      -18 + (Math.random() - .5) * 44,
+      -(54 + Math.random() * 78),
+      0.42 + Math.random() * 0.48,
+      1.3 + Math.random() * 1.4
+    )
+  }
+}
+
+// ============================================================================
+// FLAMING DENETHOR SPRINTING ALONG THE SPIRE & PLUNGING OFF THE TIP (Lv3 -> Lv4!)
+// ============================================================================
+let denethorRun = null
+
+function spireWorldPt(al, ac, z) {
+  const ang = typeof MT !== 'undefined' ? MT.prowAng : 0.56
+  const ry = typeof MT !== 'undefined' ? MT.ry : 0.72
+  const mx0 = typeof MT !== 'undefined' ? MT.x : 2000
+  const my0 = typeof MT !== 'undefined' ? MT.y : 1070
+  const ca = Math.cos(ang), sa = Math.sin(ang)
+  const x = mx0 + ca * al - sa * ac
+  const yGround = my0 + (sa * al + ca * ac) * ry
+  return { x, yGround, y: yGround - z }
+}
+
+function triggerDenethorSpireRun() {
+  if (eco?.gondor?.denethorTriggered) return
+  if (eco?.gondor) eco.gondor.denethorTriggered = true
+  denethorRun = {
+    phase: 'sprint',   // 'sprint' -> 'fall' -> 'done'
+    start: t,
+    al: 132,
+    ac: 4,
+    z: 277.2,
+    vAl: 88,
+    vz: 0,
+    rot: 0,
+    stride: 0,
+    smokeAcc: 0,
+    sparkAcc: 0,
+    trailAcc: 0,
+    trail: []          // Burning embers & flickering fire licks left along the white marble Spire!
+  }
+  const p = spireWorldPt(132, 4, 277.2)
+  for (let i = 0; i < 16; i++) {
+    const a = Math.random() * 6.283, spd = 25 + Math.random() * 68
+    spawnSpark(p.x, p.y - 16, Math.cos(a) * spd, -42 - Math.random() * 72, 0.4 + Math.random() * 0.4, 1.5)
+  }
+  if (typeof say === 'function') say('The Steward Denethor runs aflame along the Citadel Spire!')
+}
+
+function tickDenethorSpireRun(dt) {
+  if (!denethorRun) return
+  const d = denethorRun
+
+  // Prune expired Spire fire footprints
+  let tw = 0
+  for (let i = 0; i < d.trail.length; i++) {
+    if (t - d.trail[i].start < d.trail[i].life) d.trail[tw++] = d.trail[i]
+  }
+  d.trail.length = tw
+
+  if (d.phase === 'done') {
+    if (!d.trail.length) denethorRun = null
+    return
+  }
+
+  if (d.phase === 'sprint') {
+    // Frantic accelerating sprint along the white marble Spire, skirting smoothly past the Fountain & White Tree!
+    const spd = d.al < 250 ? 82 : 94
+    d.al += spd * dt
+    d.ac = 28 * Math.exp(-Math.pow((d.al - 194) / 44, 2))
+    d.z = 277.2
+    d.stride += spd * dt * 0.22
+
+    const p = spireWorldPt(d.al, d.ac, d.z)
+    d.trailAcc += dt
+    if (d.trailAcc >= 0.085) {
+      d.trailAcc = 0
+      d.trail.push({ x: p.x + (Math.random() - .5) * 6, y: p.y + (Math.random() - .5) * 3, start: t, life: 2.3, seed: Math.random() * 100 })
+      if (d.trail.length > 60) d.trail.shift()
+    }
+    d.smokeAcc += dt
+    if (d.smokeAcc >= 0.055) {
+      d.smokeAcc = 0
+      spawnSmokePuff(
+        p.x - 6 + (Math.random() - .5) * 8, p.y - 18 - Math.random() * 12,
+        -26 + (Math.random() - .5) * 16, -(28 + Math.random() * 28),
+        6 + Math.random() * 4, 24 + Math.random() * 12, 0.95 + Math.random() * 0.45,
+        Math.random() < 0.45 ? 'warm' : 'dark', 0.56
+      )
+    }
+    d.sparkAcc += dt
+    if (d.sparkAcc >= 0.025) {
+      d.sparkAcc = 0
+      spawnSpark(
+        p.x - 4 + (Math.random() - .5) * 10, p.y - 12 - Math.random() * 22,
+        -35 + (Math.random() - .5) * 42, -(35 + Math.random() * 75),
+        0.35 + Math.random() * 0.42, 1.3 + Math.random() * 1.3
+      )
+    }
+
+    // Reached the pointed end of the Spire (prow_tip = 598): LEAP OFF INTO THE ABYSS!
+    if (d.al >= 598) {
+      d.phase = 'fall'
+      d.al = 598
+      d.vAl = 76
+      d.vz = 48
+      d.rot = 0.25
+      for (let i = 0; i < 14; i++) {
+        const a = Math.random() * 6.283, spdS = 28 + Math.random() * 75
+        spawnSpark(p.x, p.y - 18, Math.cos(a) * spdS + 22, -45 - Math.random() * 70, 0.42 + Math.random() * 0.4, 1.6)
+      }
+      if (typeof say === 'function') say('Denethor plunges in flames off the Spire of Minas Tirith!')
+    }
+  } else if (d.phase === 'fall') {
+    // True parabolic free-fall from z = 277.2 down onto Level 1 flagstones (z = 38) like a blazing human comet!
+    d.vAl *= Math.exp(-dt * 0.35)
+    d.al += d.vAl * dt
+    d.vz -= 265 * dt
+    d.z += d.vz * dt
+    d.rot += 4.8 * dt
+    d.stride += dt * 16
+
+    const p = spireWorldPt(d.al, d.ac, Math.max(38, d.z))
+    d.smokeAcc += dt
+    if (d.smokeAcc >= 0.028) {
+      d.smokeAcc = 0
+      spawnSmokePuff(
+        p.x + (Math.random() - .5) * 8, p.y - 6 + (Math.random() - .5) * 8,
+        -12 + (Math.random() - .5) * 18, -32 - Math.random() * 26,
+        7 + Math.random() * 4, 28 + Math.random() * 16, 1.15 + Math.random() * 0.55,
+        Math.random() < 0.50 ? 'warm' : 'dark', 0.62
+      )
+    }
+    d.sparkAcc += dt
+    if (d.sparkAcc >= 0.016) {
+      d.sparkAcc = 0
+      spawnSpark(
+        p.x + (Math.random() - .5) * 10, p.y - 6 + (Math.random() - .5) * 10,
+        -24 + (Math.random() - .5) * 52, -48 - Math.random() * 72,
+        0.42 + Math.random() * 0.45, 1.4 + Math.random() * 1.4
+      )
+    }
+
+    if (d.z <= 38) {
+      d.z = 38
+      d.phase = 'done'
+      const imp = spireWorldPt(d.al, d.ac, 38)
+      spawnExplosion(imp.x, imp.y, 44, true)
+      spawnAshPile(imp.x, imp.y + 4, 24, false)
+      for (let i = 0; i < 20; i++) {
+        const a = Math.random() * 6.283, spdI = 35 + Math.random() * 98
+        spawnSpark(imp.x, imp.y - 6, Math.cos(a) * spdI, -48 - Math.random() * 88, 0.45 + Math.random() * 0.5, 1.6)
+      }
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * 6.283
+        spawnSmokePuff(imp.x + Math.cos(a) * 12, imp.y - 4, Math.cos(a) * 24, -36 - Math.random() * 34, 10, 34, 1.3, i % 2 ? 'dark' : 'warm', 0.68)
+      }
+    }
+  }
+}
+
+function drawDenethorSpireRun(ctx, layer) {
+  if (!denethorRun) return
+  const d = denethorRun
+  const vfx = getVfxSprites()
+
+  // 1. Burning fiery footprint licks left behind Denethor on top of the white marble Spire ('summit' layer)
+  if (layer === 'summit' && d.trail.length) {
+    ctx.save()
+    ctx.globalCompositeOperation = 'lighter'
+    for (let i = 0; i < d.trail.length; i++) {
+      const tr = d.trail[i]
+      const f = clamp((t - tr.start) / tr.life, 0, 1)
+      const fade = (1 - f) * (1 - f)
+      const sw = Math.sin(t * 14 + tr.seed)
+      ctx.globalAlpha = 0.55 * fade
+      drawCachedGlow(ctx, tr.x, tr.y - 4, 14 * (0.5 + 0.5 * fade), '#ff5810', '#ffe896')
+      ctx.save()
+      ctx.translate(tr.x, tr.y)
+      ctx.rotate(-Math.PI * 0.5 - 0.14 + sw * 0.18)
+      const fl = (16 + 7 * Math.abs(sw)) * (0.45 + 0.55 * fade)
+      const fw = 11 * (0.5 + 0.5 * fade)
+      ctx.globalAlpha = 0.78 * fade
+      ctx.drawImage(vfx.flame, -fl * 0.16, -fw * 0.5, fl, fw)
+      ctx.restore()
+    }
+    ctx.restore()
+  }
+
+  // Only draw Denethor's burning figure on the matching depth layer:
+  // 'summit' while sprinting on the Spire deck (al <= 598), 'fall' while plummeting past the cliff face!
+  if ((layer === 'summit' && d.phase !== 'sprint') || (layer === 'fall' && d.phase !== 'fall')) return
+
+  const p = spireWorldPt(d.al, d.ac, d.z)
+  const flk = 0.85 + 0.15 * Math.sin(t * 21)
+
+  ctx.save()
+  if (d.phase === 'sprint') {
+    // Grounded warm fire-lit cast shadow on the white marble Spire deck
+    ctx.fillStyle = 'rgba(24, 14, 10, 0.36)'
+    ctx.beginPath()
+    ctx.ellipse(p.x + 2, p.y + 2, 11, 5.2, 0.2, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.save()
+    ctx.globalCompositeOperation = 'lighter'
+    ctx.globalAlpha = 0.44 * flk
+    drawCachedGlow(ctx, p.x, p.y - 2, 26 * flk, '#ff5c10', '#ffe494')
+    ctx.restore()
+  } else {
+    // Distant shrinking shadow on the Level 1 flagstones far below the falling Steward!
+    const gPt = spireWorldPt(d.al, d.ac, 38)
+    const hFrac = clamp((d.z - 38) / 240, 0, 1)
+    ctx.fillStyle = `rgba(18, 12, 10, ${0.34 * (1 - hFrac * 0.65)})`
+    ctx.beginPath()
+    ctx.ellipse(gPt.x, gPt.y + 2, 11 * (1 - hFrac * 0.45), 5 * (1 - hFrac * 0.45), 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  // Draw articulated sprinting / tumbling Steward Denethor figure!
+  ctx.save()
+  ctx.translate(p.x, d.phase === 'sprint' ? p.y : p.y - 14)
+  if (d.phase === 'fall') {
+    ctx.rotate(d.rot)
+    ctx.translate(0, 14)
+  }
+
+  const s = d.stride
+  const lLeg = Math.sin(s) * 9.5
+  const rLeg = -Math.sin(s) * 9.5
+  const lArm = Math.cos(s) * 8.5
+  const bob = d.phase === 'sprint' ? -Math.abs(Math.sin(s)) * 2.8 : 0
+
+  // 1. Streaming tattered charred black Steward cloak billowing backward in flame!
+  const capeWave = Math.sin(t * 18) * 3.5
+  ctx.fillStyle = '#241c1a'
+  ctx.beginPath()
+  ctx.moveTo(0, -24 + bob)
+  ctx.quadraticCurveTo(-11, -18 + bob + capeWave * 0.4, -22, -13 + bob + capeWave)
+  ctx.lineTo(-17, -6 + bob - capeWave * 0.4)
+  ctx.quadraticCurveTo(-8, -9 + bob, 1, -11 + bob)
+  ctx.closePath()
+  ctx.fill()
+
+  // 2. Pumping articulated legs (dark greaves/boots sprinting right-down along the Spire!)
+  ctx.strokeStyle = '#1b1514'
+  ctx.lineWidth = 3.2
+  ctx.lineCap = 'round'
+  // Back leg
+  ctx.beginPath()
+  ctx.moveTo(0, -12 + bob)
+  ctx.lineTo(rLeg * 0.55 - 1, -6 + bob)
+  ctx.lineTo(rLeg - 2, -1 + (rLeg < 0 ? rLeg * 0.25 : 0))
+  ctx.stroke()
+  // Front leg
+  ctx.beginPath()
+  ctx.moveTo(2, -12 + bob)
+  ctx.lineTo(lLeg * 0.65 + 3, -6 + bob)
+  ctx.lineTo(lLeg + 2, -1 + (lLeg < 0 ? lLeg * 0.25 : 0))
+  ctx.stroke()
+
+  // 3. Forward-leaning charred Gondor Steward tunic with subtle silver trim
+  ctx.fillStyle = '#2d2320'
+  ctx.beginPath()
+  ctx.moveTo(-2, -12 + bob)
+  ctx.lineTo(5, -12 + bob)
+  ctx.lineTo(8, -25 + bob)
+  ctx.lineTo(-1, -26 + bob)
+  ctx.closePath()
+  ctx.fill()
+  ctx.strokeStyle = '#9b8d7e'
+  ctx.lineWidth = 0.9
+  ctx.beginPath()
+  ctx.moveTo(4, -24 + bob); ctx.lineTo(2, -13 + bob); ctx.stroke()
+
+  // 4. Frantically flailing arms!
+  ctx.strokeStyle = '#261d1a'
+  ctx.lineWidth = 2.6
+  ctx.beginPath()
+  ctx.moveTo(4, -23 + bob)
+  ctx.lineTo(10 + lArm * 0.4, -26 + bob - Math.abs(lArm) * 0.35)
+  ctx.lineTo(14 + lArm * 0.35, -31 + bob)
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(1, -22 + bob)
+  ctx.lineTo(-5 - lArm * 0.4, -27 + bob)
+  ctx.stroke()
+
+  // 5. Head & streaming silver-white Steward hair
+  ctx.fillStyle = '#e0c0a4'
+  ctx.beginPath()
+  ctx.arc(6.5, -29.5 + bob, 3.6, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#d4d6dc'
+  ctx.beginPath()
+  ctx.moveTo(5.5, -33.2 + bob)
+  ctx.quadraticCurveTo(-1, -33 + bob, -6, -28 + bob + capeWave * 0.25)
+  ctx.lineTo(3, -27.5 + bob)
+  ctx.closePath()
+  ctx.fill()
+
+  ctx.restore()
+
+  // 6. Roaring incandescent flames engulfing Denethor & streaming backward like a living torch / falling comet!
+  ctx.save()
+  ctx.globalCompositeOperation = 'lighter'
+  const cx = p.x, cy = p.y - 16
+  ctx.globalAlpha = 0.85 * flk
+  drawCachedGlow(ctx, cx, cy, (d.phase === 'fall' ? 36 : 28) * flk, '#ff4d0c', '#fff6c2')
+
+  // Stream flames backward along velocity direction (backward-left while sprinting, upward-left while plunging!)
+  const trailAng = d.phase === 'sprint' ? (-Math.PI * 0.72) : (-Math.PI * 0.56)
+  const nFlames = d.phase === 'fall' ? 7 : 6
+  for (let i = 0; i < nFlames; i++) {
+    const sw = Math.sin(t * (15 + i * 2.7) + i * 1.9)
+    const ox = (i - (nFlames - 1) * 0.5) * (d.phase === 'fall' ? 4.2 : 3.6)
+    const oy = (i % 3) * -6.5 + 4
+    const flLen = (d.phase === 'fall' ? 36 + (i % 3) * 12 : 28 + (i % 3) * 9) * (0.86 + 0.20 * Math.abs(sw))
+    const flWid = (d.phase === 'fall' ? 19 : 15) * (0.85 + 0.18 * (i % 2))
+    ctx.save()
+    ctx.translate(cx + ox, cy + oy)
+    ctx.rotate(trailAng + sw * 0.22 + (i % 2 === 0 ? 0.14 : -0.10))
+    ctx.globalAlpha = 0.86 * (0.84 + 0.16 * Math.cos(t * 22 + i))
+    ctx.drawImage(vfx.flame, -flLen * 0.16, -flWid * 0.5, flLen, flWid)
+    ctx.restore()
+  }
+  ctx.restore()
+  ctx.restore()
+}
+
+// High-realism animated roaring fire tongues + charring soot vignette rendered over burning units & buildings!
 function drawFireOverlay(ctx, cx, baseY, w, h, fb, seed) {
   if (!fb) return
   const vfx = getVfxSprites()
   const isBld = fb.isBuilding
   const ch = fb.char || 0
-  const pulse = 0.84 + 0.16 * Math.sin(t * 17 + seed)
+  // Smooth natural guttering fade-out during the last ~0.85s before a catapult troop fire extinguishes!
+  const fadeOut = fb.extinguishAt ? clamp((fb.extinguishAt - t) / 0.85, 0.08, 1) : 1
+  const pulse = (0.84 + 0.16 * Math.sin(t * 17 + seed)) * fadeOut
   ctx.save()
 
   // 1. Progressive soot charring & incandescent heat core darkening the burning structure/unit
   if (ch > 0.04) {
     ctx.globalCompositeOperation = 'source-over'
-    ctx.globalAlpha = clamp(ch * (isBld ? 0.68 : 0.42), 0, 0.72)
+    ctx.globalAlpha = clamp(ch * (isBld ? 0.68 : 0.36) * fadeOut, 0, 0.72)
     const cg = ctx.createRadialGradient(cx, baseY - h * .46, w * .08, cx, baseY - h * .46, Math.max(w, h) * .62)
     cg.addColorStop(0, 'rgba(18, 12, 10, 0.95)')
     cg.addColorStop(0.62, 'rgba(26, 16, 12, 0.78)')
@@ -762,23 +1292,24 @@ function drawFireOverlay(ctx, cx, baseY, w, h, fb, seed) {
 
   // 2. Additive roaring flame glow enveloping the entire struck unit or burning building
   ctx.globalCompositeOperation = 'lighter'
-  ctx.globalAlpha = (isBld ? 0.56 : 0.78) * pulse
-  drawCachedGlow(ctx, cx, baseY - h * .44, Math.max(w, h) * (isBld ? .66 : .76), '#ff5410', '#fff2b0')
+  ctx.globalAlpha = (isBld ? 0.56 : 0.74) * pulse
+  drawCachedGlow(ctx, cx, baseY - h * .44, Math.max(w, h) * (isBld ? .66 : .72) * (0.55 + 0.45 * fadeOut), '#ff5410', '#fff2b0')
 
   // 3. Multi-tongue upward roaring flames dancing organically across the silhouette!
-  const count = isBld ? clamp(Math.round(w / 24), 5, 11) : 5
+  const count = isBld ? clamp(Math.round(w / 24), 5, 11) : (fb.lethal === false ? 4 : 5)
+  const sizeFade = 0.58 + 0.42 * fadeOut
   for (let i = 0; i < count; i++) {
     const frac = count > 1 ? (i / (count - 1)) - 0.5 : 0
     const sway = Math.sin(t * (11 + (i % 3) * 3.5) + seed + i * 2.1)
     const fx = cx + frac * w * (isBld ? 0.76 : 0.52) + sway * (isBld ? 4.5 : 2.4)
     const fy = baseY - h * (isBld ? (0.14 + 0.44 * ((i * 0.37) % 1)) : (0.10 + 0.42 * (i / count)))
-    const flLen = (isBld ? h * (0.48 + 0.24 * ((i * 0.53) % 1)) : h * (0.64 + 0.26 * (i % 2))) * (0.86 + 0.22 * Math.abs(sway))
-    const flWid = (isBld ? w * 0.24 : w * 0.46) * (0.82 + 0.20 * ((i + 1) % 2))
+    const flLen = (isBld ? h * (0.48 + 0.24 * ((i * 0.53) % 1)) : h * (0.60 + 0.24 * (i % 2))) * (0.86 + 0.22 * Math.abs(sway)) * sizeFade
+    const flWid = (isBld ? w * 0.24 : w * 0.44) * (0.82 + 0.20 * ((i + 1) % 2)) * sizeFade
     ctx.save()
     ctx.translate(fx, fy)
     // Point upward (-PI/2) with natural wind lean toward the left (-0.12 rad) matching Pelennor wind!
     ctx.rotate(-Math.PI * 0.5 - 0.10 + sway * 0.16)
-    ctx.globalAlpha = (isBld ? 0.76 : 0.88) * (0.85 + 0.15 * Math.cos(t * 19 + i))
+    ctx.globalAlpha = (isBld ? 0.76 : 0.86) * (0.85 + 0.15 * Math.cos(t * 19 + i)) * fadeOut
     ctx.drawImage(vfx.flame, -flLen * 0.16, -flWid * 0.5, flLen, flWid)
     ctx.restore()
   }

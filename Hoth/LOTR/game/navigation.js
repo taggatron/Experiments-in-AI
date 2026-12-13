@@ -383,31 +383,65 @@ function terrainMove(u, dest, speed, dt, tracking) {
 }
 
 function terrainUpdate(u, dt) {
-  if (isFlying(u)) return
+  if (isFlying(u) || (u.k === 45 && u.dockedWallId)) return
   if (u.mountedWallId) {
     const w = typeof getUnitById === 'function' ? getUnitById(u.mountedWallId) : units.find(v => v.id === u.mountedWallId && v.h > 0 && !v.build)
     const sl = (w && w.h > 0 && !w.build && typeof wallSlotById === 'function') ? wallSlotById(w.wallSlotId) : null
     if (u.wallRing == null && sl) u.wallRing = sl.wallIdx
     if (u.wallAngle == null && sl) u.wallAngle = sl.archerSlots[clamp(u.wallSlotIdx || 0, 0, sl.archerSlots.length - 1)].a
+    if (u.wallLane == null) u.wallLane = u.wallRing === 0 ? ((u.id % 5) - 2) * 7 : 0
+    // Smooth visible descent down an interior stone wall-access staircase onto the city streets!
+    if (u.wallDescent && u.wallDescent.phase === 'downStairs') {
+      const ds = u.wallDescent
+      const stepSpeed = Math.max(0.95, ((D[u.k][3] || 65) / 56))
+      ds.prog = Math.min(1, ds.prog + dt * stepSpeed)
+      const rCur = ds.rTop + (ds.rStreet - ds.rTop) * ds.prog
+      const pos = mtPt(rCur, ds.aStair)
+      const prevX = u.x, prevY = u.y
+      u.x = pos.x; u.y = pos.y
+      u.elevation = ds.elevTop + (ds.elevDeck - ds.elevTop) * ds.prog
+      u.moving = true
+      u.stride = (u.stride || 0) + Math.hypot(u.x - prevX, u.y - prevY) + dt * 28
+      u.facing = Math.atan2(ds.streetPt.y - ds.topPt.y, ds.streetPt.x - ds.topPt.x)
+      u.depth = 0; u.bank = null
+      if (ds.prog >= 1) {
+        const land = accessible(ds.streetPt)
+        u.mountedWallId = null; u.wallSlotIdx = -1; u.wallRing = null; u.wallAngle = null; u.wallGoalAngle = null; u.mountedArchId = null
+        u.x = land.x; u.y = land.y; u.elevation = groundHeight(u.x, u.y)
+        if (ds.finalTarget && ds.finalTarget.h > 0) u.target = ds.finalTarget
+        if (ds.finalGoal) u.goal = ds.finalGoal
+        u.wallDescent = null
+      }
+      return
+    }
     let info = (u.wallRing != null && u.wallAngle != null && typeof mtWallWalkInfoAt === 'function')
-      ? mtWallWalkInfoAt(u.wallRing, u.wallAngle) : { ok: false }
+      ? mtWallWalkInfoAt(u.wallRing, u.wallAngle, u.wallLane) : { ok: false }
     if (!info.ok) {
-      u.mountedWallId = null; u.wallSlotIdx = -1; u.wallRing = null; u.wallAngle = null; u.wallGoalAngle = null; u.mountedArchId = null
+      u.mountedWallId = null; u.wallSlotIdx = -1; u.wallRing = null; u.wallAngle = null; u.wallGoalAngle = null; u.mountedArchId = null; u.wallDescent = null
       const safe = sl ? accessible({ x: sl.approachX, y: sl.approachY }) : accessible(u)
       u.x = safe.x; u.y = safe.y
     } else {
-      // Smooth continuous parapet & gently-arched bridge walking for Archers & Heroes!
+      // Smooth continuous multi-lane parapet & gently-arched bridge walking for Gondor & Mordor troops!
+      if (u.wallGoalLane != null && Math.abs(u.wallGoalLane - u.wallLane) > 0.4) {
+        const dl = u.wallGoalLane - u.wallLane
+        u.wallLane += Math.sign(dl) * Math.min(Math.abs(dl), 36 * dt)
+      }
       if (u.wallGoalAngle != null) {
         const da = u.wallGoalAngle - u.wallAngle
-        const spd = (D[u.k][3] || 70) * (u.frenzyUntil > t ? 1.25 : 1) * .94
+        const spd = (D[u.k][3] || 70) * (u.frenzyUntil > t ? 1.25 : 1) * .96
         const maxStepA = (spd * dt) / Math.max(180, info.rWalk)
-        if (Math.abs(da) <= maxStepA + 0.004) {
-          const finInfo = mtWallWalkInfoAt(u.wallRing, u.wallGoalAngle)
+        if (Math.abs(da) <= maxStepA + 0.005) {
+          const finInfo = mtWallWalkInfoAt(u.wallRing, u.wallGoalAngle, u.wallLane)
           if (finInfo.ok) { u.wallAngle = u.wallGoalAngle; info = finInfo }
           u.wallGoalAngle = null
+          // Reached the head of an interior wall access staircase to descend onto the streets!
+          if (u.wallDescent && u.wallDescent.phase === 'walkToStair') {
+            u.wallDescent.phase = 'downStairs'
+            u.wallDescent.prog = 0
+          }
         } else {
           const nextA = u.wallAngle + Math.sign(da) * maxStepA
-          const nextInfo = mtWallWalkInfoAt(u.wallRing, nextA)
+          const nextInfo = mtWallWalkInfoAt(u.wallRing, nextA, u.wallLane)
           if (nextInfo.ok) {
             const prevP = mtPt(info.rWalk, u.wallAngle)
             const nextP = mtPt(nextInfo.rWalk, nextA)
@@ -418,6 +452,7 @@ function terrainUpdate(u, dt) {
             u.stride = (u.stride || 0) + Math.hypot(nextP.x - prevP.x, nextP.y - prevP.y)
           } else {
             u.wallGoalAngle = null
+            if (u.wallDescent) { u.wallDescent.phase = 'downStairs'; u.wallDescent.prog = 0 }
           }
         }
       }

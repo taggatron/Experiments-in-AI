@@ -54,16 +54,16 @@ function angDiff(a, b) {
   return d
 }
 
-// Expanded Minas Tirith Tier Retaining Rings (TRUE DOUBLE-HEIGHT WALLS synced to mt_base/mt_prow/mt_walls!)
+// Expanded Minas Tirith Tier Retaining Rings (WIDE 78px Level 1 Outer Wall + TRUE DOUBLE-HEIGHT WALLS synced to mt_walls!)
 const MT_WALLS = [
-  { rIn: 718, rOut: 774, h: 72, dark: false, fromLvl: 0, toLvl: 1, elevTop: 38,  wallTop: 110 },
+  { rIn: 696, rOut: 774, h: 72, dark: false, fromLvl: 0, toLvl: 1, elevTop: 38,  wallTop: 110 },
   { rIn: 522, rOut: 562, h: 68, dark: false, fromLvl: 1, toLvl: 2, elevTop: 118, wallTop: 186 },
   { rIn: 340, rOut: 376, h: 64, dark: false, fromLvl: 2, toLvl: 3, elevTop: 194, wallTop: 258 },
   { rIn: 172, rOut: 204, h: 82, dark: false, fromLvl: 3, toLvl: 4, elevTop: 276, wallTop: 276 }
 ]
 
 const MT_STAIRS = [
-  { id: 'gate',    wallIdx: 0, aCenter: 0.56,  halfSpan: 0.125, rStart: 788, rEnd: 706, fromElev: 0,   toElev: 38,  isGate: true,  label: 'Great Gate' },
+  { id: 'gate',    wallIdx: 0, aCenter: 0.56,  halfSpan: 0.125, rStart: 788, rEnd: 684, fromElev: 0,   toElev: 38,  isGate: true,  label: 'Great Gate' },
   { id: 's12_w',   wallIdx: 1, aCenter: 2.26,  halfSpan: 0.145, rStart: 576, rEnd: 508, fromElev: 38,  toElev: 118, isGate: false, label: 'West Stairway' },
   { id: 's12_e',   wallIdx: 1, aCenter: -0.08, halfSpan: 0.145, rStart: 576, rEnd: 508, fromElev: 38,  toElev: 118, isGate: false, label: 'East Stairway' },
   { id: 's23_sw',  wallIdx: 2, aCenter: 1.76,  halfSpan: 0.175, rStart: 390, rEnd: 326, fromElev: 118, toElev: 194, isGate: false, label: 'South-West Stairway' },
@@ -71,41 +71,43 @@ const MT_STAIRS = [
   { id: 's34_cit', wallIdx: 3, aCenter: 2.18,  halfSpan: 0.235, rStart: 218, rEnd: 158, fromElev: 194, toElev: 276, isGate: false, label: 'Citadel Stairway' }
 ]
 
-// ---- 13 BUILDABLE CURVED WALL SEGMENTS NESTLED INTO MOUNT MINDOLLUIN'S OBTUSE WEDGE [-0.80, +2.70]! ----
+// ---- 13 BUILDABLE CURVED WALL SEGMENTS WITH FREQUENT INTERIOR ACCESS STAIRS & WIDE OUTER BATTLEMENTS! ----
 const MT_WALL_SLOTS = [
-  // LEVEL 1: Outer Pelennor White Wall (5 segments terminating cleanly into Mount Mindolluin at -0.79 and +2.69!)
-  { id: 'w1_ne', lvl: 1, wallIdx: 0, a0: -0.79, a1: -0.14, dark: false, maxArchers: 4, trebA: -0.44, startSauron: true,  startGondor: true,  label: 'Level 1 North-East White Wall' },
-  { id: 'w1_e',  lvl: 1, wallIdx: 0, a0: -0.10, a1:  0.41, dark: false, maxArchers: 4, trebA:  0.18, startSauron: true,  startGondor: true,  label: 'Level 1 Causeway White Wall' },
-  { id: 'w1_se', lvl: 1, wallIdx: 0, a0:  0.71, a1:  1.26, dark: false, maxArchers: 4, trebA:  0.96, startSauron: true,  startGondor: true,  label: 'Level 1 South-East White Wall' },
-  { id: 'w1_s',  lvl: 1, wallIdx: 0, a0:  1.30, a1:  1.96, dark: false, maxArchers: 4, trebA:  1.62, startSauron: true,  startGondor: true,  label: 'Level 1 South White Wall' },
-  { id: 'w1_sw', lvl: 1, wallIdx: 0, a0:  2.00, a1:  2.69, dark: false, maxArchers: 4, trebA:  null, startSauron: true,  startGondor: true,  label: 'Level 1 South-West White Wall' },
+  // LEVEL 1: Wide 78px Outer Pelennor White Wall (5 segments, 11 frequent interior street staircases!)
+  { id: 'w1_ne', lvl: 1, wallIdx: 0, a0: -0.79, a1: -0.14, dark: false, maxArchers: 16, trebA: -0.44, stairs: [-0.65, -0.25],       startSauron: true,  startGondor: true,  label: 'Level 1 North-East White Wall' },
+  { id: 'w1_e',  lvl: 1, wallIdx: 0, a0: -0.10, a1:  0.41, dark: false, maxArchers: 16, trebA:  0.18, stairs: [-0.01,  0.34],       startSauron: true,  startGondor: true,  label: 'Level 1 Causeway White Wall' },
+  { id: 'w1_se', lvl: 1, wallIdx: 0, a0:  0.71, a1:  1.26, dark: false, maxArchers: 16, trebA:  0.96, stairs: [ 0.81,  1.15],       startSauron: true,  startGondor: true,  label: 'Level 1 South-East White Wall' },
+  { id: 'w1_s',  lvl: 1, wallIdx: 0, a0:  1.30, a1:  1.96, dark: false, maxArchers: 16, trebA:  1.62, stairs: [ 1.43,  1.83],       startSauron: true,  startGondor: true,  label: 'Level 1 South White Wall' },
+  { id: 'w1_sw', lvl: 1, wallIdx: 0, a0:  2.00, a1:  2.69, dark: false, maxArchers: 16, trebA:  null, stairs: [ 2.14,  2.36, 2.58], startSauron: true,  startGondor: true,  label: 'Level 1 South-West White Wall' },
 
-  // LEVEL 2: Middle Garrison White Wall (5 segments clear of East/West Stairways & Prow, terminating into Mount Mindolluin!)
-  { id: 'w2_ne', lvl: 2, wallIdx: 1, a0: -0.79, a1: -0.25, dark: false, maxArchers: 4, trebA:  null, startSauron: true,  startGondor: false, label: 'Level 2 North-East White Wall' },
-  { id: 'w2_e',  lvl: 2, wallIdx: 1, a0:  0.09, a1:  0.42, dark: false, maxArchers: 3, trebA:  0.24, startSauron: true,  startGondor: true,  label: 'Level 2 East White Wall' },
-  { id: 'w2_se', lvl: 2, wallIdx: 1, a0:  0.72, a1:  1.42, dark: false, maxArchers: 4, trebA:  1.06, startSauron: true,  startGondor: false, label: 'Level 2 South-East White Wall' },
-  { id: 'w2_s',  lvl: 2, wallIdx: 1, a0:  1.46, a1:  2.09, dark: false, maxArchers: 4, trebA:  null, startSauron: false, startGondor: false, label: 'Level 2 South-West White Wall' },
-  { id: 'w2_sw', lvl: 2, wallIdx: 1, a0:  2.43, a1:  2.69, dark: false, maxArchers: 3, trebA:  null, startSauron: false, startGondor: false, label: 'Level 2 Mountain Flank White Wall' },
+  // LEVEL 2: Middle Garrison White Wall (5 segments, 9 interior staircases!)
+  { id: 'w2_ne', lvl: 2, wallIdx: 1, a0: -0.79, a1: -0.25, dark: false, maxArchers: 10, trebA:  null, stairs: [-0.64, -0.37],       startSauron: true,  startGondor: false, label: 'Level 2 North-East White Wall' },
+  { id: 'w2_e',  lvl: 2, wallIdx: 1, a0:  0.09, a1:  0.42, dark: false, maxArchers: 10, trebA:  0.24, stairs: [ 0.13,  0.36],       startSauron: true,  startGondor: true,  label: 'Level 2 East White Wall' },
+  { id: 'w2_se', lvl: 2, wallIdx: 1, a0:  0.72, a1:  1.42, dark: false, maxArchers: 10, trebA:  1.06, stairs: [ 0.85,  1.29],       startSauron: true,  startGondor: false, label: 'Level 2 South-East White Wall' },
+  { id: 'w2_s',  lvl: 2, wallIdx: 1, a0:  1.46, a1:  2.09, dark: false, maxArchers: 10, trebA:  null, stairs: [ 1.62,  1.94],       startSauron: false, startGondor: false, label: 'Level 2 South-West White Wall' },
+  { id: 'w2_sw', lvl: 2, wallIdx: 1, a0:  2.43, a1:  2.69, dark: false, maxArchers: 8,  trebA:  null, stairs: [ 2.56],              startSauron: false, startGondor: false, label: 'Level 2 Mountain Flank White Wall' },
 
-  // LEVEL 3: Upper Citadel White Wall (3 segments clear of NE/SW Stairways & Prow, abutting Mount Mindolluin!)
-  { id: 'w3_e',  lvl: 3, wallIdx: 2, a0: -0.26, a1:  0.34, dark: false, maxArchers: 3, trebA: -0.06, startSauron: true,  startGondor: false, label: 'Level 3 East Citadel Wall' },
-  { id: 'w3_se', lvl: 3, wallIdx: 2, a0:  0.78, a1:  1.56, dark: false, maxArchers: 3, trebA:  1.16, startSauron: false, startGondor: false, label: 'Level 3 South-East Citadel Wall' },
-  { id: 'w3_sw', lvl: 3, wallIdx: 2, a0:  1.96, a1:  2.69, dark: false, maxArchers: 3, trebA:  null, startSauron: false, startGondor: false, label: 'Level 3 South-West Citadel Wall' }
+  // LEVEL 3: Upper Citadel White Wall (3 segments, 6 interior staircases!)
+  { id: 'w3_e',  lvl: 3, wallIdx: 2, a0: -0.26, a1:  0.34, dark: false, maxArchers: 10, trebA: -0.06, stairs: [-0.18,  0.19],       startSauron: true,  startGondor: false, label: 'Level 3 East Citadel Wall' },
+  { id: 'w3_se', lvl: 3, wallIdx: 2, a0:  0.78, a1:  1.56, dark: false, maxArchers: 10, trebA:  1.16, stairs: [ 0.93,  1.40],       startSauron: false, startGondor: false, label: 'Level 3 South-East Citadel Wall' },
+  { id: 'w3_sw', lvl: 3, wallIdx: 2, a0:  1.96, a1:  2.69, dark: false, maxArchers: 10, trebA:  null, stairs: [ 2.16,  2.51],       startSauron: false, startGondor: false, label: 'Level 3 South-West Citadel Wall' }
 ].map(sl => {
   const tier = MT_WALLS[sl.wallIdx]
   const rWall = (tier.rIn + tier.rOut) * 0.5
   const aMid = (sl.a0 + sl.a1) * 0.5
   const mid = mtPt(rWall, aMid)
-  const innerApproach = mtPt(tier.rIn - 24, aMid)
+  const innerApproach = mtPt(tier.rIn - 24, sl.stairs[0] ?? aMid)
   const archerSlots = []
-  for (let i = 0; i < sl.maxArchers; i++) {
-    const f = (i + 0.5) / sl.maxArchers
+  const nSlots = sl.lvl === 1 ? 8 : Math.min(sl.maxArchers, 6)
+  for (let i = 0; i < nSlots; i++) {
+    const f = (i + 0.5) / nSlots
     let a = sl.a0 + (sl.a1 - sl.a0) * f
     if (sl.trebA !== null && Math.abs(angDiff(a, sl.trebA)) < 0.085) {
       a += (a >= sl.trebA ? 0.09 : -0.09)
     }
-    const p = mtPt(rWall - 6, a)
-    archerSlots.push({ x: p.x, y: p.y, a, elev: tier.wallTop })
+    const lane = sl.lvl === 1 ? ((i % 2 === 0 ? 10 : -12)) : -5
+    const p = mtPt(rWall + lane, a)
+    archerSlots.push({ x: p.x, y: p.y, a, lane, elev: tier.wallTop })
   }
   return {
     ...sl,
@@ -119,7 +121,8 @@ const MT_WALL_SLOTS = [
 
 // ---- 8 DEDICATED WALL TREBUCHET BASTION SPACES (Unlocked once Siege Workshop is built!) ----
 const MT_TREB_SLOTS = MT_WALL_SLOTS.filter(sl => sl.trebA !== null).map((sl, idx) => {
-  const p = mtPt(sl.rWall + 14, sl.trebA)
+  const rBast = sl.lvl === 1 ? sl.rOut - 14 : sl.rWall + 14
+  const p = mtPt(rBast, sl.trebA)
   const workP = mtPt(sl.rIn - 26, sl.trebA)
   return {
     id: 'treb_' + sl.id,
@@ -127,7 +130,7 @@ const MT_TREB_SLOTS = MT_WALL_SLOTS.filter(sl => sl.trebA !== null).map((sl, idx
     wallSlotId: sl.id,
     lvl: sl.lvl,
     a: sl.trebA,
-    r: sl.rWall + 14,
+    r: rBast,
     x: p.x, y: p.y,
     workX: workP.x, workY: workP.y,
     elev: sl.elevTop + 2,
@@ -157,7 +160,7 @@ const MT_TOWER_SLOTS = [
   const tier = MT_WALLS[ts.wallIdx]
   // Seat every round watchtower drum flush on the outer bastion line (matching MT_TREB_SLOTS!)
   const gateTurret = ts.id === 'wt1_gate_s' || ts.id === 'wt1_gate_n'
-  const r = (tier.rIn + tier.rOut) / 2 + 14
+  const r = ts.lvl === 1 ? tier.rOut - 14 : (tier.rIn + tier.rOut) / 2 + 14
   const p = mtPt(r, ts.a)
   const workP = mtPt(tier.rIn - 28, ts.a)
   const eBot = [0, 46, 126][ts.wallIdx] ?? 0
@@ -257,11 +260,15 @@ function mtArchBridgeRise(slot, a) {
   return slot.archRise * (0.5 - 0.5 * Math.cos(Math.PI * 2 * t))
 }
 
-// Query walkable parapet deck info at (wallIdx, angle a): spans built walls, tight tower joins & active arched bridges!
-function mtWallWalkInfoAt(wallIdx, a) {
+// Query walkable parapet deck info at (wallIdx, angle a, optional radial lane offset):
+// spans wide Level 1 outer battlements, Level 2/3 walls, tight joins & active gently-arched stairway bridges!
+function mtWallWalkInfoAt(wallIdx, a, lane = 0) {
   const tier = MT_WALLS[wallIdx]
   if (!tier) return { ok: false }
-  const rWalk = (tier.rIn + tier.rOut) * 0.5 - 5
+  const maxLane = wallIdx === 0 ? 18 : 6
+  const clampedLane = clamp(lane || 0, -maxLane, maxLane - 4)
+  const rBase = (tier.rIn + tier.rOut) * 0.5 - (wallIdx === 0 ? 2 : 5)
+  const rWalk = rBase + clampedLane
   // 1. Check active gently-arched stairway archways on this ring first (smoothly bridges flanking walls!)
   for (let i = 0; i < MT_ARCH_SLOTS.length; i++) {
     const ar = MT_ARCH_SLOTS[i]
@@ -269,7 +276,7 @@ function mtWallWalkInfoAt(wallIdx, a) {
     if (a >= ar.a0 && a <= ar.a1) {
       const wL = wallUnitOnSlot(ar.leftWall), wR = wallUnitOnSlot(ar.rightWall)
       const wUse = (wL && !wL.build && wL.h > 0 && a <= ar.aCenter) ? wL : (wR && !wR.build && wR.h > 0) ? wR : wL
-      return { ok: true, elev: ar.elevTop + mtArchBridgeRise(ar, a), wallUnit: wUse || null, archSlot: ar, rWalk }
+      return { ok: true, elev: ar.elevTop + mtArchBridgeRise(ar, a), wallUnit: wUse || null, archSlot: ar, rWalk: ar.rWall - 5 }
     }
   }
   // 2. Check built curved wall segments on this ring
@@ -280,7 +287,7 @@ function mtWallWalkInfoAt(wallIdx, a) {
       return { ok: true, elev: sl.elevTop, wallUnit: wallUnitOnSlot(sl.id), archSlot: null, rWalk }
     }
   }
-  // 3. Check tight abutting wall junctions (<= 0.06 rad, e.g. w1_ne <-> w1_e, w1_se <-> w1_s <-> w1_sw, w2_se <-> w2_s)
+  // 3. Check tight abutting wall junctions (<= 0.065 rad, e.g. w1_ne <-> w1_e, w1_se <-> w1_s <-> w1_sw, w2_se <-> w2_s)
   let leftW = null, rightW = null
   for (let i = 0; i < MT_WALL_SLOTS.length; i++) {
     const sl = MT_WALL_SLOTS[i]
@@ -293,6 +300,46 @@ function mtWallWalkInfoAt(wallIdx, a) {
     return { ok: true, elev: tier.wallTop, wallUnit: wallUnitOnSlot(nearSl.id), archSlot: null, rWalk }
   }
   return { ok: false }
+}
+
+// Find the nearest reachable interior wall-access staircase on ring wallIdx from angle a!
+function mtNearestWallStair(wallIdx, a) {
+  let best = null, bd = Infinity
+  for (let i = 0; i < MT_WALL_SLOTS.length; i++) {
+    const sl = MT_WALL_SLOTS[i]
+    if (sl.wallIdx !== wallIdx || !isWallSlotBuilt(sl.id)) continue
+    const wu = wallUnitOnSlot(sl.id)
+    const stairs = sl.stairs && sl.stairs.length ? sl.stairs : [sl.aMid]
+    for (let si = 0; si < stairs.length; si++) {
+      const aSt = stairs[si]
+      if (!mtCanWalkParapet(wallIdx, a, aSt)) continue
+      const d = Math.abs(aSt - a)
+      if (d < bd) {
+        bd = d
+        best = {
+          wallUnit: wu, sl, aStair: aSt,
+          rTop: sl.rIn + 6, rStreet: sl.rIn - 28,
+          elevTop: sl.elevTop, elevDeck: sl.elevBase,
+          topPt: mtPt(sl.rIn + 6, aSt),
+          streetPt: mtPt(sl.rIn - 28, aSt)
+        }
+      }
+    }
+  }
+  return best
+}
+
+// Find the closest interior access stair foot on a specific wall segment to a street point p!
+function mtClosestStairOnWall(sl, p) {
+  if (!sl) return null
+  const stairs = sl.stairs && sl.stairs.length ? sl.stairs : [sl.aMid]
+  let bestA = stairs[0], bestPt = mtPt(sl.rIn - 28, bestA), bd = Infinity
+  for (let i = 0; i < stairs.length; i++) {
+    const aSt = stairs[i], sp = mtPt(sl.rIn - 28, aSt)
+    const d = Math.hypot(p.x - sp.x, p.y - sp.y)
+    if (d < bd) { bd = d; bestA = aSt; bestPt = sp }
+  }
+  return { aStair: bestA, streetPt: bestPt, topPt: mtPt(sl.rIn + 6, bestA) }
 }
 
 // Verify an unbroken walkable parapet path (built walls + tight joins + active arched bridges) from aFrom to aTo!
@@ -308,19 +355,20 @@ function mtCanWalkParapet(wallIdx, aFrom, aTo) {
 
 // Pick a walkable parapet or gently arched archway point from screen-world raw pointer coordinates!
 function hitParapetPoint(rawPt) {
-  if (!rawPt || Math.abs(rawPt.x - MT.x) > 860 || Math.abs(rawPt.y - MT.y) > 960) return null
+  if (!rawPt || Math.abs(rawPt.x - MT.x) > 880 || Math.abs(rawPt.y - MT.y) > 980) return null
   for (let wi = 2; wi >= 0; wi--) {
     const tier = MT_WALLS[wi]
-    const rWalk = (tier.rIn + tier.rOut) * 0.5 - 5
-    // Test gently raised archway crown height first, then standard wall walkway height
+    const rMid = (tier.rIn + tier.rOut) * 0.5
+    const halfW = (tier.rOut - tier.rIn) * 0.5 + 10
     for (const lift of [tier.wallTop + 12, tier.wallTop]) {
       const cand = { x: rawPt.x, y: rawPt.y + lift }
       const pol = mtPolar(cand)
-      if (Math.abs(pol.r - rWalk) > 28) continue
-      const info = mtWallWalkInfoAt(wi, pol.a)
+      if (Math.abs(pol.r - rMid) > halfW) continue
+      const lane = wi === 0 ? clamp(pol.r - (rMid - 2), -18, 14) : 0
+      const info = mtWallWalkInfoAt(wi, pol.a, lane)
       if (info.ok) {
         const pt = mtPt(info.rWalk, pol.a)
-        return { wallIdx: wi, a: pol.a, elev: info.elev, rWalk: info.rWalk, wallUnit: info.wallUnit, archSlot: info.archSlot, x: pt.x, y: pt.y }
+        return { wallIdx: wi, a: pol.a, lane, elev: info.elev, rWalk: info.rWalk, wallUnit: info.wallUnit, archSlot: info.archSlot, x: pt.x, y: pt.y }
       }
     }
   }
@@ -455,8 +503,8 @@ function mtElevationAt(p) {
   if (r <= 376) return 118 + (376 - r) / 36 * 76
   if (r <= 522) return 118
   if (r <= 562) return 38 + (562 - r) / 40 * 80
-  if (r <= 718) return 38
-  if (r <= 774) return (774 - r) / 56 * 38
+  if (r <= 696) return 38
+  if (r <= 774) return (774 - r) / 78 * 38
   return 0
 }
 
@@ -523,7 +571,7 @@ function mtValidBuildSpot(p, k) {
     const { along, across } = mtProwCoords(p)
     if (along >= 95 && along <= 575 && Math.abs(across) <= mtProwHalfW(along) + 52) return false
     const pad = D[k][1] > 140 ? 22 : 14
-    const onL1 = r >= 570 + pad && r <= 712 - pad
+    const onL1 = r >= 570 + pad && r <= 692 - pad
     const onL2 = r >= 384 + pad && r <= 516 - pad
     const onL3 = r >= 212 + pad && r <= 334 - pad
     return onL1 || onL2 || onL3
@@ -1187,8 +1235,9 @@ function drawWallAndTrebGuides() {
     }
   }
 
-  // D) Selected Archers / Gondor Heroes (WALL_MOUNTABLE): subtly shimmer walkable wall battlements & arched bridges!
-  if (activeSide === 'gondor' && !mode && typeof WALL_MOUNTABLE !== 'undefined' && sel.some(u => WALL_MOUNTABLE.has(u.k) && !u.enemy)) {
+  // D) Selected wall-capable troops (Gondor Soldiers, Pikemen, Archers & Heroes, or Mordor troops on walls):
+  // subtly shimmer walkable wide wall battlements & arched bridges!
+  if (!mode && typeof WALL_WALKABLE !== 'undefined' && sel.some(u => WALL_WALKABLE.has(u.k) && isOwned(u, activeSide) && (activeSide === 'gondor' || u.mountedWallId || inMinasTirithCity(u)))) {
     for (const u of units) {
       if (u.k !== 37 || u.build || u.h <= 0) continue
       const sl = wallSlotById(u.wallSlotId); if (!sl) continue
@@ -1290,6 +1339,8 @@ function drawWhiteTreeOfGondor() {
   const wy = MT.y + Math.sin(MT.prowAng) * al * MT.ry
   const sy = wy - elev
   const h = 104, w = h * (mtArt.whiteTree.naturalWidth / mtArt.whiteTree.naturalHeight)
+  const burning = typeof whiteTreeFire !== 'undefined' && whiteTreeFire?.active && whiteTreeFire.intensity > 0.02
+  const inten = burning ? whiteTreeFire.intensity : 0
   c.save()
   // Soft dappled ESE cast shadow across the fountain water, marble cross & courtyard grass
   c.fillStyle = 'rgba(18, 26, 30, 0.30)'
@@ -1300,8 +1351,70 @@ function drawWhiteTreeOfGondor() {
   c.beginPath()
   c.ellipse(wx + 3, sy + 2.5, 12.5, 6, 0, 0, Math.PI * 2)
   c.fill()
+  // Warm firelight reflection illuminating the Fountain water, grass & white marble circle when burning!
+  if (burning && typeof drawCachedGlow === 'function') {
+    const gPulse = (0.84 + 0.16 * Math.sin(t * 14 + 0.7)) * inten
+    c.save()
+    c.globalCompositeOperation = 'lighter'
+    c.globalAlpha = 0.42 * gPulse
+    drawCachedGlow(c, wx, sy + 2, 74 * (0.7 + 0.3 * gPulse), '#ff5a10', '#ffe694')
+    c.restore()
+  }
   // Grounded White Tree of Gondor rising cleanly out of the central planter island (roots sit at sy + 8)
   paintSprite(c, mtArt.whiteTree, wx - w * 0.5, sy - h + 9, w, h)
+  // Animated roaring flames engulfing the White Tree's white boughs & canopy when Minas Tirith burns!
+  if (burning && typeof getVfxSprites === 'function') {
+    const vfx = getVfxSprites()
+    const pulse = (0.86 + 0.14 * Math.sin(t * 16.5)) * inten
+    // Subtle dark-charred ember shading along the burning trunk & lower boughs
+    c.save()
+    c.globalCompositeOperation = 'source-over'
+    c.globalAlpha = 0.34 * inten
+    const cg = c.createRadialGradient(wx, sy - h * 0.46, 6, wx, sy - h * 0.48, w * 0.52)
+    cg.addColorStop(0, 'rgba(26, 12, 8, 0.85)')
+    cg.addColorStop(0.65, 'rgba(32, 16, 10, 0.55)')
+    cg.addColorStop(1, 'rgba(20, 10, 6, 0)')
+    c.fillStyle = cg
+    c.beginPath()
+    c.ellipse(wx, sy - h * 0.48, w * 0.46, h * 0.46, 0, 0, Math.PI * 2)
+    c.fill()
+    c.restore()
+
+    c.save()
+    c.globalCompositeOperation = 'lighter'
+    // Bright incandescent fiery crown aura
+    if (typeof drawCachedGlow === 'function') {
+      c.globalAlpha = 0.68 * pulse
+      drawCachedGlow(c, wx, sy - h * 0.54, h * 0.72 * (0.75 + 0.25 * pulse), '#ff520e', '#fff4b8')
+    }
+    // 9 organic animated flames licking up the gnarled trunk, spreading limbs & crowning boughs!
+    const tongues = [
+      [-0.04, 0.24, 0.44, 0.28],
+      [ 0.06, 0.30, 0.48, 0.30],
+      [-0.26, 0.46, 0.52, 0.32],
+      [ 0.24, 0.44, 0.50, 0.31],
+      [-0.14, 0.58, 0.60, 0.36],
+      [ 0.14, 0.56, 0.58, 0.35],
+      [ 0.00, 0.64, 0.68, 0.38],
+      [-0.32, 0.62, 0.46, 0.28],
+      [ 0.30, 0.60, 0.45, 0.28]
+    ]
+    for (let i = 0; i < tongues.length; i++) {
+      const [oxf, oyf, lenF, widF] = tongues[i]
+      const sway = Math.sin(t * (10.5 + (i % 4) * 2.6) + i * 1.85)
+      const fx = wx + oxf * w + sway * 3.2
+      const fy = sy - oyf * h
+      const flLen = h * lenF * (0.84 + 0.22 * Math.abs(sway)) * (0.55 + 0.45 * inten)
+      const flWid = w * widF * (0.82 + 0.18 * Math.cos(t * 13 + i)) * (0.60 + 0.40 * inten)
+      c.save()
+      c.translate(fx, fy)
+      c.rotate(-Math.PI * 0.5 - 0.12 + sway * 0.18)
+      c.globalAlpha = (0.78 + 0.14 * Math.cos(t * 19 + i)) * inten
+      c.drawImage(vfx.flame, -flLen * 0.16, -flWid * 0.5, flLen, flWid)
+      c.restore()
+    }
+    c.restore()
+  }
   c.restore()
 }
 function drawOsgiliathRuin(r) {

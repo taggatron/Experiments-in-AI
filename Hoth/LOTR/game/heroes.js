@@ -107,6 +107,9 @@ function startBaseUpgrade(side, silent = false) {
   const nextLvl = st.baseLevel + 1, cfg = baseUpgradeConfig(side, nextLvl)
   if (!paySide(side, cfg.gold, cfg.iron, silent)) return false
   st.upgrade = { target: nextLvl, left: cfg.time, total: cfg.time }
+  if (side === 'gondor' && nextLvl === 4 && typeof triggerDenethorSpireRun === 'function') {
+    triggerDenethorSpireRun()
+  }
   if (!silent && side === activeSide) say(D[hq.k][0] + ' upgrading to Level ' + nextLvl + '...')
   if (typeof SFX !== 'undefined' && side === activeSide) SFX.ui('queue', { side })
   cache = ''
