@@ -200,9 +200,28 @@
       noiseBurst(.36, 980, 1.4, .28 * a)
       tone(62, .45, 'triangle', .24 * a, 28, null, .16)
     },
+    balrog(kind, x, y) {
+      if (!gate('balrog' + kind, 240)) return
+      const a = atten(x, y)
+      if (kind === 'emerge') {
+        // Seismic subterranean magma rumble + demonic Balrog roar!
+        tone(52, 1.55, 'sawtooth', .36 * a, 24)
+        tone(78, 1.35, 'sawtooth', .24 * a, 42, null, .10)
+        noiseBurst(1.45, 340, .85, .36 * a, 'lowpass')
+        noiseBurst(.85, 1150, 1.4, .22 * a, 'bandpass', .18)
+      } else {
+        tone(68, .65, 'sawtooth', .28 * a, 34)
+        noiseBurst(.55, 580, 1.0, .24 * a)
+      }
+    },
     heroPower(k, x, y) {
       const a = atten(x, y)
-      if (k === 36) { // Gandalf: Radiant Blinding Light of Valinor choir & thunder!
+      if (k === 41) { // Balrog: Blazing Fire Whip crack + roaring inferno lash!
+        tone(96, .78, 'sawtooth', .34 * a, 30)
+        noiseBurst(.26, 2600, 1.8, .34 * a, 'bandpass', .08) // Sonic whip crack!
+        noiseBurst(1.15, 680, .9, .32 * a, 'lowpass', .14)   // Roaring fire surge!
+        tone(140, .42, 'triangle', .22 * a, 48, null, .10)
+      } else if (k === 36) { // Gandalf: Radiant Blinding Light of Valinor choir & thunder!
         tone(440, 1.25, 'sine', .22 * a, 659.2); tone(659.2, 1.25, 'triangle', .18 * a, 880, null, .06)
         tone(880, 1.2, 'sine', .16 * a, 1318.5, null, .12); noiseBurst(1.1, 2200, 1.8, .22 * a)
       } else if (k === 33) { // Aragorn: ghostly Army of the Dead chord
@@ -232,8 +251,9 @@
     },
     footstep(u, x, y) {
       if (!gate('step' + u.k, 160)) return
-      const a = atten(x, y) * (u.k === 28 || u.k === 29 ? .9 : .38)
-      tone(u.k === 28 || u.k === 29 ? 54 : 110, .14, 'sine', .22 * a, 28)
+      const heavy = u.k === 28 || u.k === 29 || u.k === 41
+      const a = atten(x, y) * (heavy ? .9 : .38)
+      tone(heavy ? 54 : 110, .14, 'sine', .22 * a, 28)
     },
     gate(opening, x, y) {
       if (!gate('greatgate', 480)) return

@@ -2,7 +2,7 @@
 const motionMem = new WeakMap()
 const footStride = new Map([
   [16,33], [17,26], [18,32], [19,31], [22,33], [23,31], [24,32],
-  [25,31], [26,30], [31,31], [32,29], [33,31], [34,35], [39,38]
+  [25,31], [26,30], [31,31], [32,29], [33,31], [34,35], [39,38], [41,44]
 ])
 
 function movementWeight(u, simT) {
@@ -86,6 +86,7 @@ function paintGroundGait(ctx, k, source, walk, phase, w, h) {
 
 const sauronPoses = [art[39], img('sauron_lift.webp'), img('sauron_strike.webp'), img('sauron_follow.webp')]
 const sauronStartSheet = img('sauron_start.webp'), sauronStopSheet = img('sauron_stop.webp')
+const balrogWhipSheet = img('balrog_whip.webp')
 
 function paintSauronTransition(ctx, sheet, u, x, y, w, h) {
   if (!sheet?.naturalWidth) return false
@@ -238,6 +239,64 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
       ctx.globalCompositeOperation = 'lighter'
       ctx.globalAlpha = .78 * rp
       drawCachedGlow(ctx, w * .33 + ringOffX, -h * .43, (5.8 + 1.5 * rp) * (w / 92), '#ff9c28', '#fff4b8')
+      ctx.restore()
+    }
+    ctx.restore(); return
+  }
+  if (k === 41) {
+    // BALROG (Flame of Udûn): rigid articulated digitigrade stride + beating shadow wings + Flame Broadsword cleave + Fire Whip cast!
+    const pose = u.weaponPose
+    const beat = pose ? (simT - pose.start) / pose.duration : -1
+    const swinging = beat >= 0 && beat < 1
+    const whipAge = simT - (u.whipCastStart ?? -10)
+    const whipping = whipAge >= 0 && whipAge < 1.05
+    const walk = movementWeight(u, simT)
+    const gait = (u.stride || 0) / 44 + u.id * .137
+    const drawBalrog = () => {
+      if (whipping && balrogWhipSheet.naturalWidth) {
+        const wf = Math.round(clamp(whipAge / 1.05, 0, 1) * 11)
+        const sw = balrogWhipSheet.width / 6, sh = balrogWhipSheet.height / 2
+        ctx.drawImage(balrogWhipSheet, (wf % 6) * sw, Math.floor(wf / 6) * sh, sw, sh,
+          -w * 1.15, -h * 1.30, w * 2.30, h * 1.60)
+      } else if (u.emerge && u.emerge.prog < 0.72 && balrogWhipSheet.naturalWidth) {
+        // Dramatic wings-flared volcanic roar pose while rising vertically out of the Fiery Chasm!
+        const ef = Math.round(2 + 2.4 * Math.sin(clamp(u.emerge.prog / 0.72, 0, 1) * Math.PI))
+        const sw = balrogWhipSheet.width / 6, sh = balrogWhipSheet.height / 2
+        ctx.drawImage(balrogWhipSheet, (ef % 6) * sw, Math.floor(ef / 6) * sh, sw, sh,
+          -w * 1.15, -h * 1.30, w * 2.30, h * 1.60)
+      } else if (swinging) {
+        paintMotionFrame(ctx, 41, beat, -w / 2, -h, w, h, true)
+      } else {
+        paintGroundGait(ctx, 41, a, walk, gait, w, h)
+      }
+    }
+    drawBalrog()
+    if (u.flash > .45) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= .34 * Math.min(1, u.flash)
+      drawBalrog(); ctx.restore()
+    }
+    // Live flickering volcanic crown-mane fire, molten furnace chest heart & blazing broadsword ember pulse!
+    if (typeof drawCachedGlow === 'function') {
+      const flk = .80 + .20 * Math.sin(simT * 13 + u.id) + .10 * Math.cos(simT * 21 + u.id * 1.7)
+      ctx.save()
+      ctx.globalCompositeOperation = 'lighter'
+      // Crown mane roar
+      ctx.globalAlpha = .42 * flk
+      drawCachedGlow(ctx, w * .01, -h * .76, w * .26 * flk, '#ff5c10', '#fff4ba')
+      // Molten chest furnace fissures
+      ctx.globalAlpha = .30 * flk
+      drawCachedGlow(ctx, w * .02, -h * .50, w * .18 * flk, '#ff480c', '#ffe290')
+      // Blazing broadsword tip aura (when not overhead mid-cleave)
+      if (!swinging && !whipping) {
+        ctx.globalAlpha = .36 * flk
+        drawCachedGlow(ctx, -w * .36, -h * .56, w * .22 * flk, '#ff6814', '#fff6c4')
+      }
+      // Blazing Fire Whip hand plasma flare during whip cast!
+      if (whipping) {
+        const wf = Math.sin(clamp(whipAge / 1.05, 0, 1) * Math.PI)
+        ctx.globalAlpha = .82 * wf
+        drawCachedGlow(ctx, w * .26, -h * .44, w * .34 * wf, '#ff5210', '#fff9d6')
+      }
       ctx.restore()
     }
     ctx.restore(); return

@@ -129,6 +129,14 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
 #routes button:disabled{color:#a4b0ba;border-color:#475661;cursor:default;background:#1c242c}
 #tradeTotal{border-top:1px solid var(--edge);padding-top:13px}
 #following:not([hidden]){display:block;font-size:13px;margin-top:6px;color:#ffe0a4}
+#loader{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(circle at 50% 42%,#2c1714 0%,#140b0c 58%,#090608 100%);color:#f6ebd6;transition:opacity .32s ease;pointer-events:all}
+#loader.done{opacity:0;pointer-events:none}
+#loader[hidden]{display:none}
+#loader h2{font:bold 26px Georgia,'Palatino Linotype',serif;letter-spacing:2.4px;text-transform:uppercase;color:#ffd8a6;text-shadow:0 2px 18px #ff5c1844;margin:4px 0 0}
+#loader .loadSub{font:bold 11.5px Arial;letter-spacing:2px;text-transform:uppercase;color:#e6a862}
+#loadBarWrap{width:min(380px,80vw);height:10px;background:#0e0809;border:1px solid #9c5234;border-radius:5px;overflow:hidden;box-shadow:0 0 18px #ff4c1428,inset 0 1px 4px #000}
+#loadFill{height:100%;width:0%;background:linear-gradient(90deg,#c93e12,#ff8528 65%,#ffe28a);box-shadow:0 0 12px #ff7822aa;transition:width .08s linear}
+#loadStatus{font:12.5px 'Trebuchet MS',Arial,sans-serif;color:#d6c2ac;letter-spacing:.4px}
 @media(max-width:1120px){#modeSwitch button{padding:4px 6px;font-size:10px}}
 @media(max-width:970px){#portrait,header small{display:none}footer{gap:10px;padding:8px}#map{width:165px}#info{width:165px}section{padding-left:10px}header{gap:6px;padding:6px}#stock{gap:12px}}
 @media(max-width:720px){body{--dock:138px}h1,#time,#info label,#details,header>svg,#modeSwitch{display:none}#stock b{font-size:14px;gap:2px}#stock svg{width:18px}#map{position:absolute;right:8px;top:-100px;width:130px;height:90px}#zoom{bottom:calc(var(--dock) + 109px);right:8px}aside{left:8px;top:69px;padding:6px 10px}aside h2,#info h2{font-size:16px}#info{width:26%}button.card{min-width:74px;width:82px;font-size:11px}.card :is(img,canvas){height:40px}#actions{overflow:auto;gap:4px}section{min-width:0}#notice{bottom:calc(var(--dock) + 105px)}}
@@ -174,6 +182,18 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
   <button id="in" title="Zoom in">+</button>
 </div>
 <div id="notice" hidden></div>
+<div id="loader" role="status" aria-live="polite">
+  <svg width="74" height="74" viewBox="0 0 100 100" aria-hidden="true">
+    <circle cx="50" cy="50" r="46" fill="#180a0b" stroke="#ff8234" stroke-width="3.5"/>
+    <path d="M12 50Q50 14 88 50Q50 86 12 50Z" fill="#e84214"/>
+    <path d="M24 50Q50 26 76 50Q50 74 24 50Z" fill="#ffb838"/>
+    <ellipse cx="50" cy="50" rx="6" ry="22" fill="#140607"/>
+  </svg>
+  <h2>Battle of Minas Tirith</h2>
+  <div class="loadSub">Forging the Pelennor Fields</div>
+  <div id="loadBarWrap"><div id="loadFill"></div></div>
+  <div id="loadStatus">Preparing battlefield terrain… 0%</div>
+</div>
 <footer>
   <canvas id="map" width="420" height="240" title="Click to centre camera"></canvas>
   <canvas id="portrait" width="260" height="244" aria-hidden="true"></canvas>

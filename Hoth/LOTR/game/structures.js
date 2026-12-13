@@ -30,15 +30,16 @@ function structureFX(c, u, x, y, w, h, t) {
 
   function tierBadge(lvl, dark) {
     if (lvl < 2) return
+    const isMax = lvl >= (dark ? 4 : 3)
     c.save(); c.globalAlpha = alpha * .95
     const bx = w * .5, by = h * .05
-    c.fillStyle = dark ? '#2a1210ee' : '#122234ee'
-    c.strokeStyle = lvl === 3 ? '#ffd866' : dark ? '#ff7c3a' : '#82dcff'
-    c.lineWidth = 1.6
-    c.beginPath(); c.roundRect(bx - 26, by - 10, 52, 18, 4); c.fill(); c.stroke()
-    c.fillStyle = lvl === 3 ? '#ffe88a' : '#fff'
+    c.fillStyle = lvl === 4 ? '#380e08f0' : dark ? '#2a1210ee' : '#122234ee'
+    c.strokeStyle = lvl === 4 ? '#ff6420' : isMax ? '#ffd866' : dark ? '#ff7c3a' : '#82dcff'
+    c.lineWidth = lvl === 4 ? 2.1 : 1.6
+    c.beginPath(); c.roundRect(bx - 28, by - 10, 56, 18, 4); c.fill(); c.stroke()
+    c.fillStyle = isMax ? '#ffe88a' : '#fff'
     c.font = 'bold 10px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'
-    c.fillText('LV ' + lvl + (lvl === 3 ? ' ★' : ''), bx, by - 1)
+    c.fillText('LV ' + lvl + (isMax ? ' ★' : ''), bx, by - 1)
     c.restore()
   }
 
@@ -70,6 +71,7 @@ function structureFX(c, u, x, y, w, h, t) {
     const lvl = eco.mordor.baseLevel
     if (lvl >= 2) flame(.50, .48, .28, '#ff4818', .15)
     if (lvl >= 3) flame(.50, .35, .24, '#ffaa34', .20)
+    if (lvl >= 4) flame(.50, .30, .34, '#ff4e14', .28)
     tierBadge(lvl, true)
   } else if (k === 11) {
     // Nazgûl Aerie (Dark Spire): blazing lidless Eye-fire crown!
@@ -90,6 +92,18 @@ function structureFX(c, u, x, y, w, h, t) {
     // Dark Forge molten brazier
     flame(.50, .46, .28, '#ff5514', .88)
     plume(.50, .34, true)
+  } else if (k === 40) {
+    // Fiery Chasm of Udûn: crisp molten abyss glow preserving pit chains/cracks, blazing braziers & volcanic smoke!
+    const erupting = (u.emergeUntil || 0) > t
+    const boost = erupting ? 1.32 : 1.0
+    flame(.50, .60, .24 * boost, '#ff5410', erupting ? .56 : .38)
+    flame(.49, .64, .14 * boost, '#ffaa28', erupting ? .60 : .42)
+    // Iron gate braziers & lava falls along upper rim
+    flame(.28, .26, .065, '#ff7218', .66)
+    flame(.70, .25, .075, '#ff7218', .70)
+    flame(.87, .32, .055, '#ff6818', .58)
+    plume(.50, .46, true)
+    if (erupting) plume(.46, .52, true)
   }
 
   // Watchtower Flaming Volley active halo!

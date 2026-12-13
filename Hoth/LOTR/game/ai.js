@@ -30,7 +30,7 @@ function findClearBuildSpot(anchor, k, minR = 160, maxR = 520, mustBeInCity = fa
 }
 
 function tickHeroAI(side) {
-  const heroes = units.filter(u => isHero(u) && unitSide(u) === side && u.h > 0 && !u.stun)
+  const heroes = units.filter(u => isHero(u) && unitSide(u) === side && u.h > 0 && !u.stun && !u.emerge)
   const foes = units.filter(u => u.h > 0 && u.k !== 8 && unitSide(u) !== side)
   if (!heroes.length || !foes.length) return
   for (const h of heroes) {
@@ -41,7 +41,10 @@ function tickHeroAI(side) {
       if (dist(h, f) > info.range) continue
       let score = 0
       for (const e of foes) if (dist(e, f) <= info.radius) {
-        score += (h.k === 36 && (e.k === 30 || e.k === 35)) ? 5 : isHero(e) ? 3 : (e.k === 28 || e.k === 29) ? 3 : 1
+        score += (h.k === 36 && e.k === 41) ? 6
+          : (h.k === 36 && (e.k === 30 || e.k === 35)) ? 5
+          : (h.k === 41 && !D[e.k][3]) ? 3
+          : isHero(e) ? 3 : (e.k === 28 || e.k === 29) ? 3 : 1
       }
       if (score > bestScore) { bestScore = score; best = f }
     }
@@ -216,13 +219,24 @@ function tickMordorAI() {
       if (spot && pay(15, 'mordor', true)) {
         const b = add(15, spot.x, spot.y); b.build = D[15][8]; assignBuild(pioneers[0], b, false)
       }
+    } else if (eco.mordor.baseLevel >= 3 && !mUnits.some(u => u.k === 40) && eco.mordor.cash >= D[40][6] + 60 && eco.mordor.metal >= D[40][7] + 30) {
+      // Once Mordor reaches Lv 3, construct the Fiery Chasm to unlock Level 4 & the Balrog!
+      const spot = findClearBuildSpot(camp, 40, 210, 440)
+      if (spot && pay(40, 'mordor', true)) {
+        const b = add(40, spot.x, spot.y); b.build = D[40][8]; assignBuild(pioneers[0], b, false)
+      }
     }
   }
 
-  // 3. Upgrade Mordor War Camp Lv2/Lv3 & summon Gothmog & Witch-king of Angmar!
-  if (camp && !eco.mordor.upgrade && eco.mordor.baseLevel < 3) {
+  // 3. Upgrade Mordor War Camp Lv2/Lv3/Lv4 (requires Fiery Chasm for Lv4!) & summon Gothmog, Witch-king & Balrog!
+  const chasm = typeof mordorChasm === 'function' ? mordorChasm() : null
+  if (camp && !eco.mordor.upgrade && eco.mordor.baseLevel < 4) {
     const nxt = eco.mordor.baseLevel + 1, cfg = BASE_UPGRADES[nxt]
-    if (eco.mordor.cash >= cfg.gold + 80 && eco.mordor.metal >= cfg.iron + 40) startBaseUpgrade('mordor', true)
+    const reqOk = !cfg.reqBuilding || !!chasm
+    if (reqOk && eco.mordor.cash >= cfg.gold + 80 && eco.mordor.metal >= cfg.iron + 40) startBaseUpgrade('mordor', true)
+  }
+  if (chasm && !chasm.queue.length && eco.mordor.baseLevel >= 4 && !canTrainHero('mordor', 41) && eco.mordor.cash >= D[41][6] && eco.mordor.metal >= D[41][7]) {
+    train(41, chasm, 'mordor', true)
   }
   if (camp && !camp.queue.length) {
     if (pioneers.length < 2) train(22, camp, 'mordor', true)

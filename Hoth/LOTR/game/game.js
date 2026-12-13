@@ -3,7 +3,8 @@ const MW = 7200, MH = 4000, mx = 420 / MW, my = 240 / MH
 const $ = id => document.getElementById(id)
 const field = $('field'), c = field.getContext('2d', { alpha: false }), m = $('map').getContext('2d', { alpha: false })
 const img = src => Object.assign(new Image(), { src: typeof embeddedArt === 'undefined' ? src : embeddedArt[src] })
-const art = Array.from({ length: 40 }, (_, i) => img(i + '.png'))
+const art = Array.from({ length: 42 }, (_, i) => img(i + '.png'))
+const chasmFrontRimArt = img('chasm_front_rim.png')
 const eagleArt = img('eagle.png'), wagonArt = img('wagon.png'), corsairArt = img('corsair.png'), ironIconArt = img('iron-ingot.png')
 
 // Unit & Building Database D[k]:
@@ -55,11 +56,14 @@ const D = [
   // Minas Tirith Fortifications (37..38)
   ['Minas Tirith Wall',    136, 1150,  0,   0,  0,  85,  55,  8],  // 37 Curved Tier Battlement Wall (Archers can mount!)
   ['Wall Trebuchet',        96,  580,  0, 580, 92, 195, 115, 11],  // 38 Wall-Mounted Counterweight Trebuchet (Needs Siege Workshop!)
-  ['Sauron', 92, 4200, 53, 76, 480, 0, 0, 0]
+  ['Sauron', 92, 4200, 53, 76, 480, 0, 0, 0],                      // 39
+  // Tier IV Shadow & Flame (40..41)
+  ['Fiery Chasm',          216, 1550,  0,   0,   0, 260, 145, 14], // 40 Required for Mordor Lv 4 · Summons Balrog!
+  ['Balrog',               124, 2200, 56,  86, 140, 520, 260, 14]  // 41 Mordor Lv 4 Hero · Emerges from Chasm · Fire Whip [Q]
 ]
 
-const MORDOR_TYPES = new Set([9, 10, 11, 12, 13, 14, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 39])
-const HERO_TYPES = new Set([31, 32, 33, 34, 35, 36])
+const MORDOR_TYPES = new Set([9, 10, 11, 12, 13, 14, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 39, 40, 41])
+const HERO_TYPES = new Set([31, 32, 33, 34, 35, 36, 41])
 const GOOD_CITY_BUILDINGS = new Set([3, 4, 5, 6, 7])
 const RANGED_TYPES = new Set([1, 2, 14, 19, 21, 25, 27, 32, 36, 38])
 const CAVALRY_TYPES = new Set([20])
@@ -72,7 +76,7 @@ const isFlying = u => !!u && u.k === 30
 const unitSide = u => !u ? 'neutral' : u.k === 8 ? 'neutral' : u.enemy ? 'mordor' : 'gondor'
 const isOwned = (u, side = activeSide) => !!u && unitSide(u) === side
 const isHostile = (a, b) => !!a && !!b && a.k !== 8 && b.k !== 8 && a.enemy !== b.enemy
-const buildingMode = () => ['1', '2', '3', '4', '5', '6', '7', '11', '12', '13', '14', '15', '37', '38'].includes(mode)
+const buildingMode = () => ['1', '2', '3', '4', '5', '6', '7', '11', '12', '13', '14', '15', '37', '38', '40'].includes(mode)
 const bargeDropMode = () => mode === 'barge'
 const powerMode = () => mode === 'power'
 
@@ -112,6 +116,7 @@ const clock = v => String(Math.floor(Math.max(0, v) / 60)).padStart(2, '0') + ':
 const citadel = () => units.find(u => u.k === 0 && u.h > 0)
 const greatGates = () => units.filter(u => u.k === 1 && !u.build && u.h > 0)
 const mordorCamp = () => units.find(u => u.k === 10 && u.h > 0 && !u.build)
+const mordorChasm = () => units.find(u => u.k === 40 && u.h > 0 && !u.build)
 const mordorHQ = () => mordorCamp() || units.find(u => u.k === 9 && u.h > 0) || units.find(u => u.k === 10 && u.h > 0)
 const darkForges = () => units.filter(u => u.k === 15 && !u.build && u.h > 0)
 const factionBase = side => side === 'mordor' ? mordorHQ() : citadel()
@@ -121,7 +126,7 @@ function maxHp(u) {
   if (!u) return 1
   if (u.k === 0 || u.k === 10) {
     const lvl = eco[unitSide(u)].baseLevel || 1
-    return D[u.k][2] + (lvl >= 2 ? 550 : 0) + (lvl >= 3 ? 800 : 0)
+    return D[u.k][2] + (lvl >= 2 ? 550 : 0) + (lvl >= 3 ? 800 : 0) + (lvl >= 4 ? 1100 : 0)
   }
   if (u.k === 37) return u.wallLvl === 1 ? 1350 : 1100
   if (u.k === 2 && u.wallTowerSlotId) return 700
@@ -132,7 +137,7 @@ function add(k, x, y) {
   const enemy = MORDOR_TYPES.has(k)
   const u = { id: ++uid, k, x, y, h: D[k][2], enemy, cd: 0, facing: enemy ? 2.75 : .42, stride: 0, flash: 0 }
   if (k === 0 || k === 10) u.h = maxHp(u)
-  if ([0, 3, 4, 5, 6, 10, 11, 12, 13].includes(k)) u.queue = []
+  if ([0, 3, 4, 5, 6, 10, 11, 12, 13, 40].includes(k)) u.queue = []
   if (k === 28) u.cargo = []
   units.push(u)
   _unitMap.set(u.id, u)
@@ -325,6 +330,7 @@ function setupBattlefield(newMode = 'mordor') {
   if (typeof debris !== 'undefined') debris.length = 0
   if (typeof explosions !== 'undefined') explosions.length = 0
   if (typeof craters !== 'undefined') craters.length = 0
+  if (typeof ashPiles !== 'undefined') ashPiles.length = 0
   if (typeof deathFalls !== 'undefined') deathFalls.length = 0
   if (typeof resetRagdolls === 'function') resetRagdolls()
   if (typeof resetTrade === 'function') resetTrade()
@@ -402,6 +408,7 @@ function setupBattlefield(newMode = 'mordor') {
 }
 
 function startMatch(newMode) {
+  ensureGroundPrebakedSync()
   cheatPrefix = ''
   if ($('panel')?.open) $('panel').close()
   if (typeof board !== 'undefined' && board?.open) board.close()
@@ -479,7 +486,8 @@ function cap(side = activeSide) {
   const pits = units.filter(u => u.k === 12 && !u.build && u.h > 0).length
   const foundries = units.filter(u => u.k === 13 && !u.build && u.h > 0).length
   const forges = units.filter(u => u.k === 15 && !u.build && u.h > 0).length
-  return (hasCamp ? 18 : hasBarge ? 14 : 10) + pits * 10 + foundries * 8 + forges * 8 + lvlBonus
+  const chasms = units.filter(u => u.k === 40 && !u.build && u.h > 0).length
+  return (hasCamp ? 18 : hasBarge ? 14 : 10) + pits * 10 + foundries * 8 + forges * 8 + chasms * 4 + lvlBonus
 }
 
 function say(v) { $('notice').textContent = v; $('notice').hidden = false; clearTimeout(toast); toast = setTimeout(() => $('notice').hidden = true, 3000) }
@@ -515,10 +523,11 @@ function producesUnit(bk, uk) {
   if (bk === 4) return [19].includes(uk)
   if (bk === 5) return [20].includes(uk)
   if (bk === 6) return [21].includes(uk)
-  if (bk === 10) return [22, 34, 35].includes(uk)
+  if (bk === 10) return [22, 34, 35, 41].includes(uk)
   if (bk === 11) return [30].includes(uk)
   if (bk === 12) return [23, 24, 25].includes(uk)
   if (bk === 13) return [26, 27, 28, 29].includes(uk)
+  if (bk === 40) return uk === 41
   return false
 }
 
@@ -535,18 +544,55 @@ function train(k, source = null, side = activeSide, silent = false) {
     }
     return false
   }
-  const prod = source && source.queue && producesUnit(source.k, k)
-    ? source
-    : units.find(u => unitSide(u) === side && !u.build && u.h > 0 && u.queue && producesUnit(u.k, k))
+  // Balrog (41) ALWAYS summons from the Fiery Chasm so it visibly emerges from the lava pit!
+  let prod = k === 41 ? mordorChasm() : null
+  if (!prod) {
+    prod = source && source.queue && producesUnit(source.k, k)
+      ? source
+      : units.find(u => unitSide(u) === side && !u.build && u.h > 0 && u.queue && producesUnit(u.k, k))
+  }
   if (!prod) { if (!silent && side === activeSide) say('Required production building not found'); return false }
   if (!pay(k, side, silent)) return false
   prod.queue.push({ k, left: D[k][8], sourceId: prod.id })
-  if (!silent && side === activeSide) { say(D[k][0] + ' training...'); if (typeof SFX !== 'undefined') SFX.ui('queue', { side }) }
+  if (!silent && side === activeSide) { say(D[k][0] + (k === 41 ? ' awakening in the Fiery Chasm...' : ' training...')); if (typeof SFX !== 'undefined') SFX.ui('queue', { side }) }
   return true
 }
 
 function spawnFrom(producer, k) {
   const side = unitSide(producer)
+  // Special: Balrog (41) ALWAYS physically emerges vertically out of the completed Fiery Chasm (40)!
+  if (k === 41) {
+    const chasm = producer.k === 40 ? producer : mordorChasm()
+    if (chasm) {
+      const exitPos = accessible({ x: chasm.x - 36, y: chasm.y + 106 })
+      const u = add(41, chasm.x, chasm.y + 6)
+      u.facing = 2.72
+      u.emerge = {
+        start: t, dur: 2.4, prog: 0,
+        chasmId: chasm.id, chasmX: chasm.x, chasmY: chasm.y,
+        exitX: exitPos.x, exitY: exitPos.y,
+        sparkAcc: 0, smokeAcc: 0
+      }
+      chasm.emergeUntil = t + 2.5
+      if (eco[side]?.stats) eco[side].stats.trained++
+      if (typeof heroFX !== 'undefined') {
+        heroFX.push({ type: 'ring', x: chasm.x, y: chasm.y + 10, r: 195, color: '#ff5210', start: t, dur: 1.5 })
+        heroFX.push({ type: 'blast', x: chasm.x, y: chasm.y, r: 135, color: '#ff6a18', start: t, dur: 1.3 })
+      }
+      if (typeof spawnSpark === 'function') {
+        for (let i = 0; i < 24; i++) {
+          const a = Math.random() * 6.283, spd = 30 + Math.random() * 85
+          spawnSpark(chasm.x + (Math.random() - .5) * 46, chasm.y - 12, Math.cos(a) * spd, -65 - Math.random() * 110, 0.55 + Math.random() * .55, 1.8 + Math.random() * 1.4)
+        }
+      }
+      if (side === activeSide) say('The Balrog of Morgoth emerges from the Fiery Chasm!')
+      if (typeof SFX !== 'undefined') {
+        if (SFX.balrog) SFX.balrog('emerge', chasm.x, chasm.y)
+        else SFX.ui('hero_spawn', { side })
+      }
+      return u
+    }
+  }
   let pos
   if (producer.k === 0) {
     // Spawn on the Level 4 Summit Court of the Fountain (right beside the Citadel Stairway & Prow!)
@@ -595,7 +641,7 @@ function incomeRates(side) {
   const lvl = eco[side].baseLevel || 1
   const hasHQ = side === 'gondor' ? !!citadel() : !!mordorHQ()
   if (!hasHQ) return { cash: 0, metal: 0 }
-  return { cash: lvl === 3 ? 5.2 : lvl === 2 ? 3.5 : 2.3, metal: lvl === 3 ? 1.5 : lvl === 2 ? .95 : .55 }
+  return { cash: lvl >= 4 ? 6.6 : lvl === 3 ? 5.2 : lvl === 2 ? 3.5 : 2.3, metal: lvl >= 4 ? 2.0 : lvl === 3 ? 1.5 : lvl === 2 ? .95 : .55 }
 }
 
 function tickQueues(dt) {
@@ -622,9 +668,10 @@ function dealDamage(attacker, target, rawAmt, options) {
   // Riders of Rohan (20) deal 1.6x vs Archers & Siege Ballistas + Lance Charge burst!
   if (ak === 20 && (tk === 25 || tk === 27 || tk === 19 || tk === 21)) amt *= 1.6
   if (ak === 20 && attacker.chargeReady) { amt *= 1.65; attacker.chargeReady = false }
-  // Gandalf the White (36) deals massive smiting bonus damage vs Nazgûl Fellbeasts (2.5x) & Witch-king (2.0x)!
+  // Gandalf the White (36) deals massive smiting bonus damage vs Nazgûl Fellbeasts (2.5x), Witch-king (2.0x) & Balrog (2.8x)!
   if (ak === 36 && tk === 30) amt *= 2.5
   if (ak === 36 && tk === 35) amt *= 2.0
+  if (ak === 36 && tk === 41) amt *= 2.8
   // Legolas (32) deals 1.65x vs Mûmakil, Trolls & Nazgûl!
   if (ak === 32 && (BEAST_TYPES.has(tk) || tk === 30)) amt *= 1.65
   // Gimli (31) deals 1.5x vs Trolls & Mûmakil, takes 40% less damage
@@ -695,6 +742,7 @@ function tick(dt) {
   if (typeof tickHeroFX === 'function') tickHeroFX(dt)
   if (typeof tickProjectiles === 'function') tickProjectiles(dt)
   if (typeof tickExplosions === 'function') tickExplosions(dt)
+  if (typeof tickBurningUnits === 'function') tickBurningUnits(dt)
   if (typeof tickRagdolls === 'function') tickRagdolls(dt)
 
   // Single-pass partition + O(1) hero/structure aura cache for this tick!
@@ -758,6 +806,34 @@ function tick(dt) {
       u.moving = false
       if (u.enemy && !started) continue
       if (u.build || u.transform) continue
+      if (u.emerge) {
+        const em = u.emerge
+        em.prog = clamp((t - em.start) / em.dur, 0, 1)
+        em.sparkAcc = (em.sparkAcc || 0) + dt
+        em.smokeAcc = (em.smokeAcc || 0) + dt
+        if (em.sparkAcc >= 0.045 && typeof spawnSpark === 'function') {
+          em.sparkAcc = 0
+          spawnSpark(em.chasmX + (Math.random() - .5) * 64, em.chasmY - 6, (Math.random() - .5) * 70, -70 - Math.random() * 110, 0.45 + Math.random() * .4, 1.8)
+        }
+        if (em.smokeAcc >= 0.09 && typeof spawnSmokePuff === 'function') {
+          em.smokeAcc = 0
+          spawnSmokePuff(em.chasmX + (Math.random() - .5) * 54, em.chasmY - 12, -10 + (Math.random() - .5) * 24, -36 - Math.random() * 34, 12, 38, 0.95, Math.random() < .45 ? 'warm' : 'dark', 0.60)
+        }
+        if (em.prog < 0.72) {
+          u.x = em.chasmX; u.y = em.chasmY + 6; u.facing = 2.72
+        } else if (em.prog < 1) {
+          const sf = (em.prog - 0.72) / 0.28
+          u.x = em.chasmX + (em.exitX - em.chasmX) * sf
+          u.y = (em.chasmY + 6) + (em.exitY - (em.chasmY + 6)) * sf
+          u.facing = Math.atan2(em.exitY - (em.chasmY + 6), em.exitX - em.chasmX)
+          u.moving = true
+          u.stride = (u.stride || 0) + dt * D[u.k][3] * 1.15
+        } else {
+          u.x = em.exitX; u.y = em.exitY; u.emerge = null; u.moving = false
+        }
+        continue
+      }
+      if (u.fireBurn && !u.fireBurn.isBuilding) speed *= .45
       if (u.stun > 0 || u.boardTarget) { u.weaponPose = null; u.shieldGuard = null; continue }
       if (shieldIsBraced(u, t)) {
         const bearing = u.shieldGuard.bearing
@@ -841,7 +917,7 @@ function tick(dt) {
   const mobileList = []
   for (let i = 0; i < units.length; i++) {
     const a = units[i]
-    if (!D[a.k][3] || a.h <= 0 || a.mountedWallId || a.ragdoll) continue
+    if (!D[a.k][3] || a.h <= 0 || a.mountedWallId || a.ragdoll || a.emerge) continue
     mobileList.push(a)
     _sepInsert(a)
   }
@@ -898,16 +974,18 @@ function tick(dt) {
         }
       }
       recordUnitDestroyed(u)
-      if (!u._ragdolled) {
-        if (u.ragdoll && typeof spawnRagdollFromUnit === 'function') {
-          spawnRagdollFromUnit(u)
-        } else if (typeof spawnDeathFall === 'function') {
-          const src = u._lastHit
-          spawnDeathFall(u, src?.x ?? u.x, src?.y ?? u.y)
+      if (!u._burnedToAsh) {
+        if (!u._ragdolled) {
+          if (u.ragdoll && typeof spawnRagdollFromUnit === 'function') {
+            spawnRagdollFromUnit(u)
+          } else if (typeof spawnDeathFall === 'function') {
+            const src = u._lastHit
+            spawnDeathFall(u, src?.x ?? u.x, src?.y ?? u.y)
+          }
         }
-      }
-      if (!D[u.k][3] || u.k === 28 || u.k === 29 || u.k === 26 || u.k === 21 || u.k === 27) {
-        spawnExplosion(u.x, u.y + terrainOffset(u), clamp(D[u.k][1] * .55, 36, 130), u.k === 29 || u.enemy)
+        if (!D[u.k][3] || u.k === 28 || u.k === 29 || u.k === 26 || u.k === 21 || u.k === 27 || u.k === 41) {
+          spawnExplosion(u.x, u.y + terrainOffset(u), clamp(D[u.k][1] * .55, 36, 130), u.k === 29 || u.k === 41 || u.enemy)
+        }
       }
     }
   }
@@ -928,7 +1006,7 @@ function tick(dt) {
   // Victory & Defeat checks
   const ctAlive = units.some(u => u.k === 0 && u.h > 0)
   const mordorAlive = units.some(u => u.enemy && u.h > 0)
-  const mordorStruct = units.some(u => u.enemy && [9, 10, 11, 12, 13].includes(u.k) && u.h > 0)
+  const mordorStruct = units.some(u => u.enemy && [9, 10, 11, 12, 13, 40].includes(u.k) && u.h > 0)
   if (matchMode === 'mordor') {
     if (!ctAlive) end = 'Minas Tirith has fallen · Victory for Sauron!'
     else if (!landings.length && !mordorStruct && !units.some(u => u.k === 22 && u.h > 0)) end = 'The Siege of Mordor is broken'
@@ -952,7 +1030,7 @@ function tick(dt) {
 const swordCycle = { duration: .72, contact: 14 / 23 }
 const pikeCycle = { duration: .80, contact: 14 / 23 }
 const bowCycle = { duration: .90, contact: 16.5 / 23 }
-const weaponCycles = new Map([[39,{duration:1.2,contact:.56}],[17,swordCycle],[23,swordCycle],[33,swordCycle],
+const weaponCycles = new Map([[39,{duration:1.2,contact:.56}],[41,{duration:1.05,contact:.54}],[17,swordCycle],[23,swordCycle],[33,swordCycle],
   [18,pikeCycle],[24,pikeCycle],[19,bowCycle],[25,bowCycle],[32,{...bowCycle,duration:.64}]])
 
 function attackInRange(u, target, friends, enemies, rate) {
@@ -1193,7 +1271,12 @@ const groundMacro = img('ground_macro.webp'), groundMini = img('ground_mini.webp
 const mindolluinArt = img('mt_mindolluin.webp'), groundPropsArt = img('ground_props.webp')
 const groundLayer = document.createElement('canvas'), groundCtx = groundLayer.getContext('2d')
 const groundPatternMips = [], groundTiles = new Map()
-const groundTilePixels = 384, groundBorder = 2, groundTileLimit = 192
+const groundTilePixels = 384, groundBorder = 2, groundTileLimit = 224
+const groundBaseCols = Math.ceil(MW / groundTilePixels), groundBaseRows = Math.ceil(MH / groundTilePixels)
+const groundBaseTotal = groundBaseCols * groundBaseRows
+const groundBaseD1 = new Array(groundBaseTotal)
+let groundMip05 = null, groundMip025 = null
+let groundPrebakeIdx = 0, groundPrebakeDone = false, groundPending = false, _worldLoading = true
 const GROUND_MASK_W = 72, GROUND_MASK_H = 40
 let groundBiomeBits = null, groundRoadCache = null
 
@@ -1615,44 +1698,268 @@ function makeGroundTile(col, row, density) {
   return tile
 }
 
-function drawGroundDetail(g, rect, scale) {
+function blitGroundTile(g, camera, tile, x, y, span, density) {
+  const left = x * span * camera.a + camera.e, top = y * span * camera.d + camera.f
+  const px = Math.round(left), py = Math.round(top)
+  const pw = Math.round((x + 1) * span * camera.a + camera.e) - px
+  const ph = Math.round((y + 1) * span * camera.d + camera.f) - py
+  if (pw <= 0 || ph <= 0) return
+  const u = density / camera.a, v = density / camera.d
+  g.drawImage(tile, groundBorder + (px - left) * u, groundBorder + (py - top) * v, pw * u, ph * v, px, py, pw, ph)
+}
+
+function getBaseTileD1(col, row) {
+  if (col < 0 || row < 0 || col >= groundBaseCols || row >= groundBaseRows) return null
+  const idx = row * groundBaseCols + col
+  let tile = groundBaseD1[idx]
+  if (!tile) {
+    tile = makeGroundTile(col, row, 1)
+    groundBaseD1[idx] = tile
+  }
+  return tile
+}
+
+function buildGroundMipsFromBase() {
+  if (groundMip05 && groundMip025) return
+  const w05 = MW >> 1, h05 = MH >> 1
+  const c05 = document.createElement('canvas')
+  c05.width = w05; c05.height = h05
+  const g05 = c05.getContext('2d', { alpha: false })
+  g05.imageSmoothingEnabled = true; g05.imageSmoothingQuality = 'high'
+  const dstStep = groundTilePixels >> 1
+  for (let r = 0; r < groundBaseRows; r++) {
+    for (let col = 0; col < groundBaseCols; col++) {
+      const tile = groundBaseD1[r * groundBaseCols + col]
+      if (!tile) continue
+      const sx = col * groundTilePixels, sy = rowClipY(r)
+      const sw = Math.min(groundTilePixels, MW - sx), sh = Math.min(groundTilePixels, MH - sy)
+      if (sw <= 0 || sh <= 0) continue
+      g05.drawImage(tile, groundBorder, groundBorder, sw, sh, col * dstStep, r * dstStep, sw * 0.5, sh * 0.5)
+    }
+  }
+  groundMip05 = c05
+
+  const c025 = document.createElement('canvas')
+  c025.width = MW >> 2; c025.height = MH >> 2
+  const g025 = c025.getContext('2d', { alpha: false })
+  g025.imageSmoothingEnabled = true; g025.imageSmoothingQuality = 'high'
+  g025.drawImage(c05, 0, 0, c025.width, c025.height)
+  groundMip025 = c025
+}
+function rowClipY(r) { return r * groundTilePixels }
+
+function updateLoaderUI(pct, text) {
+  const fill = $('loadFill'), st = $('loadStatus')
+  if (fill) fill.style.width = clamp(pct, 0, 100) + '%'
+  if (st) st.textContent = text
+}
+
+function dismissLoader(instant = false) {
+  const el = $('loader')
+  if (!el) return
+  if (instant) { el.classList.add('done'); el.hidden = true; return }
+  el.classList.add('done')
+  setTimeout(() => { el.hidden = true }, 340)
+}
+
+function stepGroundPrebake(budgetMs = 26) {
+  if (groundPrebakeDone) return true
+  if (!groundAssetsReady()) {
+    updateLoaderUI(4, 'Loading terrain & biome textures…')
+    return false
+  }
+  prepareGroundPatterns()
+  const deadline = budgetMs > 0 ? performance.now() + budgetMs : Infinity
+  let did = 0
+  while (groundPrebakeIdx < groundBaseTotal) {
+    if (did > 0 && performance.now() >= deadline) break
+    const col = groundPrebakeIdx % groundBaseCols
+    const row = (groundPrebakeIdx / groundBaseCols) | 0
+    if (!groundBaseD1[groundPrebakeIdx]) {
+      groundBaseD1[groundPrebakeIdx] = makeGroundTile(col, row, 1)
+    }
+    groundPrebakeIdx++
+    did++
+  }
+  if (groundPrebakeIdx >= groundBaseTotal) {
+    buildGroundMipsFromBase()
+    groundPrebakeDone = true
+    _worldLoading = false
+    _bgKey = ''
+    updateLoaderUI(100, 'Pelennor Fields forged · Ready for battle!')
+    dismissLoader(budgetMs <= 0)
+    return true
+  }
+  const pct = 5 + Math.round((groundPrebakeIdx / groundBaseTotal) * 92)
+  updateLoaderUI(pct, 'Forging detailed Pelennor terrain… ' + pct + '%')
+  return false
+}
+
+function ensureGroundPrebakedSync() {
+  if (groundPrebakeDone) return true
+  if (!groundAssetsReady()) { _worldLoading = false; dismissLoader(true); return false }
+  return stepGroundPrebake(0)
+}
+
+function drawGroundBaseD1(g, rect, camera) {
+  const span = groundTilePixels
+  const x0 = clamp(Math.floor(rect.x0 / span), 0, groundBaseCols - 1)
+  const x1 = clamp(Math.ceil(rect.x1 / span), 0, groundBaseCols)
+  const y0 = clamp(Math.floor(rect.y0 / span), 0, groundBaseRows - 1)
+  const y1 = clamp(Math.ceil(rect.y1 / span), 0, groundBaseRows)
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const tile = getBaseTileD1(x, y)
+      if (tile) blitGroundTile(g, camera, tile, x, y, span, 1)
+    }
+  }
+}
+
+function drawGroundDetail(g, rect, scale, camMoved = false, sync = false) {
+  groundPending = false
   if (!groundAssetsReady()) return
   prepareGroundPatterns()
-  let density = scale < .45 ? .5 : scale < 1.0 ? 1 : scale < 2.0 ? 2 : scale < 4.0 ? 4 : 6
-  const width = rect.x1 - rect.x0, height = rect.y1 - rect.y0
-  // Reserve room for the advancing edge while panning even on very large displays.
-  while ((Math.ceil(width * density / groundTilePixels) + 1) * (Math.ceil(height * density / groundTilePixels) + 1) > groundTileLimit - 16) density /= 2
-  const span = groundTilePixels / density
-  const x0 = Math.floor(rect.x0 / span), x1 = Math.ceil(rect.x1 / span)
-  const y0 = Math.floor(rect.y0 / span), y1 = Math.ceil(rect.y1 / span)
-  const deadline = performance.now() + 14
-  let built = 0
   const camera = g.getTransform()
+
+  // 1. Pre-baked strategic & mid-zoom pyramid: ZERO tile generation, ZERO blur, locked 60 FPS across the full 7200x4000 map!
+  if (groundPrebakeDone && scale <= 0.38 && groundMip025) {
+    const vx0 = clamp(rect.x0, 0, MW), vy0 = clamp(rect.y0, 0, MH)
+    const vw = clamp(rect.x1, 0, MW) - vx0, vh = clamp(rect.y1, 0, MH) - vy0
+    if (vw > 0 && vh > 0) g.drawImage(groundMip025, vx0 * 0.25, vy0 * 0.25, vw * 0.25, vh * 0.25, vx0, vy0, vw, vh)
+    return
+  }
+  if (groundPrebakeDone && scale <= 0.74 && groundMip05) {
+    const vx0 = clamp(rect.x0, 0, MW), vy0 = clamp(rect.y0, 0, MH)
+    const vw = clamp(rect.x1, 0, MW) - vx0, vh = clamp(rect.y1, 0, MH) - vy0
+    if (vw > 0 && vh > 0) g.drawImage(groundMip05, vx0 * 0.5, vy0 * 0.5, vw * 0.5, vh * 0.5, vx0, vy0, vw, vh)
+    return
+  }
+
   g.save(); g.resetTransform(); g.globalAlpha = 1
-  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
-    const key = density + ':' + x + ':' + y
-    let tile = groundTiles.get(key)
-    if (tile) groundTiles.delete(key)
-    else {
-      // Spread large initial builds across 1-2 frames while groundMini cleanly fills beneath!
-      if (built && (built >= 24 || performance.now() >= deadline)) { _bgKey = ''; continue }
-      tile = makeGroundTile(x, y, density); built++
-      if (groundTiles.size >= groundTileLimit) {
-        const first = groundTiles.keys().next().value
-        groundTiles.get(first).width = 0; groundTiles.delete(first)
+
+  // 2. Always render the permanent 1:1 (7200x4000) base tiles across the entire viewport FIRST!
+  // This guarantees ZERO raw blurry groundMini patches EVER appear during zooming or panning!
+  drawGroundBaseD1(g, rect, camera)
+
+  // At standard/mid zoom (scale <= 1.25), the pre-baked 1:1 (7200x4000) terrain is already >= 1:1 native detail!
+  if (scale <= 1.25) {
+    g.restore()
+    return
+  }
+
+  // 3. Close-up ultra-sharp refinement (density 2 or 4) layered seamlessly over the crisp 1:1 base!
+  let density = scale < 2.35 ? 2 : scale < 4.5 ? 4 : 6
+  const width = rect.x1 - rect.x0, height = rect.y1 - rect.y0
+  while (density > 1 && (Math.ceil(width * density / groundTilePixels) + 1) * (Math.ceil(height * density / groundTilePixels) + 1) > groundTileLimit - 24) {
+    density /= 2
+  }
+  if (density <= 1) { g.restore(); return }
+
+  const span = groundTilePixels / density
+  const maxC = Math.ceil(MW / span), maxR = Math.ceil(MH / span)
+  const x0 = clamp(Math.floor(rect.x0 / span), 0, maxC - 1), x1 = clamp(Math.ceil(rect.x1 / span), 0, maxC)
+  const y0 = clamp(Math.floor(rect.y0 / span), 0, maxR - 1), y1 = clamp(Math.ceil(rect.y1 / span), 0, maxR)
+  const cxTile = (rect.x0 + rect.x1) * 0.5 / span, cyTile = (rect.y0 + rect.y1) * 0.5 / span
+
+  const visibleKeys = new Set()
+  const missing = []
+  const cached = []
+  // Pass 2b: If zooming into density 4, layer any cached density 2 parent tiles first so sharp d=4 tiles always win on top!
+  if (density === 4) {
+    const pSeen = new Set()
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const px = x >> 1, py = y >> 1, pKey = '2:' + px + ':' + py
+        if (pSeen.has(pKey)) continue
+        pSeen.add(pKey)
+        const pTile = groundTiles.get(pKey)
+        if (pTile) blitGroundTile(g, camera, pTile, px, py, groundTilePixels / 2, 2)
       }
     }
-    groundTiles.set(key, tile)
-    // Adjacent tiles own disjoint device pixels. Sample into the gutter where a
-    // rounded boundary falls outside the tile, keeping the material world-locked.
-    const left = x * span * camera.a + camera.e, top = y * span * camera.d + camera.f
-    const px = Math.round(left), py = Math.round(top)
-    const pw = Math.round((x + 1) * span * camera.a + camera.e) - px
-    const ph = Math.round((y + 1) * span * camera.d + camera.f) - py
-    const u = density / camera.a, v = density / camera.d
-    g.drawImage(tile, groundBorder + (px - left) * u, groundBorder + (py - top) * v, pw * u, ph * v, px, py, pw, ph)
+  }
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const key = density + ':' + x + ':' + y
+      visibleKeys.add(key)
+      const tile = groundTiles.get(key)
+      if (tile) {
+        groundTiles.delete(key); groundTiles.set(key, tile)
+        cached.push([tile, x, y])
+      } else {
+        const dx = (x + 0.5) - cxTile, dy = (y + 0.5) - cyTile
+        missing.push({ x, y, key, d2: dx * dx + dy * dy })
+      }
+    }
+  }
+  for (let i = 0; i < cached.length; i++) {
+    blitGroundTile(g, camera, cached[i][0], cached[i][1], cached[i][2], span, density)
+  }
+
+  function evictIfNeeded() {
+    if (groundTiles.size < groundTileLimit) return
+    for (const k of groundTiles.keys()) {
+      if (!visibleKeys.has(k)) {
+        groundTiles.get(k).width = 0
+        groundTiles.delete(k)
+        return
+      }
+    }
+  }
+
+  // Build missing visible close-up tiles center-out (never starving the bottom of the screen!)
+  if (missing.length) {
+    missing.sort((a, b) => a.d2 - b.d2)
+    const deadline = sync ? Infinity : performance.now() + (camMoved ? 18 : 28)
+    let built = 0
+    for (let i = 0; i < missing.length; i++) {
+      if (!sync && built >= 2 && performance.now() >= deadline) {
+        groundPending = true
+        break
+      }
+      const m = missing[i]
+      const tile = makeGroundTile(m.x, m.y, density)
+      evictIfNeeded()
+      groundTiles.set(m.key, tile)
+      blitGroundTile(g, camera, tile, m.x, m.y, span, density)
+      built++
+    }
   }
   g.restore()
+}
+
+// Pure cache-only 1-tile border prefetch when camera is resting at close zoom (NEVER touches bgCtx!)
+function prefetchGroundBorder(rect, scale) {
+  if (!groundPrebakeDone || groundPending || scale <= 1.25 || !groundAssetsReady()) return
+  let density = scale < 2.35 ? 2 : scale < 4.5 ? 4 : 6
+  const width = rect.x1 - rect.x0, height = rect.y1 - rect.y0
+  while (density > 1 && (Math.ceil(width * density / groundTilePixels) + 1) * (Math.ceil(height * density / groundTilePixels) + 1) > groundTileLimit - 24) {
+    density /= 2
+  }
+  if (density <= 1) return
+  const span = groundTilePixels / density
+  const maxC = Math.ceil(MW / span), maxR = Math.ceil(MH / span)
+  const x0 = clamp(Math.floor(rect.x0 / span), 0, maxC - 1), x1 = clamp(Math.ceil(rect.x1 / span), 0, maxC)
+  const y0 = clamp(Math.floor(rect.y0 / span), 0, maxR - 1), y1 = clamp(Math.ceil(rect.y1 / span), 0, maxR)
+  const px0 = Math.max(0, x0 - 1), px1 = Math.min(maxC, x1 + 1)
+  const py0 = Math.max(0, y0 - 1), py1 = Math.min(maxR, y1 + 1)
+  for (let y = py0; y < py1; y++) {
+    for (let x = px0; x < px1; x++) {
+      if (x >= x0 && x < x1 && y >= y0 && y < y1) continue
+      const key = density + ':' + x + ':' + y
+      if (!groundTiles.has(key)) {
+        if (groundTiles.size >= groundTileLimit) {
+          for (const k of groundTiles.keys()) {
+            const parts = k.split(':'), kd = +parts[0], kx = +parts[1], ky = +parts[2]
+            if (kd !== density || kx < x0 || kx >= x1 || ky < y0 || ky >= y1) {
+              groundTiles.get(k).width = 0; groundTiles.delete(k); break
+            }
+          }
+        }
+        groundTiles.set(key, makeGroundTile(x, y, density))
+        return
+      }
+    }
+  }
 }
 let _bgKey = '', _lastMiniMs = -999, _lastHudMs = -999, _lastSelId = -1, _lastSelLen = -1, _lastMode = ''
 
@@ -1683,7 +1990,8 @@ function ellipse(x, y, a, b, color, stroke) {
 const shadows = []
 function shadow(u) {
   if (u.ragdoll && typeof drawRagdollShadow === 'function') { drawRagdollShadow(c, u.ragdoll, 1); return }
-  const k = u.k, a = art[k], w = D[k][1]; if (!a?.naturalWidth || k === 37 || k === 38 || k === 1 || (k === 2 && u.wallTowerSlotId)) return
+  if (u.emerge && u.emerge.prog < .76) return
+  const k = u.k, a = art[k], w = D[k][1]; if (!a?.naturalWidth || k === 37 || k === 38 || k === 1 || k === 40 || (k === 2 && u.wallTowerSlotId)) return
   if (k === 0) {
     // Grounded elliptical contact shadow directly beneath Minas Tirith Citadel (never smears over the Prow garden!)
     c.save()
@@ -1726,6 +2034,9 @@ function sprite(u) {
         progress: prog, hpFrac: u.h / mhW, selected: sel.includes(u),
         archers: typeof wallArchersOn === 'function' ? wallArchersOn(u).length : 0
       })
+      if (u.fireBurn && typeof drawFireOverlay === 'function') {
+        drawFireOverlay(c, u.x, u.y - sl.elevBase + 12, 148, 86, u.fireBurn, u.id)
+      }
       if (sel.includes(u) || u.h < mhW || u.build) {
         const l = 74, barY = u.y - sl.elevTop - 32
         c.fillStyle = '#12171e'; c.fillRect(u.x - l / 2 - 1, barY - 1, l + 2, 6)
@@ -1736,9 +2047,15 @@ function sprite(u) {
     }
   }
   // Aligned Great Gatehouse with Animated Swinging Twin Doors (k=1)!
-  if (k === 1 && typeof drawGreatGate === 'function' && drawGreatGate(c, u)) return
+  if (k === 1 && typeof drawGreatGate === 'function' && drawGreatGate(c, u)) {
+    if (u.fireBurn && typeof drawFireOverlay === 'function') drawFireOverlay(c, u.x, u.y + 22, 195, 130, u.fireBurn, u.id)
+    return
+  }
   // Seamlessly Wall-Integrated Gondor Watchtowers (Levels 1–3 White Limestone)!
-  if (k === 2 && u.wallTowerSlotId && typeof drawWallWatchtower === 'function' && drawWallWatchtower(c, u)) return
+  if (k === 2 && u.wallTowerSlotId && typeof drawWallWatchtower === 'function' && drawWallWatchtower(c, u)) {
+    if (u.fireBurn && typeof drawFireOverlay === 'function') drawFireOverlay(c, u.x, u.y + terrainOffset(u) + 12, 92, 128, u.fireBurn, u.id)
+    return
+  }
   const flyLift = isFlying(u) ? 72 + Math.sin(t * 3.4 + u.id) * 10 : 0
   if (u.ragdoll && typeof drawArticulatedRagdoll === 'function') {
     const ragZ = Math.max(0, u.ragdoll.z)
@@ -1755,13 +2072,14 @@ function sprite(u) {
     return
   }
   const y = u.y + h * .26 + terrainOffset(u) - flyLift
-  if (!isFlying(u)) ellipse(u.x, u.y + h * .22 + terrainOffset(u), w * .4, w * .12, 'rgba(18,22,12,.22)')
+  const hideGroundDisc = k === 40 || (u.emerge && u.emerge.prog < .72)
+  if (!isFlying(u) && !hideGroundDisc) ellipse(u.x, u.y + h * .22 + terrainOffset(u), w * .4, w * .12, 'rgba(18,22,12,.22)')
   if (k === 2 && u.wallTowerSlotId && typeof drawWallTowerPlinth === 'function') drawWallTowerPlinth(c, u)
   if (u.mountedWallId) {
     // Subtle sky-blue parapet cover ring beneath wall-mounted archers!
     ellipse(u.x, u.y + h * .20 + terrainOffset(u), w * .48, w * .20, 'rgba(116,220,255,0.22)', '#8ce8ff')
   }
-  if (isHero(u) && typeof drawHeroUnderlay === 'function') drawHeroUnderlay(u, w, h)
+  if (isHero(u) && !hideGroundDisc && typeof drawHeroUnderlay === 'function') drawHeroUnderlay(u, w, h)
   if (sel.includes(u)) {
     ellipse(u.x, u.y + h * .16 + terrainOffset(u), w * .56, w * .25, u.enemy ? '#ff6a2818' : '#70d8ff18', u.enemy ? '#ff7c3a' : '#7ae2ff')
   }
@@ -1776,6 +2094,39 @@ function sprite(u) {
       c.globalAlpha = .38; paintSprite(c, a, u.x - w / 2, y - h, w, h); c.globalAlpha = 1
       c.beginPath(); c.rect(u.x - w / 2, y - h * (1 - u.build / D[k][8]), w, h); c.clip()
       paintSprite(c, a, u.x - w / 2, y - h, w, h)
+    } else if (k === 41 && u.emerge) {
+      // Dramatic 3D Depth-Masked Chasm Emergence: Balrog rises vertically from the molten abyss behind chasm_front_rim.png!
+      const em = u.emerge, prog = em.prog
+      const cw = D[40][1], ch = cw * (art[40].naturalHeight || 344) / (art[40].naturalWidth || 400)
+      const chasmTopY = em.chasmY + ch * .26 - ch
+      if (prog < 0.72) {
+        const rise = ease(prog / 0.72)
+        const sinkY = h * 0.94 * (1 - rise)
+        // Roaring upward volcanic magma light from pit floor onto the emerging Balrog
+        if (typeof drawCachedGlow === 'function') {
+          c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.72 * Math.sin(clamp(prog / 0.72, 0, 1) * Math.PI)
+          drawCachedGlow(c, em.chasmX, chasmTopY + ch * 0.62, cw * 0.44, '#ff5210', '#fff4ba')
+          c.restore()
+        }
+        // Clip cleanly at the chasm pit depth line so Balrog's lower legs stay hidden down inside the abyss!
+        c.save()
+        c.beginPath()
+        c.rect(em.chasmX - w * 1.4, chasmTopY - h * 1.5, w * 2.8, h * 1.5 + ch * 0.73)
+        c.clip()
+        drawMobile(c, u, u.x - w / 2, y - h + sinkY, w, h, t)
+        c.restore()
+        // Composite the jagged front basalt rim OVER the rising Balrog for authentic 3D pit occlusion!
+        if (chasmFrontRimArt.naturalWidth) {
+          paintSprite(c, chasmFrontRimArt, em.chasmX - cw / 2, chasmTopY, cw, ch)
+        }
+      } else {
+        drawMobile(c, u, u.x - w / 2, y - h, w, h, t)
+        if (prog < 0.82 && chasmFrontRimArt.naturalWidth) {
+          c.save(); c.globalAlpha = clamp(1 - (prog - 0.72) / 0.10, 0, 1)
+          paintSprite(c, chasmFrontRimArt, em.chasmX - cw / 2, chasmTopY, cw, ch)
+          c.restore()
+        }
+      }
     } else if (D[k][3]) {
       drawMobile(c, u, u.x - w / 2, y - h, w, h, t)
     } else if (k === 38) {
@@ -1801,6 +2152,7 @@ function sprite(u) {
     c.restore()
     if (k === 28 && typeof drawMumakilCargoVisuals === 'function') drawMumakilCargoVisuals(u, u.x, y - h, w, h)
     if (isHero(u) && typeof drawHeroOverlay === 'function') drawHeroOverlay(u, u.x, y - h * .5, w, h)
+    if (u.fireBurn && typeof drawFireOverlay === 'function') drawFireOverlay(c, u.x, y, w, h, u.fireBurn, u.id)
     if (u.stun > 0 && typeof drawStunOverlay === 'function') drawStunOverlay(u, u.x, y - h * .82, w)
     if (u.h < maxHp(u) * .45 && w > 64) smoke(u.x, y - h * .35, u.id)
   }
@@ -1839,16 +2191,17 @@ function draw(forceUI = true) {
   viewRect.x1 = Math.min(MW, cam.x + halfW + 12)
   viewRect.y1 = Math.min(MH, cam.y + halfH - cyOff + 12)
 
-  // Rebuild offscreen static backdrop (10-biome tile splat + Mount Mindolluin + mt_base.png) ONLY when camera/zoom changes!
+  // Rebuild offscreen static backdrop (pre-baked terrain pyramid + Mount Mindolluin + mt_base.png)
+  // whenever camera/zoom changes OR close-up high-res refinement tiles are still finishing!
   const mtReady = (typeof mtArt !== 'undefined' && mtArt.base.naturalWidth) ? 1 : 0
   const groundReady = groundAssetsReady() ? 1 : 0
+  const prebaked = groundPrebakeDone ? 1 : 0
   const mtnReady = mindolluinArt.naturalWidth ? 1 : 0
   const propsReady = groundPropsArt.naturalWidth ? 1 : 0
   const miniReady = groundMini.naturalWidth ? 1 : 0
-  const bgKey = ((cam.x * 4) | 0) + ',' + ((cam.y * 4) | 0) + ',' + ((s * 10000) | 0) + ',' + field.width + 'x' + field.height + ',' + miniReady + ',' + mtnReady + ',' + propsReady + ',' + mtReady + ',' + groundReady
-  let camMoved = false
-  if (_bgKey !== bgKey) {
-    camMoved = true
+  const bgKey = ((cam.x * 4) | 0) + ',' + ((cam.y * 4) | 0) + ',' + ((s * 10000) | 0) + ',' + field.width + 'x' + field.height + ',' + miniReady + ',' + mtnReady + ',' + propsReady + ',' + mtReady + ',' + groundReady + ',' + prebaked
+  const camMoved = _bgKey !== bgKey
+  if (camMoved || groundPending) {
     _bgKey = bgKey
     if (bgCache.width !== field.width || bgCache.height !== field.height) {
       bgCache.width = field.width; bgCache.height = field.height
@@ -1861,14 +2214,16 @@ function draw(forceUI = true) {
     bgCtx.imageSmoothingQuality = 'high'
     const vx0 = viewRect.x0, vy0 = viewRect.y0, vw = viewRect.x1 - vx0, vh = viewRect.y1 - vy0
     if (vw > 0 && vh > 0) {
-      if (groundMini.naturalWidth) {
-        const lsw = groundMini.naturalWidth, lsh = groundMini.naturalHeight
-        bgCtx.drawImage(groundMini, vx0 / MW * lsw, vy0 / MH * lsh, vw / MW * lsw, vh / MH * lsh, vx0, vy0, vw, vh)
-      } else {
-        bgCtx.fillStyle = '#4a542c'
-        bgCtx.fillRect(vx0, vy0, vw, vh)
+      if (!groundPrebakeDone) {
+        if (groundMini.naturalWidth) {
+          const lsw = groundMini.naturalWidth, lsh = groundMini.naturalHeight
+          bgCtx.drawImage(groundMini, vx0 / MW * lsw, vy0 / MH * lsh, vw / MW * lsw, vh / MH * lsh, vx0, vy0, vw, vh)
+        } else {
+          bgCtx.fillStyle = '#4a542c'
+          bgCtx.fillRect(vx0, vy0, vw, vh)
+        }
       }
-      drawGroundDetail(bgCtx, viewRect, _paintScale)
+      drawGroundDetail(bgCtx, viewRect, _paintScale, camMoved, !!forceUI)
     }
     // Standalone crisp 3D Mount Mindolluin granite mountain ridge (drawn behind Minas Tirith!)
     if (mindolluinArt.naturalWidth && typeof MT_MINDOLLUIN_META !== 'undefined') {
@@ -1879,6 +2234,9 @@ function draw(forceUI = true) {
       }
     }
     if (typeof drawMinasTirithBase === 'function') drawMinasTirithBase(bgCtx, viewRect, _paintScale)
+  } else if (groundPrebakeDone && _paintScale > 1.25) {
+    // Opportunistically prefetch 1 offscreen border tile into cache while idle at close zoom!
+    prefetchGroundBorder(viewRect, _paintScale)
   }
 
   // 1:1 unscaled integer device-pixel copy of the static world + Minas Tirith base!
@@ -2212,9 +2570,12 @@ const UNIT_DESC = [
   'King Elessar · Royal Aura · Army of the Dead [Q]',
   'Mordor Lieutenant · Siege Rally · Warhorn Barrage [Q]',
   'Lord of the Nazgûl · Dread Aura · Morgul Doom & Black Breath [Q]',
-  'Level 3 White Wizard · 2.5x vs Nazgûl & 2x vs Witch-king · Light of Valinor [Q]',
+  'Level 3 White Wizard · 2.8x vs Balrog, 2.5x vs Nazgûl & 2x vs Witch-king · Light of Valinor [Q]',
   'Minas Tirith Ring Wall · seals breaches, holds mounted Archers & Wall Trebuchet pads',
-  'Wall-Mounted Counterweight Trebuchet · hurls massive AoE boulders across Pelennor Fields!'
+  'Wall-Mounted Counterweight Trebuchet · hurls massive AoE boulders across Pelennor Fields!',
+  'The Dark Lord in full battle armour · Mace strikes crush nearby enemies.',
+  'Abyssal pit of Udûn · required to upgrade Mordor War Camp to Level 4 & summons the Balrog (+4 cap)',
+  'Level 4 Demon of Shadow & Flame · emerges from Fiery Chasm · Fire Whip [Q] turns units to flame & burns buildings to ash · vulnerable to Gandalf (2.8x dmg)'
 ]
 
 function unitDescription(k) {
@@ -2268,7 +2629,14 @@ function hud() {
     $('shieldStatus').style.color = gc ? '#9ce6ff' : '#ff8c72'
   }
   const upg = eco[side].upgrade
-  put('baseTierStatus', (dark ? 'War Camp' : 'Citadel') + ' Level ' + eco[side].baseLevel + ' / 3' + (upg ? ' · Upgrading (' + Math.ceil(upg.left) + 's)' : eco[side].baseLevel === 1 ? ' · Upgrade to unlock Heroes' : eco[side].baseLevel === 2 ? ' · Lv 3 unlocks ' + (dark ? 'Witch-king' : 'Aragorn & Gandalf') : ' · All Heroes unlocked'))
+  const maxLvl = typeof maxBaseLevel === 'function' ? maxBaseLevel(side) : 3
+  const tierHint = upg
+    ? ' · Upgrading (' + Math.ceil(upg.left) + 's)'
+    : eco[side].baseLevel === 1 ? ' · Upgrade to unlock Heroes'
+    : eco[side].baseLevel === 2 ? ' · Lv 3 unlocks ' + (dark ? 'Witch-king' : 'Aragorn & Gandalf')
+    : dark && eco[side].baseLevel === 3 ? (mordorChasm() ? ' · Lv 4 unlocks Balrog' : ' · Build Fiery Chasm for Lv 4 (Balrog)')
+    : ' · All Heroes unlocked'
+  put('baseTierStatus', (dark ? 'War Camp' : 'Citadel') + ' Level ' + eco[side].baseLevel + ' / ' + maxLvl + tierHint)
 
   put('r0', Math.floor(eco[side].cash)); put('r1', Math.floor(eco[side].metal)); put('r2', pop(side) + '/' + cap(side))
   put('time', clock(t)); put('pause', paused ? '▶' : 'Ⅱ')
@@ -2318,9 +2686,9 @@ function hud() {
   put('queue', [upgText, qText].filter(Boolean).join('  |  '))
 
   const owned = u && isOwned(u, side)
-  const chainSig = BARGE_CHAIN.map(ck => units.some(v => v.k === ck && !v.build && v.h > 0) ? 1 : 0).join('')
+  const chainSig = BARGE_CHAIN.map(ck => units.some(v => v.k === ck && !v.build && v.h > 0) ? 1 : 0).join('') + (mordorChasm() ? '1' : '0')
   const goodSig = [3, 4, 5, 6, 7].map(gk => hasGoodBuilding(gk) ? 1 : 0).join('')
-  const heroSig = [31, 32, 33, 34, 35, 36].map(hk => units.some(v => v.k === hk && v.h > 0) ? 1 : 0).join('')
+  const heroSig = [31, 32, 33, 34, 35, 36, 41].map(hk => units.some(v => v.k === hk && v.h > 0) ? 1 : 0).join('')
   const pCd = u && isHero(u) ? heroReady(u) : 0
   const cargoSig = u?.k === 28 ? (u.cargo?.length || 0) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0)) : u?.mountedWallId ? 99 : 0
   const twSig = (u?.k === 2 || u?.k === 14) ? (u.rapidUntil > t ? 'A' : (u.rapidCd || 0) > t ? Math.ceil(u.rapidCd - t) : 'R') : ''
@@ -2455,6 +2823,23 @@ function hud() {
         btn(bdg + '<img alt="" data-unit="' + i + '" src="' + art[i].src + '">' + nm + '<span>◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7] + '</span>', () => train(i, u, 'mordor'), UNIT_DESC[i], 'card')
       }
     }
+    // ---- FIERY CHASM (k=40): SUMMON BALROG (Lv 4) + QUICK UPGRADE LV 4 ----
+    if (k === 40 && !u.build) {
+      const mLvl = eco.mordor.baseLevel, mUpg = eco.mordor.upgrade
+      if (mLvl === 3 && typeof BASE_UPGRADES !== 'undefined') {
+        const cfg4 = BASE_UPGRADES[4]
+        btn('<span class="badge">Lv 4</span><img alt="" src="' + art[10].src + '">' + (mUpg ? 'Upgrading...' : 'Upgrade Lv 4') + '<span>' + (mUpg ? Math.ceil(mUpg.left) + 's left' : '◉ ' + cfg4.gold + ' &nbsp; ◈ ' + cfg4.iron) + '</span>', () => startBaseUpgrade('mordor'), 'Upgrade Mordor War Camp to Level 4: +' + cfg4.hpBonus + ' HP, faster tribute & unlocks the Balrog!', 'card upgrade', !!mUpg)
+      }
+      const aliveB = units.find(v => v.k === 41 && v.h > 0)
+      const inQB = units.some(v => v.enemy && v.queue?.some(q => q.k === 41))
+      const lockB = canTrainHero('mordor', 41)
+      const okB = !lockB || !!aliveB
+      const stB = aliveB ? 'Active · Locate' : inQB ? 'Awakening...' : lockB ? (mLvl < 4 ? 'Needs Lv 4' : lockB) : '◉ ' + D[41][6] + ' &nbsp; ◈ ' + D[41][7]
+      btn('<span class="badge">Hero Lv4</span><img alt="" data-unit="41" src="' + art[41].src + '">Balrog<span>' + stB + '</span>', () => {
+        if (aliveB) { cam = { x: aliveB.x, y: aliveB.y }; sel = [aliveB]; view() }
+        else train(41, u, 'mordor')
+      }, UNIT_DESC[41], 'card hero' + (!okB ? ' locked' : ''), !okB || inQB)
+    }
     // ---- ORC PIONEER (k=22) ----
     if (k === 22) {
       const freeBarge = units.find(v => v.k === 9 && v.h > 0 && !v.transform)
@@ -2465,10 +2850,11 @@ function hud() {
         }, 'Send Orc Pioneers to fortify moored War Barge into ' + D[nextK][0], 'card active')
       }
       const hasCamp = !!mordorCamp()
-      for (const i of [12, 13, 11, 14, 15]) {
-        const locked = !hasCamp && [11, 12, 13].includes(i)
-        btn('<img alt="" data-unit="' + i + '" src="' + art[i].src + '">' + D[i][0].replace('Mordor ', '').replace(' & Harad', '') + '<span>' + (locked ? 'Needs War Camp' : '◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7]) + '</span>', () => {
-          mode = String(i); say('Place Mordor structure on clear Pelennor ground')
+      for (const i of [12, 13, 11, 14, 15, 40]) {
+        const locked = !hasCamp && [11, 12, 13, 40].includes(i)
+        const bdg = i === 40 ? '<span class="badge">Lv 4 Req</span>' : ''
+        btn(bdg + '<img alt="" data-unit="' + i + '" src="' + art[i].src + '">' + D[i][0].replace('Mordor ', '').replace(' & Harad', '') + '<span>' + (locked ? 'Needs War Camp' : '◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7]) + '</span>', () => {
+          mode = String(i); say(i === 40 ? 'Place Fiery Chasm on clear Pelennor ground (unlocks Level 4 & Balrog)' : 'Place Mordor structure on clear Pelennor ground')
         }, UNIT_DESC[i], 'card' + (mode == i ? ' active' : '') + (locked ? ' locked' : ''), locked)
       }
     }
@@ -2518,17 +2904,22 @@ function triggerTowerVolley(u) {
 
 function addUpgradeAndHeroCards(btn, hq, side) {
   const lvl = eco[side].baseLevel, upg = eco[side].upgrade
-  if (lvl < 3 && typeof BASE_UPGRADES !== 'undefined') {
+  const maxLvl = typeof maxBaseLevel === 'function' ? maxBaseLevel(side) : 3
+  if (lvl < maxLvl && typeof BASE_UPGRADES !== 'undefined') {
     const nxt = lvl + 1, cfg = BASE_UPGRADES[nxt]
-    const unlockLabel = side === 'gondor' ? (nxt === 2 ? 'Gimli & Legolas' : 'Aragorn & Gandalf') : (nxt === 2 ? 'Gothmog' : 'Witch-king')
-    btn('<span class="badge">Lv ' + nxt + '</span><img alt="" src="' + art[hq.k].src + '">' + (upg ? 'Upgrading...' : 'Upgrade Lv ' + nxt) + '<span>' + (upg ? Math.ceil(upg.left) + 's left' : '◉ ' + cfg.gold + ' &nbsp; ◈ ' + cfg.iron) + '</span>', () => startBaseUpgrade(side), 'Upgrade to Level ' + nxt + ': +' + cfg.hpBonus + ' HP, faster tribute & unlocks ' + unlockLabel, 'card upgrade', !!upg)
+    const unlockLabel = side === 'gondor'
+      ? (nxt === 2 ? 'Gimli & Legolas' : 'Aragorn & Gandalf')
+      : (nxt === 2 ? 'Gothmog' : nxt === 3 ? 'Witch-king' : 'Balrog (Flame of Udûn)')
+    const reqMissing = !!(cfg.reqBuilding && !units.some(v => v.k === cfg.reqBuilding && !v.build && v.h > 0))
+    const subTxt = upg ? Math.ceil(upg.left) + 's left' : reqMissing ? 'Needs ' + D[cfg.reqBuilding][0] : '◉ ' + cfg.gold + ' &nbsp; ◈ ' + cfg.iron
+    btn('<span class="badge">Lv ' + nxt + '</span><img alt="" src="' + art[hq.k].src + '">' + (upg ? 'Upgrading...' : 'Upgrade Lv ' + nxt) + '<span>' + subTxt + '</span>', () => startBaseUpgrade(side), (reqMissing ? 'Build ' + D[cfg.reqBuilding][0] + ' first · ' : '') + 'Upgrade to Level ' + nxt + ': +' + cfg.hpBonus + ' HP, faster tribute & unlocks ' + unlockLabel, 'card upgrade' + (reqMissing && !upg ? ' locked' : ''), !!upg || reqMissing)
   }
-  const heroKs = side === 'gondor' ? [31, 32, 33, 36] : [34, 35]
+  const heroKs = side === 'gondor' ? [31, 32, 33, 36] : [34, 35, 41]
   for (const hk of heroKs) {
     const info = typeof HERO_INFO !== 'undefined' ? HERO_INFO[hk] : null
     if (!info) continue
     const alive = units.find(v => v.k === hk && v.h > 0)
-    const inQ = (hq.queue || []).some(q => q.k === hk)
+    const inQ = units.some(v => unitSide(v) === side && v.queue?.some(q => q.k === hk))
     const lockMsg = canTrainHero(side, hk)
     const unlocked = !lockMsg || !!alive
     const status = alive ? 'Active · Locate' : inQ ? 'Summoning...' : lockMsg ? (lvl < info.reqLevel ? 'Needs Lv ' + info.reqLevel : 'Needs ' + D[info.reqBuilding][0].replace('Gondor ', '')) : '◉ ' + D[hk][6] + ' &nbsp; ◈ ' + D[hk][7]
@@ -2613,7 +3004,7 @@ function renderScoreCard(sc) {
     + '<div class="scoreBadge"><span class="scoreGrade">' + p.rank.grade + '</span><div class="scoreTitle">' + p.rank.title + '<span>' + (p.won ? 'Victory' : 'Defeat') + '</span></div></div></div>'
     + '<div class="scoreStats"><div class="scoreStat"><small>Enemies Slain</small><b>' + st.kills + '</b><i>' + st.troopsKilled + ' troops · ' + st.beastsKilled + ' beasts · ' + st.structuresKilled + ' buildings</i></div>'
     + '<div class="scoreStat"><small>Force Preservation</small><b>' + p.surviving + ' left · ' + p.hqPct + '% HQ</b><i>' + st.losses + ' lost · ' + st.trained + ' trained</i></div>'
-    + '<div class="scoreStat"><small>Stronghold &amp; Tier</small><b>' + st.built + ' built · Lv ' + p.baseLevel + '</b><i>HQ Tier ' + p.baseLevel + '/3</i></div>'
+    + '<div class="scoreStat"><small>Stronghold &amp; Tier</small><b>' + st.built + ' built · Lv ' + p.baseLevel + '</b><i>HQ Tier ' + p.baseLevel + '/' + (p.side === 'mordor' ? 4 : 3) + '</i></div>'
     + '<div class="scoreStat"><small>Tribute Gathered</small><b>◉ ' + fmtNum(st.goldEarned) + ' &nbsp; ◈ ' + fmtNum(st.ironEarned) + '</b><i>Gold &amp; Forged Iron</i></div></div></div>'
 }
 
@@ -2960,6 +3351,13 @@ window.addEventListener('DOMContentLoaded', () => {
   resize()
   let last = performance.now()
   function frame(now) {
+    if (_worldLoading) {
+      stepGroundPrebake(26)
+      last = performance.now()
+      if (!_worldLoading) draw(true)
+      requestAnimationFrame(frame)
+      return
+    }
     const dt = Math.min(50, now - last); last = now
     const v = dt * .6 / s
     cam.x += v * ((keys.KeyD || keys.ArrowRight || 0) - (keys.KeyA || keys.ArrowLeft || 0))
@@ -2969,7 +3367,11 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   requestAnimationFrame(frame)
 })
-function advance(ms, forceUI = true) { while (ms > 0) { const dt = Math.min(1 / 30, ms / 1000); tick(dt); ms -= dt * 1000 } draw(forceUI) }
+function advance(ms, forceUI = true) {
+  if (forceUI && _worldLoading) ensureGroundPrebakedSync()
+  while (ms > 0) { const dt = Math.min(1 / 30, ms / 1000); tick(dt); ms -= dt * 1000 }
+  draw(forceUI)
+}
 window.advanceTime = advance
 window.render_game_to_text = () => JSON.stringify({
   coordinates: '7200x4000, upper left (0,0), Minas Tirith at (2000,1070)',

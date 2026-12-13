@@ -1,10 +1,12 @@
-// Base Upgrade Tiers (Lv 1 -> 2 -> 3) and Iconic Lord of the Rings Heroes:
-// Good: Gimli (Lv2 + Barracks), Legolas (Lv2 + Archery Range), Aragorn (Lv3 Citadel)
-// Sauron: Gothmog (Lv2 War Camp), Witch-king of Angmar (Lv3 War Camp)
+// Base Upgrade Tiers (Gondor Lv 1->3; Mordor Lv 1->4 requiring Fiery Chasm for Lv 4) and Iconic LOTR Heroes:
+// Good: Gimli (Lv2 + Barracks), Legolas (Lv2 + Archery Range), Aragorn & Gandalf (Lv3 Citadel)
+// Sauron: Gothmog (Lv2 War Camp), Witch-king of Angmar (Lv3 War Camp), Balrog (Lv4 + Fiery Chasm)
 const BASE_UPGRADES = {
   2: { gold: 220, iron: 110, time: 10, hpBonus: 550, label: 'Tier II Stronghold' },
-  3: { gold: 340, iron: 170, time: 14, hpBonus: 800, label: 'Tier III Sovereign' }
+  3: { gold: 340, iron: 170, time: 14, hpBonus: 800, label: 'Tier III Sovereign' },
+  4: { gold: 460, iron: 240, time: 16, hpBonus: 1100, label: 'Tier IV Shadow & Flame', reqBuilding: 40 }
 }
+function maxBaseLevel(side) { return side === 'mordor' ? 4 : 3 }
 
 const HERO_INFO = {
   31: {
@@ -45,19 +47,39 @@ const HERO_INFO = {
   36: {
     side: 'gondor', reqLevel: 3, reqBuilding: 0,
     powerName: 'Light of Valinor',
-    powerDesc: 'Blinding sun-white staff beam · 235 AoE dmg (520 vs Nazgûl Fellbeasts, 420 vs Witch-king!) & 4.5s blind stun',
+    powerDesc: 'Blinding sun-white staff beam · 235 AoE dmg (700 vs Balrog, 520 vs Nazgûl Fellbeasts, 420 vs Witch-king!) & 4.5s blind stun',
     cooldown: 16, range: 400, radius: 175, color: '#fff4c2',
-    passive: 'Bane of the Nazgûl (2.5x vs Nazgûl, 2.0x vs Witch-king) · negates Black Breath dread & +15% ally rate'
+    passive: 'Bane of Shadow & Flame (2.8x vs Balrog, 2.5x vs Nazgûl, 2.0x vs Witch-king) · negates Black Breath dread & +15% ally rate'
+  },
+  41: {
+    side: 'mordor', reqLevel: 4, reqBuilding: 40,
+    powerName: 'Fire Whip',
+    powerDesc: 'Lashes a blazing whip of flame across the battlefield · engulfs struck units in lethal fire and sets struck buildings ablaze until they burn to ash',
+    cooldown: 14, range: 390, radius: 118, corridorR: 56, color: '#ff5210',
+    passive: 'Flame of Udûn · emerges from the Fiery Chasm, cleaves foes with a blazing broadsword & takes 2.8x smiting damage from Gandalf the White'
   }
 }
 
 const heroFX = []
 
-function startBaseUpgrade(side, silent = false) {
+function baseUpgradeLockReason(side) {
   const st = eco[side]
-  if (st.baseLevel >= 3 || st.upgrade) return false
+  if (st.baseLevel >= maxBaseLevel(side)) return 'Max level reached'
+  if (st.upgrade) return 'Already upgrading'
   const hq = side === 'gondor' ? citadel() : mordorCamp()
-  if (!hq) { if (!silent && side === activeSide) say('Completed HQ required to upgrade'); return false }
+  if (!hq) return 'Completed HQ required to upgrade'
+  const nextLvl = st.baseLevel + 1, cfg = BASE_UPGRADES[nextLvl]
+  if (cfg?.reqBuilding && !units.some(u => u.k === cfg.reqBuilding && !u.build && u.h > 0)) {
+    return 'Build ' + D[cfg.reqBuilding][0] + ' first'
+  }
+  return ''
+}
+
+function startBaseUpgrade(side, silent = false) {
+  const lock = baseUpgradeLockReason(side)
+  if (lock) { if (!silent && side === activeSide) say(lock); return false }
+  const st = eco[side]
+  const hq = side === 'gondor' ? citadel() : mordorCamp()
   const nextLvl = st.baseLevel + 1, cfg = BASE_UPGRADES[nextLvl]
   if (!paySide(side, cfg.gold, cfg.iron, silent)) return false
   st.upgrade = { target: nextLvl, left: cfg.time, total: cfg.time }
@@ -79,8 +101,10 @@ function tickBaseUpgrades(dt) {
       st.upgrade = null
       const cfg = BASE_UPGRADES[st.baseLevel]
       hq.h = Math.min(maxHp(hq), hq.h + cfg.hpBonus)
-      heroFX.push({ type: 'ring', x: hq.x, y: hq.y, r: 225, color: side === 'gondor' ? '#7ce8ff' : '#ff6828', start: t, dur: 1.3 })
-      const unlocked = side === 'gondor' ? (st.baseLevel === 2 ? 'Gimli & Legolas' : 'Aragorn & Gandalf the White') : (st.baseLevel === 2 ? 'Gothmog' : 'Witch-king of Angmar')
+      heroFX.push({ type: 'ring', x: hq.x, y: hq.y, r: st.baseLevel === 4 ? 275 : 225, color: side === 'gondor' ? '#7ce8ff' : st.baseLevel === 4 ? '#ff4410' : '#ff6828', start: t, dur: 1.45 })
+      const unlocked = side === 'gondor'
+        ? (st.baseLevel === 2 ? 'Gimli & Legolas' : 'Aragorn & Gandalf the White')
+        : (st.baseLevel === 2 ? 'Gothmog' : st.baseLevel === 3 ? 'Witch-king of Angmar' : 'Balrog (Flame of Udûn)')
       if (side === activeSide) say(D[hq.k][0] + ' Level ' + st.baseLevel + ' complete · ' + unlocked + ' unlocked!')
       if (typeof SFX !== 'undefined' && side === activeSide) SFX.ui('upgrade', { side })
       cache = ''
@@ -93,7 +117,7 @@ function canTrainHero(side, k) {
   if (!info || info.side !== side) return 'Unavailable for this faction'
   if (eco[side].baseLevel < info.reqLevel) return 'Upgrade HQ to Level ' + info.reqLevel
   if (info.reqBuilding && !units.some(u => u.k === info.reqBuilding && !u.build && u.h > 0)) {
-    return 'Build ' + D[info.reqBuilding][0] + ' in Minas Tirith first'
+    return 'Build ' + D[info.reqBuilding][0] + (side === 'gondor' ? ' in Minas Tirith first' : ' first')
   }
   if (units.some(u => u.k === k && u.h > 0)) return D[k][0] + ' is already on the battlefield'
   if (units.some(u => unitSide(u) === side && u.queue?.some(q => q.k === k))) return D[k][0] + ' is already summoning'
@@ -102,7 +126,7 @@ function canTrainHero(side, k) {
 
 function heroReady(u) { return Math.ceil(Math.max(0, (u?.powerCd || 0) - 1e-8)) }
 function triggerHeroPowerMode(u) {
-  if (!u || !isHero(u) || u.h <= 0) return
+  if (!u || !isHero(u) || u.h <= 0 || u.emerge) return
   const cd = heroReady(u)
   if (cd > 0) return say(HERO_INFO[u.k].powerName + ' ready in ' + cd + 's')
   tour = null; setBox(false)
@@ -166,15 +190,15 @@ function heroAttack(u, target, friends, enemies) {
   u.flash = 1; u.swingTime = t
   const k = u.k, dmg = D[k][5]
   if (k === 36) {
-    // GANDALF THE WHITE: blinding radiant staff beam of white-gold light (2.5x vs Nazgûl Fellbeasts, 2.0x vs Witch-king!)
+    // GANDALF THE WHITE: blinding radiant staff beam of white-gold light (2.8x vs Balrog, 2.5x vs Nazgûl Fellbeasts, 2.0x vs Witch-king!)
     u.cd = .88
-    const isNaz = target.k === 30 || target.k === 35
+    const isBane = target.k === 30 || target.k === 35 || target.k === 41
     dealDamage(u, target, dmg)
-    const sy = u.y + terrainOffset(u) - 44, ty = target.y + terrainOffset(target) - (isFlying(target) ? 76 : 18)
-    heroFX.push({ type: 'whiteBeam', ax: u.x - (Math.cos(u.facing) < 0 ? -4 : 4), ay: sy, bx: target.x, by: ty, r: isNaz ? 68 : 38, color: '#fff8d6', start: t, dur: .42 })
-    // Radiant light splash hits nearby Orcs & Nazgûl
+    const sy = u.y + terrainOffset(u) - 44, ty = target.y + terrainOffset(target) - (isFlying(target) ? 76 : target.k === 41 ? 52 : 18)
+    heroFX.push({ type: 'whiteBeam', ax: u.x - (Math.cos(u.facing) < 0 ? -4 : 4), ay: sy, bx: target.x, by: ty, r: isBane ? 72 : 38, color: '#fff8d6', start: t, dur: .42 })
+    // Radiant light splash hits nearby Orcs, Nazgûl & Balrog
     for (const e of enemies) {
-      if (e !== target && e.h > 0 && dist(e, target) <= (isNaz ? 82 : 52)) dealDamage(u, e, dmg * .45)
+      if (e !== target && e.h > 0 && dist(e, target) <= (isBane ? 84 : 52)) dealDamage(u, e, dmg * .45)
     }
     if (typeof SFX !== 'undefined') SFX.gandalf('beam', u.x, u.y)
   } else if (k === 32) {
@@ -184,6 +208,23 @@ function heroAttack(u, target, friends, enemies) {
     const second = nearest(target, enemies.filter(e => e !== target && dist(u, e) <= D[32][4] + mtRangeBonus(u)), 140)
     if (second) looseArrow(u, second, dmg * .65, '#b4f9ff', false, .30)
     if (typeof SFX !== 'undefined') SFX.bow(u.x, u.y, false)
+  } else if (k === 41) {
+    // BALROG: Colossal blazing Flame Broadsword cleave!
+    u.cd = 1.08
+    dealDamage(u, target, dmg)
+    const ty = target.y + terrainOffset(target)
+    heroFX.push({ type: 'slash', x: target.x, y: ty - 22, angle: u.facing, color: '#ff6618', start: t, dur: .42, r: 78 })
+    heroFX.push({ type: 'blast', x: target.x, y: ty, r: 72, color: '#ff5210', start: t, dur: .55 })
+    for (const e of enemies) {
+      if (e !== target && e.h > 0 && dist(e, target) <= 96) dealDamage(u, e, dmg * .65)
+    }
+    if (typeof spawnSpark === 'function') {
+      for (let i = 0; i < 14; i++) {
+        const a = u.facing + (Math.random() - .5) * 1.9, spd = 55 + Math.random() * 110
+        spawnSpark(target.x, ty - 14, Math.cos(a) * spd, Math.sin(a) * spd * .5 - 55, 0.36 + Math.random() * .3, 1.8)
+      }
+    }
+    if (typeof SFX !== 'undefined') SFX.melee('heavy', u.x, u.y)
   } else {
     // Melee Heroes: Gimli (31), Aragorn (33), Gothmog (34), Witch-king (35) — heavy heroic cleave!
     u.cd = k === 33 ? .74 : k === 35 ? .82 : .88
@@ -198,7 +239,7 @@ function heroAttack(u, target, friends, enemies) {
 }
 
 function castHeroPower(u, rawTarget) {
-  if (!u || !isHero(u) || u.h <= 0) return false
+  if (!u || !isHero(u) || u.h <= 0 || u.emerge) return false
   const info = HERO_INFO[u.k]
   if ((u.powerCd || 0) > 0) { if (unitSide(u) === activeSide) say(info.powerName + ' ready in ' + heroReady(u) + 's'); return false }
   let tx = rawTarget?.x ?? u.x, ty = rawTarget?.y ?? u.y
@@ -289,26 +330,80 @@ function castHeroPower(u, rawTarget) {
     if (unitSide(u) === activeSide) say('Witch-king of Angmar: Morgul Doom & Black Breath!')
   } else if (u.k === 36) {
     // GANDALF THE WHITE: Word of Power — Blinding Light of Valinor!
-    // Massive smiting beam that banishes & shreds Nazgûl Fellbeasts (520 dmg) & Witch-king (420 dmg)!
+    // Massive smiting beam that banishes & shreds Balrog (700 dmg), Nazgûl Fellbeasts (520 dmg) & Witch-king (420 dmg)!
     const sy = u.y + terrainOffset(u) - 44, tyOff = ty + terrainOffset({ x: tx, y: ty })
     heroFX.push({ type: 'valinorBurst', ax: u.x - (Math.cos(u.facing) < 0 ? -4 : 4), ay: sy, x: tx, y: tyOff, r: info.radius, color: '#fff8d4', start: t, dur: 1.55 })
+    let smoteBalrog = false
     for (const e of foes) {
       const ed = dist(e, { x: tx, y: ty })
       if (ed > info.radius) continue
-      // Apply flat devastating anti-Nazgûl smite directly (bypassing double-multiplying base dealDamage's 2.5x)
-      const isFell = e.k === 30, isWK = e.k === 35
-      const raw = isFell ? 208 : isWK ? 210 : 235 // dealDamage multiplies 208*2.5 = 520 vs Fellbeast & 210*2.0 = 420 vs Witch-king!
+      // Apply flat devastating anti-Shadow smite directly (accounting for dealDamage's multipliers: 2.8x Balrog, 2.5x Fellbeast, 2.0x Witch-king)
+      const isFell = e.k === 30, isWK = e.k === 35, isBalrog = e.k === 41
+      if (isBalrog) smoteBalrog = true
+      const raw = isBalrog ? 250 : isFell ? 208 : isWK ? 210 : 235 // 250*2.8 = 700 vs Balrog, 208*2.5 = 520 vs Fellbeast, 210*2.0 = 420 vs Witch-king!
       dealDamage(u, e, raw)
       if (D[e.k][3]) {
-        e.stun = Math.max(e.stun || 0, isFell || isWK ? 4.5 : 3.2)
+        e.stun = Math.max(e.stun || 0, isBalrog || isFell || isWK ? 4.5 : 3.2)
         if (e.k !== 28 && e.k !== 29) {
-          const push = (isFell ? 135 : 85) * (1 - ed / (info.radius * 1.3)), ang = Math.atan2(e.y - ty, e.x - tx)
+          const push = (isFell ? 135 : isBalrog ? 95 : 85) * (1 - ed / (info.radius * 1.3)), ang = Math.atan2(e.y - ty, e.x - tx)
           const q = { x: clamp(e.x + Math.cos(ang) * push, 30, MW - 30), y: clamp(e.y + Math.sin(ang) * push, 30, MH - 30) }
           if (isFlying(e) || openGround[tile(q)]) { e.x = q.x; e.y = q.y }
         }
       }
     }
-    if (unitSide(u) === activeSide) say('Gandalf the White: Light of Valinor — Go back to the Shadow!')
+    if (unitSide(u) === activeSide) say(smoteBalrog ? 'Gandalf the White: You shall not pass! Flame of Udûn smitten!' : 'Gandalf the White: Light of Valinor — Go back to the Shadow!')
+  } else if (u.k === 41) {
+    // BALROG: FIRE WHIP! Multi-thonged whip of roaring flame that engulfs every struck unit until death
+    // and sets every struck building ablaze until it burns down to smoldering ash!
+    u.whipCastStart = t
+    u.weaponPose = null
+    const flipW = Math.cos(u.facing) > 0
+    const ax = u.x + (flipW ? -10 : 12)
+    const ay = u.y + terrainOffset(u) - 34
+    const tyOff = ty + terrainOffset({ x: tx, y: ty })
+    heroFX.push({ type: 'fireWhip', ax, ay, x: tx, y: tyOff, r: info.radius, color: '#ff5210', start: t, dur: 1.08, seed: u.id + t * 3.1 })
+    const segDx = tx - u.x, segDy = ty - u.y, segLen2 = Math.max(1, segDx * segDx + segDy * segDy)
+    const corrR = info.corridorR || 56
+    let hitUnits = 0, hitBuildings = 0
+    for (const e of foes) {
+      const isBld = !D[e.k][3]
+      const extraR = isBld ? D[e.k][1] * .36 : 10
+      const proj = clamp(((e.x - u.x) * segDx + (e.y - u.y) * segDy) / segLen2, 0, 1)
+      const cx = u.x + segDx * proj, cy = u.y + segDy * proj
+      const dSeg = Math.hypot(e.x - cx, e.y - cy)
+      const dTip = Math.hypot(e.x - tx, e.y - ty)
+      if (dSeg <= corrR + extraR || dTip <= info.radius + extraR) {
+        if (typeof igniteByFireWhip === 'function') igniteByFireWhip(u, e)
+        else dealDamage(u, e, isBld ? 420 : 9999)
+        if (isBld) hitBuildings++; else hitUnits++
+      }
+    }
+    // Streaming volcanic sparks & smoke along the fiery whip corridor!
+    if (typeof spawnSpark === 'function') {
+      for (let i = 0; i < 28; i++) {
+        const q = i / 27
+        const px = mix(ax, tx, q) + (Math.random() - .5) * 26
+        const py = mix(ay, tyOff - 8, q) + (Math.random() - .5) * 20
+        spawnSpark(px, py, (Math.random() - .5) * 90, -50 - Math.random() * 110, 0.42 + Math.random() * .42, 1.7 + Math.random() * 1.4)
+      }
+    }
+    if (typeof spawnSmokePuff === 'function') {
+      for (let i = 0; i < 10; i++) {
+        const q = 0.25 + (i / 10) * 0.75
+        spawnSmokePuff(
+          mix(ax, tx, q) + (Math.random() - .5) * 24,
+          mix(ay, tyOff, q) + (Math.random() - .5) * 14,
+          -14 + (Math.random() - .5) * 24, -26 - Math.random() * 34,
+          10, 34, 0.95 + Math.random() * .5, i % 2 ? 'warm' : 'dark', 0.62
+        )
+      }
+    }
+    if (unitSide(u) === activeSide) {
+      const note = hitUnits + hitBuildings > 0
+        ? ' (' + [hitUnits ? hitUnits + ' unit' + (hitUnits > 1 ? 's' : '') + ' engulfed' : '', hitBuildings ? hitBuildings + ' building' + (hitBuildings > 1 ? 's' : '') + ' ablaze' : ''].filter(Boolean).join(', ') + ')'
+        : ''
+      say('Balrog: Fire Whip unleashed!' + note)
+    }
   }
   cache = ''
   return true
@@ -361,7 +456,16 @@ function drawPowerPreview() {
   c.save()
   c.setLineDash([7 / s, 6 / s]); c.strokeStyle = info.color + '88'; c.lineWidth = 1.8 / s
   c.beginPath(); c.arc(hero.x, hero.y, info.range, 0, Math.PI * 2); c.stroke()
-  c.setLineDash([]); c.fillStyle = info.color + '26'; c.strokeStyle = info.color; c.lineWidth = 2.5 / s
+  c.setLineDash([])
+  if (hero.k === 41) {
+    // Draw the Balrog's blazing Fire Whip sweep corridor + impact burst circle!
+    c.lineCap = 'round'
+    c.strokeStyle = 'rgba(255, 92, 18, 0.24)'; c.lineWidth = (info.corridorR || 56) * 2
+    c.beginPath(); c.moveTo(hero.x, hero.y); c.lineTo(tx, ty); c.stroke()
+    c.strokeStyle = '#ff9838'; c.lineWidth = 3 / s
+    c.beginPath(); c.moveTo(hero.x, hero.y); c.lineTo(tx, ty); c.stroke()
+  }
+  c.fillStyle = info.color + '26'; c.strokeStyle = info.color; c.lineWidth = 2.5 / s
   c.beginPath(); c.arc(tx, ty, info.radius, 0, Math.PI * 2); c.fill(); c.stroke()
   c.restore()
 }
@@ -464,6 +568,74 @@ function drawHeroFX() {
         const rx = fx.x + Math.cos(ang) * r * .75, ry = fx.y + Math.sin(ang) * r * .42
         c.globalAlpha = fade * .65; c.strokeStyle = '#fffbe0'; c.lineWidth = 2.4 * fade
         c.beginPath(); c.moveTo(fx.x, fx.y - 12); c.lineTo(rx, ry - 45 * f); c.stroke()
+      }
+      c.restore()
+    } else if (fx.type === 'fireWhip') {
+      // BALROG'S ICONIC MULTI-THONGED FIRE WHIP OF UDÛN!
+      // Sweeps outward in a violent sinusoidal plasma-fire lash (0..0.38), cracks in a blazing inferno ring (0.34..0.72), and recoils!
+      c.save()
+      const dx = fx.x - fx.ax, dy = fx.y - fx.ay
+      const len = Math.max(1, Math.hypot(dx, dy))
+      const nx = -dy / len, ny = dx / len
+      const reach = f < 0.36 ? ease(f / 0.36) : f < 0.72 ? 1.0 : 1.0 - ease((f - 0.72) / 0.28) * 0.45
+      const whipAlpha = f < 0.72 ? 1.0 : clamp(1 - (f - 0.72) / 0.28, 0, 1)
+      const segs = 26
+      const waveAmp = (f < 0.42 ? 32 : 18) * (1 - f * 0.45)
+
+      c.globalCompositeOperation = 'lighter'
+      c.lineCap = 'round'; c.lineJoin = 'round'
+
+      // Draw 3 intertwined writhing thongs of fire (outer crimson-orange flame + bright orange core + incandescent yellow-white core!)
+      for (let thong = 0; thong < 3; thong++) {
+        const pts = []
+        const phaseOff = thong * 2.09 + fx.seed
+        const freq = thong === 0 ? 7.2 : thong === 1 ? 9.6 : 11.4
+        const ampMul = thong === 0 ? 1.0 : thong === 1 ? 0.62 : 0.44
+        for (let i = 0; i <= segs; i++) {
+          const u = (i / segs) * reach
+          const env = Math.sin(clamp(u / Math.max(0.05, reach), 0, 1) * Math.PI)
+          const crack = Math.sin(u * freq - f * 24 + phaseOff) * waveAmp * ampMul * env
+          const arcLift = -Math.sin(u * Math.PI) * 38 * (1 - f * 0.4)
+          pts.push([fx.ax + dx * u + nx * crack, fx.ay + dy * u + ny * crack + arcLift])
+        }
+        // Broad fiery outer plasma halo
+        c.globalAlpha = whipAlpha * (thong === 0 ? 0.56 : 0.38)
+        c.strokeStyle = thong === 0 ? '#ff3a08' : '#ff6a14'
+        c.lineWidth = (thong === 0 ? 18 : 11) * whipAlpha
+        c.beginPath()
+        for (let i = 0; i < pts.length; i++) i === 0 ? c.moveTo(pts[i][0], pts[i][1]) : c.lineTo(pts[i][0], pts[i][1])
+        c.stroke()
+
+        // Mid molten orange strand
+        c.globalAlpha = whipAlpha * (thong === 0 ? 0.88 : 0.66)
+        c.strokeStyle = '#ff9824'
+        c.lineWidth = (thong === 0 ? 8.5 : 4.8) * whipAlpha
+        c.stroke()
+
+        // White-hot incandescent whip filament
+        if (thong === 0) {
+          c.globalAlpha = whipAlpha * 0.96
+          c.strokeStyle = '#fff8cf'
+          c.lineWidth = 3.2 * whipAlpha
+          c.stroke()
+        }
+      }
+
+      // Glowing fire-lash tip & blazing ground ignition ring when whip cracks on target!
+      const tipX = fx.ax + dx * reach, tipY = fx.ay + dy * reach
+      c.globalAlpha = whipAlpha * 0.92
+      drawCachedGlow(c, tipX, tipY, 36 + 22 * Math.sin(f * Math.PI), '#ff5410', '#fff8ce')
+      if (f >= 0.28) {
+        const bf = clamp((f - 0.28) / 0.72, 0, 1)
+        const bFade = 1 - bf
+        const r = fx.r * (0.22 + 0.86 * ease(bf))
+        c.globalAlpha = bFade * 0.58
+        drawCachedGlow(c, fx.x, fx.y - 12, r * 1.15, '#ff480c', '#fff4ba')
+        c.globalAlpha = bFade * 0.92
+        c.strokeStyle = '#ff7418'; c.lineWidth = 6 * bFade
+        c.beginPath(); c.ellipse(fx.x, fx.y, r, r * 0.54, 0, 0, Math.PI * 2); c.stroke()
+        c.strokeStyle = '#ffe896'; c.lineWidth = 2.6 * bFade
+        c.beginPath(); c.ellipse(fx.x, fx.y, r * 0.78, r * 0.42, 0, 0, Math.PI * 2); c.stroke()
       }
       c.restore()
     } else if (fx.type === 'slash') {
