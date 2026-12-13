@@ -89,6 +89,45 @@ const sauronStartSheet = img('sauron_start.webp'), sauronStopSheet = img('sauron
 const balrogWhipSheet = img('balrog_whip.webp')
 const catapultFireSheet = img('catapult_fire.webp')
 
+// Multi-angle Mordor Siege Tower directional sprite bank (SW/W/NW/N + horizontal mirror = full 8-way 90° wall assault!)
+const siegeTowerAssets = {
+  sw: { closed: null, open: img('45_open.png'),    motionKey: '45',    aspect: 436 / 512, hMul: 1.00, yShift:  0, hingeFx: -0.312, hingeFy: 0.680, g1: [-0.440, 0.927], g2: [-0.262, 0.870] },
+  w:  { closed: img('45_w.png'),  open: img('45_w_open.png'),  motionKey: '45_w',  aspect: 438 / 512, hMul: 1.00, yShift:  0, hingeFx: -0.361, hingeFy: 0.627, g1: [-0.422, 0.946], g2: [-0.420, 0.850] },
+  nw: { closed: img('45_nw.png'), open: img('45_nw_open.png'), motionKey: '45_nw', aspect: 372 / 512, hMul: 1.08, yShift: 26, hingeFx: -0.270, hingeFy: 0.749, g1: [-0.438, 0.894], g2: [-0.258, 0.961] },
+  n:  { closed: img('45_n.png'),  open: img('45_n_open.png'),  motionKey: '45_n',  aspect: 212 / 560, hMul: 1.24, yShift: 66, hingeFx: -0.048, hingeFy: 0.839, g1: [-0.308, 0.965], g2: [ 0.197, 0.965] }
+}
+
+function siegeTowerView(ang) {
+  let a = ang || Math.PI
+  while (a > Math.PI) a -= Math.PI * 2
+  while (a <= -Math.PI) a += Math.PI * 2
+  let dir = 'w', flip = false
+  if (a > 2.85 || a < -2.72)      { dir = 'w';  flip = false }  // West (straight left, w1_e)
+  else if (a >= -2.72 && a < -1.86) { dir = 'nw'; flip = false }  // North-West (up-left, w1_se)
+  else if (a >= -1.86 && a <= -1.28) { dir = 'n';  flip = false }  // North (straight up, w1_s)
+  else if (a > -1.28 && a < -0.42)  { dir = 'nw'; flip = true  }  // North-East (up-right, w1_sw)
+  else if (a >= -0.42 && a <= 0.29) { dir = 'w';  flip = true  }  // East (straight right)
+  else if (a > 0.29 && a <= 1.05)   { dir = 'sw'; flip = true  }  // South-East (down-right)
+  else if (a > 2.08 && a <= 2.85)   { dir = 'sw'; flip = false }  // South-West / WSW (down-left, w1_ne)
+  else                              { dir = 'sw'; flip = Math.cos(a) > 0 }
+  const spec = siegeTowerAssets[dir]
+  return { dir, flip, ...spec, imgClosed: dir === 'sw' ? art[45] : spec.closed }
+}
+
+// Compute exact world offset from (u.x, u.y) to the Siege Tower's upper assault doorway hinge (for flush 90° wall docking!)
+function siegeTowerHingeOffset(ang) {
+  const v = siegeTowerView(ang)
+  const hRef = D[45][1] * (512 / 436)
+  const dh = hRef * v.hMul
+  const dw = dh * v.aspect
+  const sgn = v.flip ? -1 : 1
+  return {
+    offX: sgn * (v.hingeFx * dw),
+    offY: (hRef * 0.26 + v.yShift) - v.hingeFy * dh,
+    v, dw, dh
+  }
+}
+
 function paintSauronTransition(ctx, sheet, u, x, y, w, h) {
   if (!sheet?.naturalWidth) return false
   const frame = Math.round(clamp(u, 0, 1) * 11)
@@ -365,21 +404,35 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
   }
 
   if (k === 45) {
-    // MORDOR SIEGE TOWER PUSHED BY ARMORED OLOG-HAI TROLLS + ANIMATED HINGED WALL-TOP DRAWBRIDGE!
+    // MORDOR SIEGE TOWER PUSHED BY ARMORED OLOG-HAI TROLLS: 8-WAY 90° WALL ALIGNMENT + TRUE 3D HINGED DRAWBRIDGE!
+    const v = siegeTowerView(u.facing)
     const openFrac = clamp(u.bridgeOpen || 0, 0, 1)
-    const bobY = moving && openFrac < 0.05 ? Math.sin(phase * 1.8) * 1.6 : 0
-    ctx.translate(0, bobY)
-    if (ctx === c && openFrac >= 0.08 && typeof siegeTowerOpenArt !== 'undefined' && siegeTowerOpenArt?.naturalWidth) {
-      paintSprite(ctx, siegeTowerOpenArt, -w / 2, -h, w, h)
-      drawHitFlashSprite(ctx, siegeTowerOpenArt, -w / 2, -h, w, h, u.flash)
+    const bobY = moving && openFrac < 0.02 ? Math.sin(phase * 1.8) * 1.4 : 0
+    const dh = h * v.hMul
+    const dw = dh * v.aspect
+    // Undo drawMobile's default binary horizontal flip & apply exact 8-way directional view orientation!
+    if (flip) ctx.scale(-1, 1)
+    ctx.translate(0, v.yShift + bobY)
+    if (v.flip) ctx.scale(-1, 1)
+    const closedSrc = v.imgClosed?.naturalWidth ? v.imgClosed : a
+    const openSrc = v.open?.naturalWidth ? v.open : closedSrc
+    const useOpen = ctx === c && openFrac >= 0.01 && v.open?.naturalWidth
+    if (useOpen) {
+      paintSprite(ctx, openSrc, -dw / 2, -dh, dw, dh)
+      drawHitFlashSprite(ctx, openSrc, -dw / 2, -dh, dw, dh, u.flash)
     } else {
-      paintMotionFrame(ctx, 45, (u.stride || 0) / (w * .52), -w / 2, -h, w, h)
-      drawHitFlashSprite(ctx, a, -w / 2, -h, w, h, u.flash)
+      const mSheet = motionArt(v.motionKey)
+      if (mSheet?.naturalWidth) {
+        paintMotionFrame(ctx, v.motionKey, (u.stride || 0) / (w * .52), -dw / 2, -dh, dw, dh)
+      } else {
+        paintSprite(ctx, closedSrc, -dw / 2, -dh, dw, dh)
+      }
+      drawHitFlashSprite(ctx, closedSrc, -dw / 2, -dh, dw, dh, u.flash)
     }
     ctx.restore()
-    // Render hinged iron-bound spiked timber drawbridge strictly on main battlefield canvas (never in HUD portrait!)
-    if (ctx === c && openFrac >= 0.06 && u.dockWallTopPt) {
-      drawSiegeTowerDrawbridge(ctx, u, cx, baseY + bobY, w, h, flip, openFrac)
+    // Render true 3D circular-arc hinged iron-spiked timber drawbridge landing at EXACT 90.0° perpendicular to the wall!
+    if (ctx === c && openFrac >= 0.01 && u.dockAngle != null) {
+      drawSiegeTowerDrawbridge(ctx, u, cx, baseY + v.yShift + bobY, dw, dh, v, openFrac)
     }
     return
   }
@@ -585,64 +638,87 @@ function bindUnitPreview(button) {
   button.addEventListener('blur', leave)
 }
 
-// World-space hinged spiked charred-oak drawbridge & pulley ropes lowering onto Minas Tirith outer walls!
-function drawSiegeTowerDrawbridge(ctx, u, cx, baseY, w, h, flip, openFrac) {
-  const sgn = flip ? -1 : 1
-  const hx = cx + sgn * (-0.285 * w)
-  const hy = baseY - 0.645 * h
-  const g1x = cx + sgn * (-0.435 * w), g1y = baseY - 0.922 * h
-  const g2x = cx + sgn * (-0.258 * w), g2y = baseY - 0.868 * h
+// True 3D isometric circular-arc hinged iron-spiked oak drawbridge dropping at EXACT 90.0° perpendicular to the curved wall!
+function drawSiegeTowerDrawbridge(ctx, u, cx, baseY, dw, dh, v, openFrac) {
+  const sgn = v.flip ? -1 : 1
+  const hx = cx + sgn * (v.hingeFx * dw)
+  const hy = baseY - v.hingeFy * dh
+  const g1x = cx + sgn * (v.g1[0] * dw), g1y = baseY - v.g1[1] * dh
+  const g2x = cx + sgn * (v.g2[0] * dw), g2y = baseY - v.g2[1] * dh
 
-  const lx = u.dockWallTopPt.x
-  const ly = u.dockWallTopPt.y - 110
-  // Smooth gravity-weighted hinge swing (0 = upright against tower front, 1 = slammed flat onto outer wall deck!)
-  const e = clamp(openFrac * openFrac * (2.2 - 1.2 * openFrac), 0, 1)
-  const liftZ = Math.sin(e * Math.PI * 0.5)
-  const upZ = Math.cos(e * Math.PI * 0.5)
-  const tx = hx + (lx - hx) * liftZ
-  const ty = hy + (ly - hy) * liftZ - upZ * 56
+  // Exact 3D curved-wall normal (90° inward into Minas Tirith!) & exact 3D wall tangent (parallel to battlements!)
+  const a = u.dockAngle
+  const ry = typeof MT !== 'undefined' ? MT.ry : 0.72
+  const snx = -Math.cos(a), sny = -Math.sin(a) * ry   // 90° inward perpendicular normal in isometric screen space
+  const stx = -Math.sin(a), sty =  Math.cos(a) * ry   // Wall tangent (exact 90° orthogonal to normal in 3D!)
 
-  const dx = tx - hx, dy = ty - hy
-  const len = Math.max(12, Math.hypot(dx, dy))
-  const ux = dx / len, uy = dy / len
-  // Bridge half-width perpendicular to drawbridge direction (matches wide tower doorway & 2-abreast Orc rush!)
-  const px = -uy * 19.5, py = ux * 19.5
+  // Weighted rigid-body gravity drop (0 -> 0.86) + authentic heavy 2-ton timber impact bounce (0.86 -> 1.00)!
+  let theta
+  if (openFrac < 0.86) {
+    const q = clamp(openFrac / 0.86, 0, 1)
+    // Slow latch release followed by gravity acceleration slamming onto the white limestone parapet!
+    const fall = q * q * (1.75 - 0.75 * q)
+    theta = 0.06 + (Math.PI * 0.5 - 0.06) * fall
+  } else {
+    const b = clamp((openFrac - 0.86) / 0.14, 0, 1)
+    theta = Math.PI * 0.5 - Math.sin(b * Math.PI) * 0.085 * (1 - b)
+  }
+
+  // Rigid 3D drawbridge dimensions: spans cleanly from doorway lip across the outer battlements at 90°, 40 units wide!
+  const L = u.dockBridgeLen || 54
+  const halfW = 20
+  const reach = L * Math.sin(theta)
+  const liftZ = L * Math.cos(theta)
+  const flatFrac = Math.sin(theta)
+
+  const tx = hx + snx * reach
+  const ty = hy + sny * reach - liftZ
+
+  const px = stx * halfW, py = sty * halfW
   const hL = [hx - px, hy - py], hR = [hx + px, hy + py]
   const tL = [tx - px, ty - py], tR = [tx + px, ty + py]
 
+  // 3D slab thickness vector (points downward when flat, slightly outward when vertical!)
+  const thX = -snx * (4.5 * Math.cos(theta))
+  const thY = -sny * (4.5 * Math.cos(theta)) + 4.8 * Math.sin(theta)
+
   ctx.save()
-  // 1. Soft dark shadow thrown onto the white marble wall & flagstones underneath the lowered drawbridge!
-  if (e > 0.35) {
-    ctx.fillStyle = `rgba(18, 20, 22, ${0.34 * ((e - 0.35) / 0.65)})`
+  // 1. Cast shadow falling straight along the 90° wall normal onto the white marble wall deck beneath the lowering drawbridge!
+  if (flatFrac > 0.22) {
+    const shA = 0.36 * clamp((flatFrac - 0.22) / 0.78, 0, 1)
+    const dropOff = 4 + (1 - flatFrac) * 14
+    const shTx = hx + snx * reach, shTy = hy + sny * reach + dropOff
+    ctx.fillStyle = `rgba(18, 20, 22, ${shA})`
     ctx.beginPath()
-    ctx.moveTo(hL[0] + 4, hL[1] + 9)
-    ctx.lineTo(hR[0] + 4, hR[1] + 9)
-    ctx.lineTo(tR[0] + 5, tR[1] + 10)
-    ctx.lineTo(tL[0] + 5, tL[1] + 10)
+    ctx.moveTo(hL[0] + 3, hL[1] + 7)
+    ctx.lineTo(hR[0] + 3, hR[1] + 7)
+    ctx.lineTo(shTx + px + 5, shTy + py + 5)
+    ctx.lineTo(shTx - px + 5, shTy - py + 5)
     ctx.closePath(); ctx.fill()
   }
 
-  // 2. Heavy dark-charred oak drawbridge deck (5 weathered timber planks with bevel edges!)
+  // 2. Dark 3D slab side & underside thickness beams (gives authentic heavy timber volume at every hinge angle!)
+  ctx.fillStyle = '#1d1612'
+  for (const [p0, p1] of [[hL, tL], [hR, tR], [tL, tR], [hL, hR]]) {
+    ctx.beginPath()
+    ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1])
+    ctx.lineTo(p1[0] + thX, p1[1] + thY); ctx.lineTo(p0[0] + thX, p0[1] + thY)
+    ctx.closePath(); ctx.fill()
+  }
+
+  // 3. Heavy dark-charred oak drawbridge face (5 weathered timber planks oriented strictly along the 90° wall normal!)
+  const lit = 0.72 + 0.28 * flatFrac
   const grad = ctx.createLinearGradient(hx, hy, tx, ty)
-  grad.addColorStop(0, '#3a2d24')
-  grad.addColorStop(0.55, '#4b3b2f')
-  grad.addColorStop(1, '#31261e')
+  grad.addColorStop(0, `rgb(${Math.round(56 * lit)}, ${Math.round(44 * lit)}, ${Math.round(35 * lit)})`)
+  grad.addColorStop(0.55, `rgb(${Math.round(78 * lit)}, ${Math.round(62 * lit)}, ${Math.round(49 * lit)})`)
+  grad.addColorStop(1, `rgb(${Math.round(50 * lit)}, ${Math.round(39 * lit)}, ${Math.round(31 * lit)})`)
   ctx.fillStyle = grad
   ctx.beginPath()
   ctx.moveTo(hL[0], hL[1]); ctx.lineTo(hR[0], hR[1]); ctx.lineTo(tR[0], tR[1]); ctx.lineTo(tL[0], tL[1])
   ctx.closePath(); ctx.fill()
 
-  // Dark underside thickness lip for crisp 3D slab volume
-  ctx.fillStyle = '#1e1713'
-  ctx.beginPath()
-  ctx.moveTo(hL[0], hL[1]); ctx.lineTo(tL[0], tL[1]); ctx.lineTo(tL[0], tL[1] + 4.5); ctx.lineTo(hL[0], hL[1] + 4.5)
-  ctx.closePath(); ctx.fill()
-  ctx.beginPath()
-  ctx.moveTo(hR[0], hR[1]); ctx.lineTo(tR[0], tR[1]); ctx.lineTo(tR[0], tR[1] + 4.5); ctx.lineTo(hR[0], hR[1] + 4.5)
-  ctx.closePath(); ctx.fill()
-
-  // Longitudinal charred timber plank seams
-  ctx.strokeStyle = '#1c1511'; ctx.lineWidth = 1.2
+  // Longitudinal charred timber plank seams running strictly perpendicular (90°) to the wall!
+  ctx.strokeStyle = '#1b1410'; ctx.lineWidth = 1.25
   for (let p = 1; p < 5; p++) {
     const f = p / 5
     ctx.beginPath()
@@ -651,42 +727,49 @@ function drawSiegeTowerDrawbridge(ctx, u, cx, baseY, w, h, flip, openFrac) {
     ctx.stroke()
   }
 
-  // 3. Heavy forged black-iron cross-straps + steel stud rivets + iron perimeter framing!
-  ctx.strokeStyle = '#252930'; ctx.lineWidth = 3.2
+  // 4. Forged black-iron cross-straps parallel to the wall + steel stud rivets + perimeter iron framing!
+  ctx.strokeStyle = '#24282f'; ctx.lineWidth = 3.0
   for (const sf of [0.16, 0.52, 0.86]) {
     const ax = hL[0] + (tL[0] - hL[0]) * sf, ay = hL[1] + (tL[1] - hL[1]) * sf
     const bx = hR[0] + (tR[0] - hR[0]) * sf, by = hR[1] + (tR[1] - hR[1]) * sf
     ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke()
-    ctx.fillStyle = '#9aa3ad'
+    ctx.fillStyle = '#a2abb5'
     for (let r = 0.14; r <= 0.88; r += 0.24) {
-      ctx.beginPath(); ctx.arc(ax + (bx - ax) * r, ay + (by - ay) * r, 1.35, 0, Math.PI * 2); ctx.fill()
+      ctx.beginPath(); ctx.arc(ax + (bx - ax) * r, ay + (by - ay) * r, 1.3, 0, Math.PI * 2); ctx.fill()
     }
   }
-  ctx.strokeStyle = '#1c2026'; ctx.lineWidth = 2.0
+  ctx.strokeStyle = '#1b1f25'; ctx.lineWidth = 1.9
   ctx.beginPath()
   ctx.moveTo(hL[0], hL[1]); ctx.lineTo(hR[0], hR[1]); ctx.lineTo(tR[0], tR[1]); ctx.lineTo(tL[0], tL[1])
   ctx.closePath(); ctx.stroke()
 
-  // 4. Wicked forged black-iron grappling spikes biting into the Minas Tirith battlements at the tip!
-  ctx.fillStyle = '#2c3138'; ctx.strokeStyle = '#8b949e'; ctx.lineWidth = 0.7
+  // Heavy iron doorway hinge brackets anchoring the drawbridge cleanly to the Siege Tower deck sill!
+  ctx.fillStyle = '#3a4048'; ctx.strokeStyle = '#17191d'; ctx.lineWidth = 0.9
+  for (const hf of [0.18, 0.82]) {
+    const bx = hL[0] + (hR[0] - hL[0]) * hf, by = hL[1] + (hR[1] - hL[1]) * hf
+    ctx.beginPath(); ctx.arc(bx, by, 3.1, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+  }
+
+  // 5. Wicked forged black-iron grappling spikes projecting along the exact 3D plank direction, biting into wall stone at 90°!
+  const spDirX = snx * Math.sin(theta), spDirY = sny * Math.sin(theta) - Math.cos(theta)
+  ctx.fillStyle = '#2c3138'; ctx.strokeStyle = '#8b949e'; ctx.lineWidth = 0.75
   for (let s = 0; s < 5; s++) {
     const f = 0.10 + 0.80 * (s / 4)
     const sx = tL[0] + (tR[0] - tL[0]) * f, sy = tL[1] + (tR[1] - tL[1]) * f
     ctx.beginPath()
     ctx.moveTo(sx - px * 0.10, sy - py * 0.10)
     ctx.lineTo(sx + px * 0.10, sy + py * 0.10)
-    ctx.lineTo(sx + ux * 8.5, sy + uy * 8.5 + (e > 0.7 ? 2.5 : 0))
+    ctx.lineTo(sx + spDirX * 9.5, sy + spDirY * 9.5 + (flatFrac > 0.85 ? 2.2 : 0))
     ctx.closePath(); ctx.fill(); ctx.stroke()
   }
 
-  // 5. Twin taut weathered hemp pulley haul-ropes running from the Siege Tower crane gallows to the drawbridge!
+  // 6. Twin taut weathered hemp haul-ropes running cleanly from the crane gallows pulleys down to the drawbridge rings!
   const aL = [hL[0] + (tL[0] - hL[0]) * 0.78, hL[1] + (tL[1] - hL[1]) * 0.78]
   const aR = [hR[0] + (tR[0] - hR[0]) * 0.78, hR[1] + (tR[1] - hR[1]) * 0.78]
-  // Pair left/right gallows cleanly without crossing
   const dDirect = Math.hypot(g1x - aL[0], g1y - aL[1]) + Math.hypot(g2x - aR[0], g2y - aR[1])
   const dCross  = Math.hypot(g1x - aR[0], g1y - aR[1]) + Math.hypot(g2x - aL[0], g2y - aL[1])
   const pairs = dDirect <= dCross ? [[g1x, g1y, aL[0], aL[1]], [g2x, g2y, aR[0], aR[1]]] : [[g1x, g1y, aR[0], aR[1]], [g2x, g2y, aL[0], aL[1]]]
-  ctx.strokeStyle = '#9c8664'; ctx.lineWidth = 1.6
+  ctx.strokeStyle = '#a48d68'; ctx.lineWidth = 1.65
   for (const [x0, y0, x1, y1] of pairs) {
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke()
   }

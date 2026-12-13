@@ -175,49 +175,92 @@ function cargoSummary(m) {
 const SIEGE_TOWER_CREW_TEMPLATE = [23, 23, 23, 23, 23, 23, 23, 23, 24, 24, 24, 24, 25, 25, 25] // 15 assault troops!
 function isSiegeTower(u) { return !!u && u.k === 45 }
 
-function findSiegeTowerDockSpot(wallUnit, fromPt, prefAngle = null) {
+function siegeTowerDockAnchor(sl, aDock) {
+  const wallNormalAng = Math.atan2(-Math.sin(aDock) * MT.ry, -Math.cos(aDock))
+  // On north-east curving walls (sin < -0.15), step the hinge further radially NE so front wheels rest cleanly on Pelennor grass outside the white wall!
+  const northPush = Math.max(0, -Math.sin(aDock) - 0.15) * 135
+  const hingeWorld = mtPt(sl.rOut + 14 + northPush, aDock)
+  if (typeof siegeTowerHingeOffset === 'function') {
+    const { offX, offY } = siegeTowerHingeOffset(wallNormalAng)
+    return { x: hingeWorld.x - offX, y: (hingeWorld.y - sl.elevTop) - offY, wallNormalAng, bridgeLen: 54 + northPush * 0.92 }
+  }
+  const p = mtPt(sl.rOut + 16 + northPush, aDock)
+  return { x: p.x, y: p.y, wallNormalAng, bridgeLen: 54 + northPush * 0.92 }
+}
+
+function findSiegeTowerDockSpot(wallUnit, fromPt, prefAngle = null, selfId = null) {
   if (!wallUnit || wallUnit.k !== 37 || wallUnit.wallLvl !== 1 || wallUnit.build || wallUnit.h <= 0) return null
   const sl = typeof wallSlotById === 'function' ? wallSlotById(wallUnit.wallSlotId) : null
   if (!sl) return null
   const polFrom = fromPt ? mtPolar(fromPt) : { a: sl.aMid }
-  const targetA = prefAngle != null ? clamp(prefAngle, sl.a0 + 0.08, sl.a1 - 0.08) : clamp(polFrom.a, sl.a0 + 0.08, sl.a1 - 0.08)
-  // Sample candidate angles along this outer wall, keeping clear of trebuchet bastion turrets & already-docked towers!
-  const dockedAs = units.filter(v => isSiegeTower(v) && v.h > 0 && v.dockedWallId === wallUnit.id && v.dockAngle != null).map(v => v.dockAngle)
+  const margin = 0.075
+  const targetA = prefAngle != null ? clamp(prefAngle, sl.a0 + margin, sl.a1 - margin) : clamp(polFrom.a, sl.a0 + margin, sl.a1 - margin)
+  // Avoid already docked OR approaching Siege Towers so multiple towers line up side-by-side at 90° without colliding!
+  const reservedAs = units
+    .filter(v => isSiegeTower(v) && v.h > 0 && v.id !== selfId && (v.dockedWallId === wallUnit.id || v.siegeTargetWallId === wallUnit.id))
+    .map(v => v.dockAngle != null ? v.dockAngle : v.siegeTargetSpot?.aDock)
+    .filter(a => a != null)
+  // Avoid wall-integrated Watchtower sockets on Level 1 outer ring so towers never clip into round bastions!
+  const towerAs = typeof MT_TOWER_SLOTS !== 'undefined'
+    ? MT_TOWER_SLOTS.filter(ts => ts.wallIdx === 0).map(ts => ts.a)
+    : []
   let bestA = targetA, bestScore = Infinity
-  for (let i = 0; i <= 14; i++) {
-    const a = (sl.a0 + 0.07) + (sl.a1 - sl.a0 - 0.14) * (i / 14)
-    if (sl.trebA !== null && Math.abs(angDiff(a, sl.trebA)) < 0.105) continue
-    let penalty = Math.abs(a - targetA)
-    for (const da of dockedAs) if (Math.abs(a - da) < 0.12) penalty += 1.5
+  for (let i = 0; i <= 22; i++) {
+    const a = (sl.a0 + margin) + (sl.a1 - sl.a0 - margin * 2) * (i / 22)
+    if (sl.trebA !== null && Math.abs(angDiff(a, sl.trebA)) < 0.095) continue
+    let badTower = false
+    for (let ti = 0; ti < towerAs.length; ti++) {
+      if (Math.abs(angDiff(a, towerAs[ti])) < 0.095) { badTower = true; break }
+    }
+    if (badTower) continue
+    let penalty = Math.abs(angDiff(a, targetA))
+    for (const da of reservedAs) if (Math.abs(angDiff(a, da)) < 0.16) penalty += 2.2
     if (penalty < bestScore) { bestScore = penalty; bestA = a }
   }
-  // Pick closest open ground spot right flush against the outer wall foot (zero grass gap!)
-  let dockPt = null
-  for (const dr of [12, 18, 24, 32, 42]) {
+  const anchor = siegeTowerDockAnchor(sl, bestA)
+  // Pick walkable nav point closest to anchor for final push, plus 90° radial staging point 145px directly outside!
+  let dockNav = null
+  for (const dr of [18, 26, 34, 44]) {
     const cand = mtPt(sl.rOut + dr, bestA)
-    if (openGround[tile(cand)]) { dockPt = cand; break }
+    if (openGround[tile(cand)]) { dockNav = cand; break }
   }
-  if (!dockPt) dockPt = accessible(mtPt(sl.rOut + 24, bestA))
-  const wallTopPt = mtPt(sl.rOut - 22, bestA)
-  return { wallUnit, sl, aDock: bestA, dockPt, wallTopPt }
+  if (!dockNav) dockNav = accessible(mtPt(sl.rOut + 26, bestA))
+  const alignPt = accessible(mtPt(sl.rOut + 148, bestA))
+  const wallTopPt = mtPt(sl.rOut - 26, bestA)
+  return {
+    wallUnit, sl, aDock: bestA,
+    wallNormalAng: anchor.wallNormalAng,
+    bridgeLen: anchor.bridgeLen,
+    alignPt,
+    dockPt: dockNav,
+    anchorPt: { x: anchor.x, y: anchor.y },
+    wallTopPt
+  }
 }
 
 function orderSiegeTowerAssault(tower, wallUnit, prefAngle = null, silent = false) {
   if (!isSiegeTower(tower) || tower.h <= 0) return false
-  const spot = findSiegeTowerDockSpot(wallUnit, tower, prefAngle)
+  const spot = findSiegeTowerDockSpot(wallUnit, tower, prefAngle, tower.id)
   if (!spot) {
     if (!silent && activeSide === 'mordor') say('Target an intact Level 1 Minas Tirith outer wall!')
     return false
   }
   tower.dockedWallId = null
+  tower.dockAngle = null
   tower.bridgeOpen = 0
   tower.bridgeSlammed = false
   tower.siegeTargetWallId = wallUnit.id
   tower.siegeTargetSpot = spot
   tower.target = null
-  tower.goal = { x: spot.dockPt.x, y: spot.dockPt.y }
+  // Two-stage 90° perpendicular approach: line up radially outside at alignPt, then push straight into the wall at 90°!
+  const pol = mtPolar(tower)
+  const alreadyAligned = Math.abs(angDiff(pol.a, spot.aDock)) < 0.11 && pol.r > spot.sl.rOut + 8 && pol.r < spot.sl.rOut + 190
+  tower.siegePhase = alreadyAligned ? 'push' : 'align'
+  tower.goal = alreadyAligned
+    ? { x: spot.dockPt.x, y: spot.dockPt.y }
+    : { x: spot.alignPt.x, y: spot.alignPt.y }
   if (!silent && activeSide === 'mordor') {
-    say('Trolls pushing Siege Tower toward ' + spot.sl.label + ' (' + (tower.siegeCrew?.length || 0) + ' Orcs aboard)!')
+    say('Trolls pushing Siege Tower squarely toward ' + spot.sl.label + ' (' + (tower.siegeCrew?.length || 0) + ' Orcs aboard)!')
     if (typeof SFX !== 'undefined') SFX.grond('horn', tower.x, tower.y)
   }
   cache = ''
@@ -242,7 +285,8 @@ function orderBoardDockedSiegeTower(group, tower) {
     if (!u.enemy || u.h <= 0 || u.mountedWallId || !WALL_WALKABLE.has(u.k)) continue
     u.siegeBoardTarget = tower
     u.target = null
-    u.goal = accessible({ x: tower.x + (Math.cos(tower.facing || Math.PI) < 0 ? 48 : -48), y: tower.y + 12 })
+    const rearAng = (tower.facing || Math.PI) + Math.PI
+    u.goal = accessible({ x: tower.x + Math.cos(rearAng) * 56, y: tower.y + Math.sin(rearAng) * 44 })
     sent++
   }
   if (sent && activeSide === 'mordor') say(sent + ' Mordor troop' + (sent > 1 ? 's' : '') + ' climbing Siege Tower onto Minas Tirith wall!')
@@ -337,18 +381,18 @@ function tickSiegeTowers(dt) {
         u.bridgeSlammed = false
         continue
       }
-      // Lock facing squarely toward the outer wall battlement & lower hinged drawbridge smoothly!
+      // Lock facing strictly at 90° perpendicular to the outer wall & lower hinged drawbridge with realistic impact bounce!
       u.goal = null
       u.moving = false
-      const wp = u.dockWallTopPt || mtPt(sl.rOut - 18, u.dockAngle)
-      u.facing = Math.atan2(wp.y - u.y, wp.x - u.x)
+      const wp = u.dockWallTopPt || mtPt(sl.rOut - 26, u.dockAngle)
+      u.facing = Math.atan2(-Math.sin(u.dockAngle) * MT.ry, -Math.cos(u.dockAngle))
       if (u.bridgeOpen < 1) {
-        u.bridgeOpen = Math.min(1, u.bridgeOpen + dt / 0.85)
-        if (u.bridgeOpen >= 1 && !u.bridgeSlammed) {
+        u.bridgeOpen = Math.min(1, u.bridgeOpen + dt / 0.95)
+        if (u.bridgeOpen >= 0.86 && !u.bridgeSlammed) {
           u.bridgeSlammed = true
           if (typeof SFX !== 'undefined') SFX.grond('impact', wp.x, wp.y)
           if (typeof spawnSmokePuff === 'function') {
-            for (let p = 0; p < 5; p++) spawnSmokePuff(wp.x + (Math.random() - .5) * 32, wp.y - sl.elevTop + (Math.random() - .5) * 14, (Math.random() - .5) * 26, -18 - Math.random() * 22, 10, 28, 0.9, 'light', 0.45)
+            for (let p = 0; p < 6; p++) spawnSmokePuff(wp.x + (Math.random() - .5) * 34, wp.y - sl.elevTop + (Math.random() - .5) * 14, (Math.random() - .5) * 28, -18 - Math.random() * 24, 10, 28, 0.95, 'light', 0.48)
           }
           if (activeSide === 'mordor' || activeSide === 'gondor') {
             say('Mordor Siege Tower drawbridge slammed onto ' + sl.label + '! Orcs storming the walls!')
@@ -372,27 +416,47 @@ function tickSiegeTowers(dt) {
     // 2. Retract bridge if moving away
     if (u.bridgeOpen > 0) u.bridgeOpen = Math.max(0, u.bridgeOpen - dt * 1.6)
 
-    // 3. Auto-dock onto target outer wall (or ANY built Level 1 outer wall when pushed right up against it!)
+    // 3. Two-stage 90° perpendicular approach & auto-dock onto Level 1 outer wall!
     if (!started && u.enemy) continue
     let dockSpot = null
     if (u.siegeTargetWallId) {
       const tw = _unitMap.get(u.siegeTargetWallId)
       if (tw && tw.h > 0 && !tw.build && u.siegeTargetSpot) {
-        if (dist(u, u.siegeTargetSpot.dockPt) <= 52) dockSpot = u.siegeTargetSpot
+        const sp = u.siegeTargetSpot
+        if (u.siegePhase === 'align') {
+          if (dist(u, sp.alignPt) <= 58) {
+            u.siegePhase = 'push'
+            u.goal = { x: sp.dockPt.x, y: sp.dockPt.y }
+          }
+        }
+        if (u.siegePhase === 'push') {
+          // Smoothly rotate Siege Tower squarely to 90° perpendicular wall normal during the final push!
+          const da = angDiff(sp.wallNormalAng, u.facing)
+          u.facing += clamp(da, -dt * 3.8, dt * 3.8)
+          if (dist(u, sp.dockPt) <= 50 || dist(u, sp.anchorPt) <= 60) dockSpot = sp
+        }
       } else {
-        u.siegeTargetWallId = null; u.siegeTargetSpot = null
+        u.siegeTargetWallId = null; u.siegeTargetSpot = null; u.siegePhase = null
       }
     }
-    if (!dockSpot) {
+    if (!dockSpot && !u.siegeTargetWallId) {
       const pol = mtPolar(u)
-      if (pol.r >= 760 && pol.r <= 858) {
+      // If pushed near Minas Tirith outer perimeter or Great Gate without an explicit wall target, automatically align & storm nearest outer wall!
+      if (pol.r >= 740 && pol.r <= 920) {
+        let bestWall = null, bestD = Infinity
         for (let wi = 0; wi < MT_WALL_SLOTS.length; wi++) {
           const sl = MT_WALL_SLOTS[wi]
-          if (sl.wallIdx !== 0 || pol.a < sl.a0 + 0.03 || pol.a > sl.a1 - 0.03) continue
+          if (sl.wallIdx !== 0) continue
           const wu = wallUnitOnSlot(sl.id)
-          if (wu && !wu.build && wu.h > 0) {
-            dockSpot = findSiegeTowerDockSpot(wu, u, pol.a)
-            break
+          if (!wu || wu.build || wu.h <= 0) continue
+          const dA = Math.abs(angDiff(pol.a, clamp(pol.a, sl.a0 + 0.09, sl.a1 - 0.09)))
+          if (dA < bestD) { bestD = dA; bestWall = wu }
+        }
+        if (bestWall) {
+          if (pol.r <= 845 && bestD < 0.08) {
+            dockSpot = findSiegeTowerDockSpot(bestWall, u, pol.a, u.id)
+          } else {
+            orderSiegeTowerAssault(u, bestWall, pol.a, true)
           }
         }
       }
@@ -401,13 +465,14 @@ function tickSiegeTowers(dt) {
       u.dockedWallId = dockSpot.wallUnit.id
       u.dockAngle = dockSpot.aDock
       u.dockWallTopPt = dockSpot.wallTopPt
-      // Snug Siege Tower wheels flush against the outer stone wall foot (compensating sprite ground draw offset!)
-      const snR = dockSpot.sl.rOut + 10
-      const snP = mtPt(snR, dockSpot.aDock)
-      const southComp = Math.max(0, Math.sin(dockSpot.aDock)) * 22
-      u.x = snP.x; u.y = snP.y - southComp
+      u.dockBridgeLen = dockSpot.bridgeLen || 54
+      u.facing = dockSpot.wallNormalAng
+      // Park Siege Tower at exact 90° hinge-matched anchor so front wheels kiss stone wall foot & doorway aligns flush at z = 110!
+      u.x = dockSpot.anchorPt.x
+      u.y = dockSpot.anchorPt.y
       u.siegeTargetWallId = null
       u.siegeTargetSpot = null
+      u.siegePhase = null
       u.goal = null
       u.bridgeSlammed = false
       cache = ''

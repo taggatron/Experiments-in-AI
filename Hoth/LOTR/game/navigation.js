@@ -375,7 +375,7 @@ function terrainMove(u, dest, speed, dt, tracking) {
       return
     }
   }
-  if (!tracking) turn(u, p, dt)
+  if (!tracking && !(u.k === 45 && u.siegePhase === 'push')) turn(u, p, dt)
   if ((u.depth || 0) > .35) u.stride += v
   else stepTrail(u, v)
   u.x = nx; u.y = ny; u.moving = true

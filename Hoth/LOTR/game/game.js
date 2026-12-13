@@ -1080,10 +1080,12 @@ function tick(dt) {
           const d2 = dx * dx + dy * dy
           if (d2 < r * r) {
             const d = Math.sqrt(d2), f = (r - d) * .42 / d
+            const aLocked = a.k === 45 && !!a.dockedWallId
+            const bLocked = b.k === 45 && !!b.dockedWallId
             const ax = clamp(a.x + dx * f, 20, MW - 20), ay = clamp(a.y + dy * f, 20, MH - 20)
-            if (aFly || openGround[tileXY(ax, ay)]) { a.x = ax; a.y = ay }
+            if (!aLocked && (aFly || openGround[tileXY(ax, ay)])) { a.x = ax; a.y = ay }
             const bx = clamp(b.x - dx * f, 20, MW - 20), by = clamp(b.y - dy * f, 20, MH - 20)
-            if (aFly || openGround[tileXY(bx, by)]) { b.x = bx; b.y = by }
+            if (!bLocked && (aFly || openGround[tileXY(bx, by)])) { b.x = bx; b.y = by }
           }
         }
       }
@@ -3614,7 +3616,7 @@ function order(p, v) {
   }
   group.forEach((u, i) => {
     u.boardTarget = null; u.siegeBoardTarget = null
-    if (u.k === 45) { u.dockedWallId = null; u.siegeTargetWallId = null; u.siegeTargetSpot = null; u.bridgeSlammed = false }
+    if (u.k === 45) { u.dockedWallId = null; u.dockAngle = null; u.siegeTargetWallId = null; u.siegeTargetSpot = null; u.siegePhase = null; u.bridgeSlammed = false }
     // If troop is on a wall and ordered to a street/ground destination (or ground melee foe), walk cleanly down the nearest interior stone stairs!
     if (u.mountedWallId && !(v && isHostile(u, v) && (RANGED_TYPES.has(u.k) || (v.mountedWallId && v.wallRing === u.wallRing)))) {
       const destPt = (v && isHostile(u, v)) ? null : terrainOrder(u, p, i, group.length)
