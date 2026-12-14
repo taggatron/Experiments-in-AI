@@ -1082,6 +1082,20 @@ function tick(dt) {
     mobileList.push(a)
     _sepInsert(a)
   }
+  const canSep = (px, py) => openGround[tileXY(px, py)] && !(typeof mtInGateFlankSolid === 'function' && mtInGateFlankSolid(px, py))
+  const sepNudge = (u, vx, vy, fly, slidePerp) => {
+    const nx = clamp(u.x + vx, 20, MW - 20), ny = clamp(u.y + vy, 20, MH - 20)
+    if (fly || canSep(nx, ny)) { u.x = nx; u.y = ny; return true }
+    if (Math.abs(vx) > 0.02 && canSep(nx, u.y)) { u.x = nx; return true }
+    if (Math.abs(vy) > 0.02 && canSep(u.x, ny)) { u.y = ny; return true }
+    if (slidePerp) {
+      const px1 = clamp(u.x - vy, 20, MW - 20), py1 = clamp(u.y + vx, 20, MH - 20)
+      if (canSep(px1, py1)) { u.x = px1; u.y = py1; return true }
+      const px2 = clamp(u.x + vy, 20, MW - 20), py2 = clamp(u.y - vx, 20, MH - 20)
+      if (canSep(px2, py2)) { u.x = px2; u.y = py2; return true }
+    }
+    return false
+  }
   for (let i = 0; i < mobileList.length; i++) {
     const a = mobileList[i]
     const cx = (a.x / _SEP_CELL) | 0, cy = (a.y / _SEP_CELL) | 0
@@ -1098,17 +1112,28 @@ function tick(dt) {
           if (b.id <= a.id) continue
           if (aFly !== isFlying(b)) continue
           if (a.enemy !== b.enemy && !aFly) continue
-          const r = Math.min(82, (aW + D[b.k][1]) * .34)
+          const bW = D[b.k][1]
+          const anyMov = a.moving || b.moving
+          const scaleR = anyMov ? (aW < 55 && bW < 55 ? .24 : .30) : .34
+          const r = Math.min(82, (aW + bW) * scaleR)
           const dx = a.x - b.x || .01, dy = a.y - b.y
           const d2 = dx * dx + dy * dy
           if (d2 < r * r) {
-            const d = Math.sqrt(d2), f = (r - d) * .42 / d
+            const d = Math.sqrt(d2)
+            const stiff = (a.moving && b.moving) ? .18 : anyMov ? .26 : .38
+            const push = (r - d) * stiff
+            const ux = dx / d, uy = dy / d
             const aLocked = a.k === 45 && !!a.dockedWallId
             const bLocked = b.k === 45 && !!b.dockedWallId
-            const ax = clamp(a.x + dx * f, 20, MW - 20), ay = clamp(a.y + dy * f, 20, MH - 20)
-            if (!aLocked && (aFly || openGround[tileXY(ax, ay)])) { a.x = ax; a.y = ay }
-            const bx = clamp(b.x - dx * f, 20, MW - 20), by = clamp(b.y - dy * f, 20, MH - 20)
-            if (!bLocked && (aFly || openGround[tileXY(bx, by)])) { b.x = bx; b.y = by }
+            const aIdle = !a.moving && !a.workSite && !a.target
+            const bIdle = !b.moving && !b.workSite && !b.target
+            let wa = 1, wb = 1
+            if (a.moving && bIdle) { wa = isEngineer(a) ? .16 : .26; wb = 1.65 }
+            else if (b.moving && aIdle) { wb = isEngineer(b) ? .16 : .26; wa = 1.65 }
+            const pa = a.moving ? Math.min(push * wa, .55) : push * wa
+            const pb = b.moving ? Math.min(push * wb, .55) : push * wb
+            if (!aLocked) sepNudge(a, ux * pa, uy * pa, aFly, aIdle && b.moving)
+            if (!bLocked) sepNudge(b, -ux * pb, -uy * pb, aFly, bIdle && a.moving)
           }
         }
       }
@@ -1131,6 +1156,7 @@ function tick(dt) {
       if (u.k === 45 && typeof deploySiegeTowerWreck === 'function') {
         deploySiegeTowerWreck(u)
       }
+      if (u.k === 1 && !u.archSlotId) wallCollapsed = true
       if (u.k === 37) {
         wallCollapsed = true
         dismountWallArchers(u, 15)

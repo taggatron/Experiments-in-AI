@@ -63,7 +63,7 @@ const MT_WALLS = [
 ]
 
 const MT_STAIRS = [
-  { id: 'gate',    wallIdx: 0, aCenter: 0.56,  halfSpan: 0.125, rStart: 788, rEnd: 684, fromElev: 0,   toElev: 38,  isGate: true,  label: 'Great Gate' },
+  { id: 'gate',    wallIdx: 0, aCenter: 0.56,  halfSpan: 0.044, rStart: 794, rEnd: 684, fromElev: 0,   toElev: 38,  isGate: true,  label: 'Great Gate' },
   { id: 's12_w',   wallIdx: 1, aCenter: 2.26,  halfSpan: 0.145, rStart: 576, rEnd: 508, fromElev: 38,  toElev: 118, isGate: false, label: 'West Stairway' },
   { id: 's12_e',   wallIdx: 1, aCenter: -0.08, halfSpan: 0.145, rStart: 576, rEnd: 508, fromElev: 38,  toElev: 118, isGate: false, label: 'East Stairway' },
   { id: 's23_sw',  wallIdx: 2, aCenter: 1.76,  halfSpan: 0.175, rStart: 390, rEnd: 326, fromElev: 118, toElev: 194, isGate: false, label: 'South-West Stairway' },
@@ -530,19 +530,47 @@ function mtRangeBonus(u) {
   return lvl === 4 ? 135 : lvl === 3 ? 105 : lvl === 2 ? 60 : lvl === 1 ? 22 : 0
 }
 
+const MT_GATE_TOWERS = [mtPt(769, 0.482), mtPt(769, 0.638)]
+function hasMainGreatGate() {
+  if (typeof units === 'undefined' || !units.length) return true
+  const gc = mtPt(746, MT_STAIRS[0].aCenter)
+  return units.some(u => u.k === 1 && !u.archSlotId && !u.build && u.h > 0 && Math.hypot(u.x - gc.x, u.y - gc.y) < 75)
+}
+function mtInGateFlankSolid(px, py) {
+  if (!hasMainGreatGate()) return false
+  if (Math.abs(px - MT.x) > 840 || Math.abs(py - MT.y) > 620) return false
+  for (let ti = 0; ti < MT_GATE_TOWERS.length; ti++) {
+    const gt = MT_GATE_TOWERS[ti]
+    const dtx = (px - gt.x) / 30, dty = (py - gt.y) / (30 * MT.ry)
+    if (dtx * dtx + dty * dty <= 1) return true
+  }
+  const dx = px - MT.x, dy = (py - MT.y) / MT.ry
+  const r = Math.hypot(dx, dy)
+  if (r >= MT_WALLS[0].rIn - 2 && r <= MT_WALLS[0].rOut + 12) {
+    const da = Math.abs(angDiff(Math.atan2(dy, dx), MT_STAIRS[0].aCenter))
+    if (da > MT_STAIRS[0].halfSpan && da <= 0.165) return true
+  }
+  return false
+}
+
 function mtIsWallBlocked(p) {
   const { r, a } = mtPolar(p)
-  if (r > 790) return false
+  if (r > 815) return false
   if (mtIsMountainBack(a, r)) return true
   if (isOnProwDeck(p)) return false
   if (isInProwCliffWall(p)) return true
+  // Keep ONLY the true open arched portal (a = 0.56 +/- 0.044) & inner stairways passable!
   if (mtStairAt(p)) return false
+  // Solid cylindrical flanking Great Gatehouse towers & masonry curtain returns whenever the Great Gate stands!
+  if (mtInGateFlankSolid(p.x, p.y)) return true
   for (let wi = 0; wi < MT_WALLS.length; wi++) {
     const w = MT_WALLS[wi]
-    if (r >= w.rIn && r <= w.rOut) {
+    const rMax = wi === 0 ? w.rOut + 10 : w.rOut
+    if (r >= w.rIn && r <= rMax) {
       if (wi === 0) {
         const sl = MT_WALL_SLOTS.find(s => s.wallIdx === 0 && a >= s.a0 - 0.03 && a <= s.a1 + 0.03)
         if (sl) return isWallSlotBuilt(sl.id)
+        if (Math.abs(angDiff(a, MT_STAIRS[0].aCenter)) <= 0.165) return false
       }
       return true
     }

@@ -1818,6 +1818,20 @@ function tick(dt) {
     mobileList.push(a)
     _sepInsert(a)
   }
+  const canSep = (px, py) => openGround[tileXY(px, py)] && !(typeof mtInGateFlankSolid === 'function' && mtInGateFlankSolid(px, py))
+  const sepNudge = (u, vx, vy, fly, slidePerp) => {
+    const nx = clamp(u.x + vx, 20, MW - 20), ny = clamp(u.y + vy, 20, MH - 20)
+    if (fly || canSep(nx, ny)) { u.x = nx; u.y = ny; return true }
+    if (Math.abs(vx) > 0.02 && canSep(nx, u.y)) { u.x = nx; return true }
+    if (Math.abs(vy) > 0.02 && canSep(u.x, ny)) { u.y = ny; return true }
+    if (slidePerp) {
+      const px1 = clamp(u.x - vy, 20, MW - 20), py1 = clamp(u.y + vx, 20, MH - 20)
+      if (canSep(px1, py1)) { u.x = px1; u.y = py1; return true }
+      const px2 = clamp(u.x + vy, 20, MW - 20), py2 = clamp(u.y - vx, 20, MH - 20)
+      if (canSep(px2, py2)) { u.x = px2; u.y = py2; return true }
+    }
+    return false
+  }
   for (let i = 0; i < mobileList.length; i++) {
     const a = mobileList[i]
     const cx = (a.x / _SEP_CELL) | 0, cy = (a.y / _SEP_CELL) | 0
@@ -1834,17 +1848,28 @@ function tick(dt) {
           if (b.id <= a.id) continue
           if (aFly !== isFlying(b)) continue
           if (a.enemy !== b.enemy && !aFly) continue
-          const r = Math.min(82, (aW + D[b.k][1]) * .34)
+          const bW = D[b.k][1]
+          const anyMov = a.moving || b.moving
+          const scaleR = anyMov ? (aW < 55 && bW < 55 ? .24 : .30) : .34
+          const r = Math.min(82, (aW + bW) * scaleR)
           const dx = a.x - b.x || .01, dy = a.y - b.y
           const d2 = dx * dx + dy * dy
           if (d2 < r * r) {
-            const d = Math.sqrt(d2), f = (r - d) * .42 / d
+            const d = Math.sqrt(d2)
+            const stiff = (a.moving && b.moving) ? .18 : anyMov ? .26 : .38
+            const push = (r - d) * stiff
+            const ux = dx / d, uy = dy / d
             const aLocked = a.k === 45 && !!a.dockedWallId
             const bLocked = b.k === 45 && !!b.dockedWallId
-            const ax = clamp(a.x + dx * f, 20, MW - 20), ay = clamp(a.y + dy * f, 20, MH - 20)
-            if (!aLocked && (aFly || openGround[tileXY(ax, ay)])) { a.x = ax; a.y = ay }
-            const bx = clamp(b.x - dx * f, 20, MW - 20), by = clamp(b.y - dy * f, 20, MH - 20)
-            if (!bLocked && (aFly || openGround[tileXY(bx, by)])) { b.x = bx; b.y = by }
+            const aIdle = !a.moving && !a.workSite && !a.target
+            const bIdle = !b.moving && !b.workSite && !b.target
+            let wa = 1, wb = 1
+            if (a.moving && bIdle) { wa = isEngineer(a) ? .16 : .26; wb = 1.65 }
+            else if (b.moving && aIdle) { wb = isEngineer(b) ? .16 : .26; wa = 1.65 }
+            const pa = a.moving ? Math.min(push * wa, .55) : push * wa
+            const pb = b.moving ? Math.min(push * wb, .55) : push * wb
+            if (!aLocked) sepNudge(a, ux * pa, uy * pa, aFly, aIdle && b.moving)
+            if (!bLocked) sepNudge(b, -ux * pb, -uy * pb, aFly, bIdle && a.moving)
           }
         }
       }
@@ -1867,6 +1892,7 @@ function tick(dt) {
       if (u.k === 45 && typeof deploySiegeTowerWreck === 'function') {
         deploySiegeTowerWreck(u)
       }
+      if (u.k === 1 && !u.archSlotId) wallCollapsed = true
       if (u.k === 37) {
         wallCollapsed = true
         dismountWallArchers(u, 15)
@@ -5522,7 +5548,7 @@ const MT_WALLS = [
 ]
 
 const MT_STAIRS = [
-  { id: 'gate',    wallIdx: 0, aCenter: 0.56,  halfSpan: 0.125, rStart: 788, rEnd: 684, fromElev: 0,   toElev: 38,  isGate: true,  label: 'Great Gate' },
+  { id: 'gate',    wallIdx: 0, aCenter: 0.56,  halfSpan: 0.044, rStart: 794, rEnd: 684, fromElev: 0,   toElev: 38,  isGate: true,  label: 'Great Gate' },
   { id: 's12_w',   wallIdx: 1, aCenter: 2.26,  halfSpan: 0.145, rStart: 576, rEnd: 508, fromElev: 38,  toElev: 118, isGate: false, label: 'West Stairway' },
   { id: 's12_e',   wallIdx: 1, aCenter: -0.08, halfSpan: 0.145, rStart: 576, rEnd: 508, fromElev: 38,  toElev: 118, isGate: false, label: 'East Stairway' },
   { id: 's23_sw',  wallIdx: 2, aCenter: 1.76,  halfSpan: 0.175, rStart: 390, rEnd: 326, fromElev: 118, toElev: 194, isGate: false, label: 'South-West Stairway' },
@@ -5989,19 +6015,47 @@ function mtRangeBonus(u) {
   return lvl === 4 ? 135 : lvl === 3 ? 105 : lvl === 2 ? 60 : lvl === 1 ? 22 : 0
 }
 
+const MT_GATE_TOWERS = [mtPt(769, 0.482), mtPt(769, 0.638)]
+function hasMainGreatGate() {
+  if (typeof units === 'undefined' || !units.length) return true
+  const gc = mtPt(746, MT_STAIRS[0].aCenter)
+  return units.some(u => u.k === 1 && !u.archSlotId && !u.build && u.h > 0 && Math.hypot(u.x - gc.x, u.y - gc.y) < 75)
+}
+function mtInGateFlankSolid(px, py) {
+  if (!hasMainGreatGate()) return false
+  if (Math.abs(px - MT.x) > 840 || Math.abs(py - MT.y) > 620) return false
+  for (let ti = 0; ti < MT_GATE_TOWERS.length; ti++) {
+    const gt = MT_GATE_TOWERS[ti]
+    const dtx = (px - gt.x) / 30, dty = (py - gt.y) / (30 * MT.ry)
+    if (dtx * dtx + dty * dty <= 1) return true
+  }
+  const dx = px - MT.x, dy = (py - MT.y) / MT.ry
+  const r = Math.hypot(dx, dy)
+  if (r >= MT_WALLS[0].rIn - 2 && r <= MT_WALLS[0].rOut + 12) {
+    const da = Math.abs(angDiff(Math.atan2(dy, dx), MT_STAIRS[0].aCenter))
+    if (da > MT_STAIRS[0].halfSpan && da <= 0.165) return true
+  }
+  return false
+}
+
 function mtIsWallBlocked(p) {
   const { r, a } = mtPolar(p)
-  if (r > 790) return false
+  if (r > 815) return false
   if (mtIsMountainBack(a, r)) return true
   if (isOnProwDeck(p)) return false
   if (isInProwCliffWall(p)) return true
+  // Keep ONLY the true open arched portal (a = 0.56 +/- 0.044) & inner stairways passable!
   if (mtStairAt(p)) return false
+  // Solid cylindrical flanking Great Gatehouse towers & masonry curtain returns whenever the Great Gate stands!
+  if (mtInGateFlankSolid(p.x, p.y)) return true
   for (let wi = 0; wi < MT_WALLS.length; wi++) {
     const w = MT_WALLS[wi]
-    if (r >= w.rIn && r <= w.rOut) {
+    const rMax = wi === 0 ? w.rOut + 10 : w.rOut
+    if (r >= w.rIn && r <= rMax) {
       if (wi === 0) {
         const sl = MT_WALL_SLOTS.find(s => s.wallIdx === 0 && a >= s.a0 - 0.03 && a <= s.a1 + 0.03)
         if (sl) return isWallSlotBuilt(sl.id)
+        if (Math.abs(angDiff(a, MT_STAIRS[0].aCenter)) <= 0.165) return false
       }
       return true
     }
@@ -6936,15 +6990,16 @@ function rebuildNavGrid() {
       const i = rowOff + cx
       tmp.x = (cx + .5) * cell
       let val = (bin.charCodeAt(i >> 2) >> ((i & 3) * 2)) & 3
-      if (hasMt && Math.abs(tmp.x - MT.x) <= 800 && Math.abs(tmp.y - MT.y) <= 580) {
+      if (hasMt && Math.abs(tmp.x - MT.x) <= 840 && Math.abs(tmp.y - MT.y) <= 620) {
         const pol = mtPolar(tmp)
-        if (pol.r <= 790) {
+        if (pol.r <= 820) {
           if (mtIsWallBlocked(tmp)) {
             val = mtIsMountainBack(pol.a, pol.r) ? 2 : 3
           } else {
             val = 0
           }
           if (mtStairAt(tmp) || isOnProwDeck(tmp)) val = 0
+          if (typeof mtInGateFlankSolid === 'function' && mtInGateFlankSolid(tmp.x, tmp.y)) val = 3
         }
       }
       terrainType[i] = val
@@ -7137,9 +7192,9 @@ function route(u, p) {
     _bfsBuiltThisTick++
     flow = buildFlowField(key)
   } else {
-    // Amortized frame budget reached: wait 1 tick (16ms) using previous waypoint or gentle steer
+    // Amortized frame budget reached: wait 1 tick (16ms) using previous waypoint or hold (NEVER walk straight through walls!)
     if (nav && nav.gen === navGen) return nav.wp
-    return p
+    return u
   }
 
   const ui = tileXY(u.x, u.y)
@@ -7257,7 +7312,22 @@ function terrainMove(u, dest, speed, dt, tracking) {
     factor *= easeIn * brake
   }
   const v = Math.min(d, speed * factor * dt)
-  const nx = u.x + dx * v, ny = u.y + dy * v
+  let nx = u.x + dx * v, ny = u.y + dy * v
+  if (!isFlying(u)) {
+    const canStep = (px, py) => openGround[tileXY(px, py)] && !(typeof mtInGateFlankSolid === 'function' && mtInGateFlankSolid(px, py))
+    if (!canStep(nx, ny)) {
+      if (canStep(u.x, u.y)) {
+        // Hard wall collision with smooth axis wall-slide toward the open archway (NEVER clip through walls or flanking towers!)
+        u._nav = null
+        if (canStep(nx, u.y)) { ny = u.y }
+        else if (canStep(u.x, ny)) { nx = u.x }
+        else return
+      } else if (typeof mtInGateFlankSolid === 'function' && mtInGateFlankSolid(nx, ny) && !mtInGateFlankSolid(u.x, u.y)) {
+        u._nav = null
+        return
+      }
+    }
+  }
   if (typeof mtEnemyBlockedByGate === 'function') {
     const blkGate = mtEnemyBlockedByGate(u, { x: nx, y: ny })
     if (blkGate) {
@@ -12605,7 +12675,7 @@ function finishConstruction(site, crew) {
   const bSide = unitSide(site)
   if (eco[bSide]?.stats) eco[bSide].stats.built++
   for (const u of crew) { u.workSite = null; validJobs(u) }
-  if (site.k === 37 && typeof rebuildNavGrid === 'function') rebuildNavGrid()
+  if ((site.k === 37 || (site.k === 1 && !site.archSlotId)) && typeof rebuildNavGrid === 'function') rebuildNavGrid()
   if (typeof heroFX !== 'undefined') heroFX.push({ type: 'ring', x: site.x, y: site.y + (typeof terrainOffset === 'function' ? terrainOffset(site) : 0), r: D[site.k][1] * .58, color: bSide === 'mordor' ? '#ff8432' : '#ffe38a', start: t, dur: .75 })
   if (bSide === activeSide) {
     const extra = site.k === 37 ? ' — Archers can now mount this wall!' : site.k === 38 ? ' — Ready to rain boulders across Pelennor Fields!' : (site.k === 1 && site.archSlotId) ? ' — Seals stairway against Mordor!' : ' complete!'

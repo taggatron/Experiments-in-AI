@@ -111,7 +111,7 @@ function finishConstruction(site, crew) {
   const bSide = unitSide(site)
   if (eco[bSide]?.stats) eco[bSide].stats.built++
   for (const u of crew) { u.workSite = null; validJobs(u) }
-  if (site.k === 37 && typeof rebuildNavGrid === 'function') rebuildNavGrid()
+  if ((site.k === 37 || (site.k === 1 && !site.archSlotId)) && typeof rebuildNavGrid === 'function') rebuildNavGrid()
   if (typeof heroFX !== 'undefined') heroFX.push({ type: 'ring', x: site.x, y: site.y + (typeof terrainOffset === 'function' ? terrainOffset(site) : 0), r: D[site.k][1] * .58, color: bSide === 'mordor' ? '#ff8432' : '#ffe38a', start: t, dur: .75 })
   if (bSide === activeSide) {
     const extra = site.k === 37 ? ' — Archers can now mount this wall!' : site.k === 38 ? ' — Ready to rain boulders across Pelennor Fields!' : (site.k === 1 && site.archSlotId) ? ' — Seals stairway against Mordor!' : ' complete!'

@@ -43,15 +43,16 @@ function rebuildNavGrid() {
       const i = rowOff + cx
       tmp.x = (cx + .5) * cell
       let val = (bin.charCodeAt(i >> 2) >> ((i & 3) * 2)) & 3
-      if (hasMt && Math.abs(tmp.x - MT.x) <= 800 && Math.abs(tmp.y - MT.y) <= 580) {
+      if (hasMt && Math.abs(tmp.x - MT.x) <= 840 && Math.abs(tmp.y - MT.y) <= 620) {
         const pol = mtPolar(tmp)
-        if (pol.r <= 790) {
+        if (pol.r <= 820) {
           if (mtIsWallBlocked(tmp)) {
             val = mtIsMountainBack(pol.a, pol.r) ? 2 : 3
           } else {
             val = 0
           }
           if (mtStairAt(tmp) || isOnProwDeck(tmp)) val = 0
+          if (typeof mtInGateFlankSolid === 'function' && mtInGateFlankSolid(tmp.x, tmp.y)) val = 3
         }
       }
       terrainType[i] = val
@@ -244,9 +245,9 @@ function route(u, p) {
     _bfsBuiltThisTick++
     flow = buildFlowField(key)
   } else {
-    // Amortized frame budget reached: wait 1 tick (16ms) using previous waypoint or gentle steer
+    // Amortized frame budget reached: wait 1 tick (16ms) using previous waypoint or hold (NEVER walk straight through walls!)
     if (nav && nav.gen === navGen) return nav.wp
-    return p
+    return u
   }
 
   const ui = tileXY(u.x, u.y)
@@ -364,7 +365,22 @@ function terrainMove(u, dest, speed, dt, tracking) {
     factor *= easeIn * brake
   }
   const v = Math.min(d, speed * factor * dt)
-  const nx = u.x + dx * v, ny = u.y + dy * v
+  let nx = u.x + dx * v, ny = u.y + dy * v
+  if (!isFlying(u)) {
+    const canStep = (px, py) => openGround[tileXY(px, py)] && !(typeof mtInGateFlankSolid === 'function' && mtInGateFlankSolid(px, py))
+    if (!canStep(nx, ny)) {
+      if (canStep(u.x, u.y)) {
+        // Hard wall collision with smooth axis wall-slide toward the open archway (NEVER clip through walls or flanking towers!)
+        u._nav = null
+        if (canStep(nx, u.y)) { ny = u.y }
+        else if (canStep(u.x, ny)) { nx = u.x }
+        else return
+      } else if (typeof mtInGateFlankSolid === 'function' && mtInGateFlankSolid(nx, ny) && !mtInGateFlankSolid(u.x, u.y)) {
+        u._nav = null
+        return
+      }
+    }
+  }
   if (typeof mtEnemyBlockedByGate === 'function') {
     const blkGate = mtEnemyBlockedByGate(u, { x: nx, y: ny })
     if (blkGate) {
