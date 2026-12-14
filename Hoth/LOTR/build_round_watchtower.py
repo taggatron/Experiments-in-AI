@@ -471,7 +471,7 @@ def render_conical_slate_spire(arr, cx, y_apex, y_base, rx_base, sc, slate_alb, 
     # Crisp spire finial pole + fluttering royal blue-and-white Gondor pennant!
     im = Image.fromarray(np.uint8(np.clip(arr, 0, 255)), 'RGBA')
     dr = ImageDraw.Draw(im)
-    pole_top = y_apex - 19.0 * sc
+    pole_top = y_apex - 16.5 * sc
     dr.line([(cx, y_apex + 1 * sc), (cx, pole_top)], fill=(122, 114, 96, 255), width=max(2, int(1.6 * sc)))
     dr.ellipse((cx - 2.0 * sc, pole_top - 2.0 * sc, cx + 2.0 * sc, pole_top + 2.0 * sc), fill=(214, 186, 114, 255))
     # Forked royal Gondor blue/silver swallowtail pennant
@@ -543,18 +543,20 @@ def render_round_watchtower(mat_white, mat_pave, mat_marble, slate_pack, wall_in
             machicolation_h=16.5, mach_count=16,
             belt_vs=[(0.50, 0.024), (0.76, 0.028)],
             slit_specs=[(-0.82, 0.27, 0.44, 1.55), (0.0, 0.27, 0.44, 1.55), (0.82, 0.27, 0.44, 1.55)],
-            grime_str=0.40, cap_mat=mat_pave, draw_top_cap=True, draw_swivel=False,
+            grime_str=0.40, cap_mat=mat_pave, draw_top_cap=False, draw_swivel=False,
         )
-        # Grounded contact shadow cast by upper round watchtower onto the circular bastion deck
-        sh_im = Image.new('RGBA', (cw, ch), (0, 0, 0, 0))
-        rx_up = 27.5 * sc
-        ImageDraw.Draw(sh_im).ellipse((cx - rx_up * 1.18 - 4 * sc, y_drum_top - rx_up * RY * 0.95,
-                                       cx + rx_up * 1.06, y_drum_top + rx_up * RY * 1.08),
-                                      fill=(24, 28, 34, 108))
-        sh_a = np.asarray(sh_im.filter(ImageFilter.GaussianBlur(radius=3.5 * sc)), dtype=np.float32)
-        arr = city.alpha_over_arr(arr, sh_a[:, :, :3], sh_a[:, :, 3:4] / 255.0)
-        y_shaft_bot = y_drum_top - 1.0 * sc
-        y_shaft_top = 148.0 * ss
+        # Upper round watchtower matches lower bastion drum radius 100% FLUSH (zero inward step!)
+        rx_up = rx_drum
+        rx_up_bot = rx_drum
+        y_shaft_bot = y_drum_top + 0.5 * sc
+        y_shaft_top = 160.0 * ss
+        hoard_out = 8.4 * sc
+        par_mul = 1.115
+        n_par_merlons = 24
+        shaft_slits = [(-0.84, 0.22, 0.45, 1.55), (-0.22, 0.23, 0.46, 1.55)]
+        bel_mul = 0.58
+        bel_slits = [(-0.82, 0.24, 0.72, 2.3), (-0.06, 0.24, 0.72, 2.4), (0.68, 0.24, 0.72, 2.3)]
+        spire_h = 30.5 * sc
     else:
         # ---- STANDALONE 2.PNG: Full circular Gondor Watchtower with grounded shadow & arched oak doorway ----
         y_foot = 398.0 * ss
@@ -576,57 +578,65 @@ def render_round_watchtower(mat_white, mat_pave, mat_marble, slate_pack, wall_in
             door_spec=(0.48, 0.58, 0.98, 7.6),
             grime_str=0.38, top_shadow_h=8.0,
         )
-        rx_up = 28.5 * sc
-        y_shaft_bot = y_mid_ring + 2.0 * sc
-        y_shaft_top = 146.0 * ss
+        rx_up = 30.5 * sc
+        rx_up_bot = 30.5 * sc
+        y_shaft_bot = y_mid_ring + 1.0 * sc
+        y_shaft_top = 150.0 * ss
+        hoard_out = 8.0 * sc
+        par_mul = 1.135
+        n_par_merlons = 20
+        shaft_slits = [(-0.74, 0.22, 0.45, 1.55), (-0.06, 0.24, 0.46, 1.50)]
+        bel_mul = 0.61
+        bel_slits = [(-0.62, 0.24, 0.72, 2.3), (0.35, 0.24, 0.72, 2.4)]
+        spire_h = 29.0 * sc
 
-    # ---- B. UPPER ROUND WHITE-ASHLAR WATCHTOWER SHAFT ----
+    # ---- B. UPPER ROUND WHITE-ASHLAR WATCHTOWER SHAFT (100% FLUSH WITH LOWER DRUM!) ----
     render_cylinder(
-        arr, cx, y_shaft_top, y_shaft_bot, rx_up, rx_up * 1.045, mat_white, sc,
-        belt_vs=[(0.52, 0.032), (0.94, 0.038)],
-        slit_specs=[(-0.70, 0.22, 0.45, 1.55), (-0.02, 0.24, 0.46, 1.50)],
-        grime_str=0.14, top_shadow_h=12.0,
+        arr, cx, y_shaft_top, y_shaft_bot, rx_up, rx_up_bot, mat_white, sc,
+        belt_vs=[(0.50, 0.030), (0.96, 0.036)],
+        slit_specs=shaft_slits,
+        grime_str=0.12, top_shadow_h=12.0,
     )
 
     # ---- C. CURVED CANTILEVERED OAK TIMBER HOARDING BALCONY + SLATE PENT ROOF ----
     render_curved_hoarding(
-        arr, cx, y_shaft_top + 11.0 * sc, y_shaft_top + 38.0 * sc,
-        rx_up * 1.02, rx_up * 1.29, sc, slate_alb, slate_tnx, slate_tny,
+        arr, cx, y_shaft_top + 10.0 * sc, y_shaft_top + 36.0 * sc,
+        rx_up * 1.01, rx_up + hoard_out, sc, slate_alb, slate_tnx, slate_tny,
     )
 
     # ---- D. OVERHANGING CIRCULAR ARCHED MACHICOLATION CORBEL CROWN ----
-    rx_par = rx_up * 1.155
+    rx_par = rx_up * par_mul
     y_par_bot = y_shaft_top + 1.5 * sc
-    y_par_top = y_shaft_top - 13.5 * sc
+    y_par_top = y_shaft_top - 13.0 * sc
     render_cylinder(
-        arr, cx, y_par_top, y_par_bot, rx_par, rx_up * 1.03, mat_white, sc,
-        machicolation_h=12.5, mach_count=20,
+        arr, cx, y_par_top, y_par_bot, rx_par, rx_up * 1.02, mat_white, sc,
+        machicolation_h=12.0, mach_count=n_par_merlons,
         grime_str=0.05, cap_mat=mat_pave, draw_top_cap=True,
     )
 
     # ---- E. BACK CIRCULAR PARAPET MERLONS (behind belfry lantern!) ----
-    render_circular_merlons(arr, cx, y_par_top + 1.2 * sc, rx_par, rx_par * 0.80,
-                            6.4 * sc, 20, mat_white, mat_marble, sc, front_only=False)
+    render_circular_merlons(arr, cx, y_par_top + 1.2 * sc, rx_par, rx_par * 0.82,
+                            6.4 * sc, n_par_merlons, mat_white, mat_marble, sc, front_only=False)
 
     # ---- F. RECESSED CIRCULAR STONE BELFRY LANTERN ----
-    rx_bel = rx_up * 0.63
+    rx_bel = rx_up * bel_mul
     y_bel_bot = y_par_top + 2.5 * sc
-    y_bel_top = y_par_top - 16.0 * sc
+    y_bel_top = y_par_top - 15.5 * sc
     render_cylinder(
         arr, cx, y_bel_top, y_bel_bot, rx_bel, rx_bel * 1.02, mat_white, sc,
-        slit_specs=[(-0.62, 0.24, 0.72, 2.3), (0.35, 0.24, 0.72, 2.4)],
+        slit_specs=bel_slits,
         grime_str=0.04, top_shadow_h=5.5,
     )
 
     # ---- G. STEEP CONICAL BLUE-SLATE SHINGLED SPIRE ROOF + GONDOR PENNANT ----
     render_conical_slate_spire(
-        arr, cx, y_bel_top - 29.0 * sc, y_bel_top + 1.5 * sc, rx_bel * 1.22,
+        arr, cx, y_bel_top - spire_h, y_bel_top + 1.5 * sc, rx_bel * 1.24,
         sc, slate_alb, slate_tnx, slate_tny,
     )
 
     # ---- H. FRONT CIRCULAR PARAPET MERLONS (drawn IN FRONT of belfry!) ----
-    render_circular_merlons(arr, cx, y_par_top + 1.2 * sc, rx_par, rx_par * 0.80,
-                            6.4 * sc, 20, mat_white, mat_marble, sc, front_only=True)
+    render_circular_merlons(arr, cx, y_par_top + 1.2 * sc, rx_par, rx_par * 0.82,
+                            6.4 * sc, n_par_merlons, mat_white, mat_marble, sc, front_only=True)
 
     im_hi = Image.fromarray(np.uint8(np.clip(arr, 0, 255)), 'RGBA')
     return im_hi.resize((lo_w, lo_h), Image.Resampling.LANCZOS)

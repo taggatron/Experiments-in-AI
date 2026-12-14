@@ -3060,8 +3060,11 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
     south_arcs = clip_arc_intervals(a0, a1, 'south')
     treb_skip = [(sl['trebA'], 0.072)] if sl['trebA'] is not None else []
     but_skip = [(sl['trebA'], 0.115)] if sl['trebA'] is not None else []
+    if sl['lvl'] == 1:
+        # Keep Level-1 Great Gatehouse flank junctions & short banner bay 100% clean of protruding buttress teeth!
+        but_skip.append((0.56, 0.27 if sl['id'] == 'w1_e' else 0.21))
 
-    def draw_radial_walkway_arc(s0, s1):
+    def draw_radial_walkway_arc(s0, s1, exclude_screen_ellipse=None):
         """Render curved radial flagstone wall-walk (allure) with polar bilinear PBR paving + inner curb!"""
         steps = max(24, int(round((s1 - s0) * 72)))
         walk_out = [wlp(r_out, s0 + (s1 - s0) * (i / steps), e_top) for i in range(steps + 1)]
@@ -3071,6 +3074,10 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
         wm_im = wm_im.filter(ImageFilter.GaussianBlur(radius=0.45))
         wm = np.asarray(wm_im, dtype=np.float32) / 255.0
         ys, xs = np.where(wm > 0.01)
+        if exclude_screen_ellipse is not None and len(ys):
+            ecx, ecy, erx, ery = exclude_screen_ellipse
+            keep = (((xs - ecx) / erx) ** 2 + ((ys - ecy) / ery) ** 2) >= 1.0
+            ys, xs = ys[keep], xs[keep]
         if not len(ys):
             return
         dx = (xs - ox_hi) / sc_hi
@@ -3223,10 +3230,43 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
         for a_st in sorted([a for a in stair_list if math.sin(a) >= -0.05], key=lambda v: math.sin(v)):
             draw_interior_stair(a_st)
 
+    # Detect steep east-flank walls (w1_e, w2_e, w3_e) where the wall south of trebA passes physically IN FRONT OF
+    # the round bastion cylinder! Split southern facade back-to-front so the southern wall emerges cleanly from the tower.
+    east_front_bastion = (
+        (sl['trebA'] is not None)
+        and (not sl.get('bastionOnly'))
+        and (math.cos(sl['trebA']) > 0.72)
+        and (math.sin(sl['trebA']) >= -0.20)
+        and bool(south_arcs)
+    )
+    a_face_front = None
+    bast_screen_ellipse = None
+    south_back = south_arcs
+    south_front = []
+    if east_front_bastion:
+        ta_eb = sl['trebA']
+        r_bast_eb = (r_out - 14.0) if sl['lvl'] == 1 else (r_wall + 14.0)
+        bx_eb, by_eb = wlp(r_bast_eb, ta_eb, e_top)
+        rx_eb, ry_eb = 38.5 * sc_hi, 25.5 * sc_hi
+        bast_screen_ellipse = (bx_eb, by_eb, rx_eb + 0.6, ry_eb + 0.6)
+        # Bisect exact angle where outer wall rim r_out exits the southern rim of the round bastion deck!
+        lo_a, hi_a = ta_eb, min(a1, ta_eb + 0.25)
+        for _ in range(18):
+            mid_a = 0.5 * (lo_a + hi_a)
+            mx, my = wlp(r_out, mid_a, e_top)
+            if ((mx - bx_eb) / rx_eb) ** 2 + ((my - by_eb) / ry_eb) ** 2 < 1.0:
+                lo_a = mid_a
+            else:
+                hi_a = mid_a
+        a_face_front = hi_a
+        south_back = [(s0, min(s1, a_face_front)) for s0, s1 in south_arcs if s0 < a_face_front - 1e-4]
+        south_front = [(max(s0, a_face_front), s1) for s0, s1 in south_arcs if s1 > a_face_front + 1e-4]
+
     # 4. SOUTHERN HALF SECOND (sin(a) >= 0 — FULL DOUBLE-HEIGHT BUTTRESSED GONDORIAN FORTRESS FACADE!)
     for s0, s1 in south_arcs:
         draw_radial_walkway_arc(s0, s1)
         draw_inner_parapet_curb(s0, s1)
+    for s0, s1 in south_back:
         render_cylindrical_ashlar_face(
             arr, r_out, s0, s1, e_top, e_bot, mat_wall, dark, macro_noise,
             side='south', ox=ox_hi, oy=oy_hi, sc=sc_hi,
@@ -3237,7 +3277,7 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
     # 5. Architectural stone end-caps (suppress internal end-caps where wall locks seamlessly into adjacent wall!)
     if not sl.get('join0'):
         draw_endcap(a0, is_start=True)
-    if not sl.get('join1'):
+    if (not sl.get('join1')) and (not east_front_bastion):
         draw_endcap(a1, is_start=False)
 
     # Frequent interior wall-access staircases on northern walls (solid stone staircases flush against inner wall!)
@@ -3246,7 +3286,7 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
             draw_interior_stair(a_st)
 
     # 6. CONTINUOUS 3D FINE SCALLOPED PARAPET FRIEZE ALONG SOUTHERN CREST (+ MERLON SHADOWS ON WALKWAY!)
-    for s0, s1 in south_arcs:
+    for s0, s1 in south_back:
         render_crenellated_parapet_arc(
             arr, r_out - 0.5, s0, s1, e_top, mat_wall, mat_cap, is_black=dark,
             ox=ox_hi, oy=oy_hi, sc=sc_hi, back_side=False, skip_angles=treb_skip,
@@ -3422,16 +3462,49 @@ def render_single_wall_segment(sl, mat_white, mat_black, mat_pave, mat_marble, m
                          fill=(146, 152, 160, 215), outline=(36, 38, 42, 200))
         arr = np.asarray(im_b, dtype=np.float32)
 
+    # 7B. FOR EAST-FLANK WALLS (w1_e, w2_e, w3_e): DRAW THE SOUTHERN WALL SECTION PHYSICALLY IN FRONT OF THE BASTION!
+    if east_front_bastion and south_front:
+        ta_eb = sl['trebA']
+        for s0, s1 in south_arcs:
+            ws0 = max(s0, ta_eb)
+            if s1 > ws0 + 1e-4:
+                draw_radial_walkway_arc(ws0, s1, exclude_screen_ellipse=bast_screen_ellipse)
+                draw_inner_parapet_curb(ws0, s1)
+        for s0, s1 in south_front:
+            render_cylindrical_ashlar_face(
+                arr, r_out, s0, s1, e_top, e_bot, mat_wall, dark, macro_noise,
+                side='south', ox=ox_hi, oy=oy_hi, sc=sc_hi,
+                add_belt_courses=True, add_slits=True, add_machicolations=True,
+                add_buttresses=(not sl.get('noButtress', False)), skip_buttress_angles=but_skip, but_ref_r=sl['rOut']
+            )
+        if not sl.get('join1'):
+            draw_endcap(a1, is_start=False)
+        for s0, s1 in south_front:
+            render_crenellated_parapet_arc(
+                arr, r_out - 0.5, s0, s1, e_top, mat_wall, mat_cap, is_black=dark,
+                ox=ox_hi, oy=oy_hi, sc=sc_hi, back_side=False, skip_angles=(),
+                par_thick=6.8, sill_h=5.2, merlon_h=6.2, merlon_arc_w=9.0, crenel_arc_w=2.6,
+                cast_walkway_shadow=True
+            )
+
     # 8. DRAPED ROYAL GONDOR WHITE-TREE HERALDIC PENNANT ON KEY SOUTH-FACING WALLS!
     if sl.get('banner') and south_arcs:
-        sa0, sa1 = south_arcs[0]
-        ba = (sa0 + sa1) * 0.5
-        if sl['trebA'] is not None and abs(ba - sl['trebA']) < 0.14:
-            ba = min(sa1 - 0.08, sl['trebA'] + 0.18) if sl['trebA'] + 0.18 < sa1 - 0.06 else max(sa0 + 0.08, sl['trebA'] - 0.18)
-        clear_of_turret = (sl['trebA'] is None) or (abs(ba - sl['trebA']) >= 0.13)
-        if clear_of_turret and sa0 + 0.04 <= ba <= sa1 - 0.04:
-            bx_f, by_f = wlp(r_out + 1.5, ba, e_top - 17)
-            draw_gondor_banner(arr, bx_f, by_f, 14.5 * sc_hi, 34.0 * sc_hi, sc_hi)
+        if east_front_bastion and south_front:
+            fs0, fs1 = south_front[0]
+            hi_lim = min(fs1, 0.402) if sl['id'] == 'w1_e' else fs1
+            ba = 0.5 * (fs0 + hi_lim)
+            if hi_lim - fs0 >= 0.095:
+                bx_f, by_f = wlp(r_out + 1.5, ba, e_top - 17)
+                draw_gondor_banner(arr, bx_f, by_f, 14.5 * sc_hi, 34.0 * sc_hi, sc_hi)
+        else:
+            sa0, sa1 = south_arcs[0]
+            ba = (sa0 + sa1) * 0.5
+            if sl['trebA'] is not None and abs(ba - sl['trebA']) < 0.14:
+                ba = min(sa1 - 0.08, sl['trebA'] + 0.18) if sl['trebA'] + 0.18 < sa1 - 0.06 else max(sa0 + 0.08, sl['trebA'] - 0.18)
+            clear_of_turret = (sl['trebA'] is None) or (abs(ba - sl['trebA']) >= 0.13)
+            if clear_of_turret and sa0 + 0.04 <= ba <= sa1 - 0.04:
+                bx_f, by_f = wlp(r_out + 1.5, ba, e_top - 17)
+                draw_gondor_banner(arr, bx_f, by_f, 14.5 * sc_hi, 34.0 * sc_hi, sc_hi)
 
     im_hi = Image.fromarray(np.uint8(np.clip(arr, 0, 255)), 'RGBA')
     im_lo = im_hi.resize((cw_lo, ch_lo), Image.Resampling.LANCZOS)
