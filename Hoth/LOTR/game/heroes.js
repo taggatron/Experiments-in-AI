@@ -3,9 +3,9 @@
 //       Aragorn + 3 Army of the Dead clusters (Lv5 + 12:00 disguised enemy Corsair Warship!)
 // Sauron: Gothmog (Lv2 War Camp), Witch-king of Angmar (Lv3 War Camp), Balrog (Lv4 + Fiery Chasm)
 const BASE_UPGRADES = {
-  2: { gold: 220, iron: 110, time: 10, hpBonus: 550, capBonus: 22, mordorCapBonus: 24, label: 'Tier II Stronghold' },
-  3: { gold: 340, iron: 170, time: 14, hpBonus: 800, capBonus: 28, mordorCapBonus: 32, label: 'Tier III Sovereign' },
-  4: { gold: 450, iron: 225, time: 15, hpBonus: 1000, capBonus: 36, mordorGold: 460, mordorIron: 240, mordorTime: 16, mordorHpBonus: 1100, mordorCapBonus: 44, label: 'Tier IV Horns of Rohan', mordorLabel: 'Tier IV Shadow & Flame', reqBuildingMordor: 40 },
+  2: { gold: 220, iron: 110, time: 10, hpBonus: 550, capBonus: 22, mordorCapBonus: 32, label: 'Tier II Stronghold' },
+  3: { gold: 340, iron: 170, time: 14, hpBonus: 800, capBonus: 28, mordorCapBonus: 42, label: 'Tier III Sovereign' },
+  4: { gold: 450, iron: 225, time: 15, hpBonus: 1000, capBonus: 36, mordorGold: 460, mordorIron: 240, mordorTime: 16, mordorHpBonus: 1100, mordorCapBonus: 56, label: 'Tier IV Horns of Rohan', mordorLabel: 'Tier IV Shadow & Flame', reqBuildingMordor: 40 },
   5: { gold: 560, iron: 290, time: 18, hpBonus: 1250, capBonus: 44, label: 'Tier V Return of the King' }
 }
 function maxBaseLevel(side) { return side === 'gondor' ? 5 : 4 }
@@ -87,16 +87,16 @@ const HERO_INFO = {
   42: {
     side: 'gondor', reqLevel: 4, reqBuilding: 0, notTrainable: true,
     powerName: 'Forth Eorlingas!',
-    powerDesc: 'Thunderous golden Rohirrim lance charge · 225 AoE dmg, 3s stun & rallies nearby Riders (+35% speed/attack)',
-    cooldown: 16, range: 330, radius: 155, color: '#ffd154',
-    passive: 'Marshal of the Mark (+20% nearby Rohan attack speed, +65% charge burst & arrives via Lv 4 Ride of the Rohirrim)'
+    powerDesc: 'Golden Rohirrim lance charge · 115 AoE dmg, 1.6s stun & rallies nearby Riders (+35% speed/attack)',
+    cooldown: 22, range: 300, radius: 115, color: '#ffd154',
+    passive: 'Marshal of the Mark (+12% nearby Rohan attack speed, +38% charge burst & arrives via Lv 4 Ride of the Rohirrim)'
   },
   43: {
     side: 'gondor', reqLevel: 4, reqBuilding: 0, notTrainable: true,
     powerName: 'I Am No Man!',
-    powerDesc: 'Fearless Shieldmaiden leap & helm-splitting strike · 205 AoE dmg (560 vs Witch-king, 380 vs Nazgûl!) & 4s stun',
-    cooldown: 15, range: 280, radius: 135, color: '#e8f6ff',
-    passive: 'Bane of the Witch-king (3.0x dmg vs Witch-king of Angmar, 2.2x vs Nazgûl Fellbeasts)'
+    powerDesc: 'Shieldmaiden leap & helm-splitting strike · 105 AoE dmg (~270 vs Witch-king, ~195 vs Nazgûl) & 2s stun',
+    cooldown: 22, range: 255, radius: 100, color: '#e8f6ff',
+    passive: 'Bane of the Witch-king (1.85x dmg vs Witch-king of Angmar, 1.55x vs Nazgûl Fellbeasts)'
   }
 }
 
@@ -253,7 +253,7 @@ function heroAuraRate(u, friends) {
   }
   if (!u.enemy && u.k !== 33 && friends.some(f => f.k === 33 && f.h > 0 && dist(u, f) <= 210)) mult *= 1.22
   if (!u.enemy && u.k !== 36 && friends.some(f => f.k === 36 && f.h > 0 && dist(u, f) <= 250)) mult *= 1.15
-  if (!u.enemy && u.k !== 42 && CAVALRY_TYPES.has(u.k) && friends.some(f => f.k === 42 && f.h > 0 && dist(u, f) <= 230)) mult *= 1.20
+  if (!u.enemy && u.k !== 42 && CAVALRY_TYPES.has(u.k) && friends.some(f => f.k === 42 && f.h > 0 && dist(u, f) <= 230)) mult *= 1.12
   if (u.enemy && u.k !== 34 && friends.some(f => f.k === 34 && f.h > 0 && dist(u, f) <= 210)) mult *= 1.20
   return mult
 }
@@ -342,12 +342,14 @@ function heroAttack(u, target, friends, enemies) {
     if (typeof SFX !== 'undefined') SFX.nazgul('strike', u.x, u.y)
   } else {
     // Melee Heroes: Gimli (31), Aragorn (33), Gothmog (34), Witch-king on foot (35), Éomer (42), Éowyn (43) — heavy heroic cleave!
-    u.cd = k === 33 ? .74 : k === 42 || k === 43 ? .78 : k === 35 ? .82 : .88
+    u.cd = k === 33 ? .74 : k === 42 || k === 43 ? .96 : k === 35 ? .82 : .88
     const col = HERO_INFO[k].color
     dealDamage(u, target, dmg)
-    heroFX.push({ type: 'slash', x: target.x, y: target.y - 14, angle: u.facing, color: col, start: t, dur: .34, r: k === 35 || k === 42 ? 54 : 44 })
+    heroFX.push({ type: 'slash', x: target.x, y: target.y - 14, angle: u.facing, color: col, start: t, dur: .34, r: k === 35 ? 54 : k === 42 ? 46 : 42 })
+    const cleaveR = k === 35 ? 74 : k === 42 ? 48 : k === 43 ? 42 : 58
+    const cleaveMul = (k === 42 || k === 43) ? .35 : .55
     for (const e of enemies) {
-      if (e !== target && e.h > 0 && dist(e, target) <= (k === 35 || k === 42 ? 74 : 58)) dealDamage(u, e, dmg * .55)
+      if (e !== target && e.h > 0 && dist(e, target) <= cleaveR) dealDamage(u, e, dmg * cleaveMul)
     }
     if (typeof SFX !== 'undefined') SFX.melee(k === 31 || k === 35 ? 'heavy' : 'sword', u.x, u.y)
   }
@@ -520,47 +522,49 @@ function castHeroPower(u, rawTarget) {
       say('Balrog: Fire Whip unleashed!' + note)
     }
   } else if (u.k === 42) {
-    // ÉOMER: FORTH EORLINGAS! Thunderous golden Rohirrim charge dash + rally aura for nearby cavalry!
+    // ÉOMER: FORTH EORLINGAS! Golden Rohirrim charge dash + rally aura for nearby cavalry!
     const dest = openGround[tile({ x: tx, y: ty })] ? { x: tx, y: ty } : accessible({ x: tx, y: ty })
     heroFX.push({ type: 'dash', ax: u.x, ay: u.y, bx: dest.x, by: dest.y, color: '#ffd154', start: t, dur: .42 })
-    u.x = dest.x; u.y = dest.y; u.goal = null; u.chargeReady = true; u.frenzyUntil = Math.max(u.frenzyUntil || 0, t + 7.0)
+    u.x = dest.x; u.y = dest.y; u.goal = null; u.chargeReady = false; u.frenzyUntil = Math.max(u.frenzyUntil || 0, t + 4.2)
     heroFX.push({ type: 'forceWave', x: u.x, y: u.y, r: info.radius, color: '#ffd154', start: t, dur: .95 })
     for (const f of units) {
-      if (!f.enemy && f.h > 0 && CAVALRY_TYPES.has(f.k) && dist(f, u) <= 320) {
-        f.frenzyUntil = Math.max(f.frenzyUntil || 0, t + 7.0); f.chargeReady = true
+      if (!f.enemy && f.h > 0 && CAVALRY_TYPES.has(f.k) && dist(f, u) <= 270) {
+        f.frenzyUntil = Math.max(f.frenzyUntil || 0, t + 4.2); f.chargeReady = true
       }
     }
     for (const e of foes) {
       const ed = dist(u, e)
       if (ed > info.radius) continue
-      dealDamage(u, e, 225)
+      dealDamage(u, e, 115)
       if (D[e.k][3]) {
-        e.stun = Math.max(e.stun || 0, 3.0)
+        e.stun = Math.max(e.stun || 0, 1.6)
         if (e.k !== 28 && e.k !== 29 && e.k !== 45 && e.k !== 46) {
-          const push = 78 * (1 - ed / (info.radius * 1.3)), ang = Math.atan2(e.y - u.y, e.x - u.x)
+          const push = 56 * (1 - ed / (info.radius * 1.3)), ang = Math.atan2(e.y - u.y, e.x - u.x)
           const q = { x: clamp(e.x + Math.cos(ang) * push, 30, MW - 30), y: clamp(e.y + Math.sin(ang) * push, 30, MH - 30) }
           if (isFlying(e) || openGround[tile(q)]) { e.x = q.x; e.y = q.y }
         }
       }
     }
+    u.chargeReady = true
     if (unitSide(u) === activeSide) say('Éomer: Forth Eorlingas! Ride for ruin and the world\'s ending!')
   } else if (u.k === 43) {
-    // ÉOWYN: I AM NO MAN! Blazing Shieldmaiden leap & Witch-king slaying strike!
+    // ÉOWYN: I AM NO MAN! Shieldmaiden leap & Witch-king strike (balanced against Mordor hordes)!
     const dest = openGround[tile({ x: tx, y: ty })] ? { x: tx, y: ty } : accessible({ x: tx, y: ty })
     heroFX.push({ type: 'dash', ax: u.x, ay: u.y, bx: dest.x, by: dest.y, color: '#e8f6ff', start: t, dur: .38 })
-    u.x = dest.x; u.y = dest.y; u.goal = null; u.chargeReady = true
+    u.x = dest.x; u.y = dest.y; u.goal = null; u.chargeReady = false
     heroFX.push({ type: 'forceWave', x: u.x, y: u.y, r: info.radius, color: '#dff4ff', start: t, dur: .90 })
     let hitWK = false
     for (const e of foes) {
       if (dist(u, e) > info.radius) continue
       const isWK = e.k === 35, isFell = e.k === 30
       if (isWK) hitWK = true
-      // Base raw scaled cleanly with dealDamage's 3.0x vs Witch-king (187*3 ~ 560) & 2.2x vs Nazgûl (173*2.2 ~ 380)!
-      const raw = isWK ? 187 : isFell ? 173 : 205
+      // Scaled cleanly with dealDamage's 1.85x vs Witch-king (146*1.85 ~ 270) & 1.55x vs Nazgûl (126*1.55 ~ 195)!
+      const raw = isWK ? 146 : isFell ? 126 : 105
       dealDamage(u, e, raw)
-      if (D[e.k][3]) e.stun = Math.max(e.stun || 0, isWK || isFell ? 4.2 : 2.8)
+      if (D[e.k][3]) e.stun = Math.max(e.stun || 0, isWK || isFell ? 2.0 : 1.4)
     }
-    if (unitSide(u) === activeSide) say(hitWK ? 'Éowyn: I am no man! Witch-king struck down!' : 'Éowyn: Shieldmaiden Strike!')
+    u.chargeReady = true
+    if (unitSide(u) === activeSide) say(hitWK ? 'Éowyn: I am no man! Witch-king struck!' : 'Éowyn: Shieldmaiden Strike!')
   }
   cache = ''
   return true

@@ -62,10 +62,35 @@ function tickAir() {
       for (const u of units) {
         if (u.h <= 0 || u.k === 8 || run.hit.has(u.id)) continue
         if (dark ? u.enemy : !u.enemy) continue
-        const dx = (u.x - run.x) * dir, dy = (u.y - run.y) * dir
-        const x = dx * airCos + dy * airSin, y = -dx * airSin + dy * airCos
-        if (Math.hypot(x - clamp(x, -airLength / 2, along), y) > airRadius) continue
+        const isTreb = dark && u.k === 38
+        const checkPath = (px, py, extraR) => {
+          const dx = (px - run.x) * dir, dy = (py - run.y) * dir
+          const x = dx * airCos + dy * airSin, y = -dx * airSin + dy * airCos
+          return Math.hypot(x - clamp(x, -airLength / 2, along), y) <= airRadius + extraR
+        }
+        const hitBase = checkPath(u.x, u.y, isTreb ? 28 : 0)
+        const hitElevated = isTreb && typeof terrainOffset === 'function' && checkPath(u.x, u.y + terrainOffset(u), 28)
+        if (!hitBase && !hitElevated) continue
         run.hit.add(u.id)
+        if (isTreb) {
+          // Return of the King movie moment: Nazgûl Fellbeasts swoop over the battlements and smash Wall Trebuchets to splinters!
+          dealDamage({ enemy: true }, u, maxHp(u) * 2, { fatal: true })
+          const vy = u.y + (typeof terrainOffset === 'function' ? terrainOffset(u) : 0) - 14
+          spawnExplosion(u.x, vy, 72, true)
+          if (typeof heroFX !== 'undefined') {
+            heroFX.push({ type: 'blast', x: u.x, y: vy, r: 92, color: '#b842ff', start: t, dur: .55 })
+            heroFX.push({ type: 'slash', x: u.x, y: vy, angle: airAngle + Math.PI, color: '#e288ff', start: t, dur: .42, r: 64 })
+          }
+          if (typeof spawnSpark === 'function') {
+            for (let si = 0; si < 16; si++) {
+              const a = Math.random() * 6.283, sp = 45 + Math.random() * 125
+              spawnSpark(u.x, vy, Math.cos(a) * sp, Math.sin(a) * sp * .55 - (40 + Math.random() * 80), .42 + Math.random() * .35, 1.8)
+            }
+          }
+          run.trebsShattered = (run.trebsShattered || 0) + 1
+          if (run.trebsShattered === 1) say('The Nazgûl shattered a Minas Tirith Trebuchet!')
+          continue
+        }
         const bonus = (!dark && u.k === 30) ? 1.55 : 1 // Great Eagles shred Nazgûl Fellbeasts!
         dealDamage({ enemy: dark }, u, 310 * bonus)
         if (D[u.k][3]) u.stun = Math.max(u.stun || 0, 1.8)

@@ -63,8 +63,8 @@ const D = [
   ['Fiery Chasm',          216, 1550,  0,   0,   0, 260, 145, 14], // 40 Required for Mordor Lv 4 · Summons Balrog!
   ['Balrog',               124, 2200, 56,  86, 140, 520, 260, 14], // 41 Mordor Lv 4 Hero · Emerges from Chasm · Fire Whip [Q]
   // Gondor Lv 4 Rohirrim Heroes & Lv 5 + 12:00 Black Ships Army of the Dead (42..44)
-  ['Éomer',                 86,  680, 96,  68,  62,   0,   0,  0], // 42 Gondor Lv 4 Rohirrim Hero · Forth Eorlingas! [Q]
-  ['Éowyn',                 82,  560, 94,  62,  54,   0,   0,  0], // 43 Gondor Lv 4 Rohirrim Hero · Bane of Witch-king · I Am No Man! [Q]
+  ['Éomer',                 86,  540, 96,  68,  36,   0,   0,  0], // 42 Gondor Lv 4 Rohirrim Hero · Forth Eorlingas! [Q]
+  ['Éowyn',                 82,  440, 94,  62,  30,   0,   0,  0], // 43 Gondor Lv 4 Rohirrim Hero · Bane of Witch-king · I Am No Man! [Q]
   ['Army of the Dead',      94, 999999, 76, 64, 20,   0,   0,  0], // 44 Spectral Oathbreaker Cluster · Infinite HP · Modest Attack
   ['Mordor Siege Tower',   192, 1150, 34,   0,  0, 360, 195, 18],  // 45 Troll-Pushed Siege Tower · 15 Auto-Loaded Orcs · Wall-Top Drawbridge!
   ['Mordor Catapult',      108,  340, 26, 495, 56, 225, 120, 12]   // 46 Flaming Siege Artillery · Ignites Troops Briefly & Buildings After Multiple Hits
@@ -584,7 +584,7 @@ function cap(side = activeSide) {
   const foundries = units.filter(u => u.k === 13 && !u.build && u.h > 0).length
   const forges = units.filter(u => u.k === 15 && !u.build && u.h > 0).length
   const chasms = units.filter(u => u.k === 40 && !u.build && u.h > 0).length
-  return (hasCamp ? 64 : hasBarge ? 56 : 44) + pits * 16 + foundries * 14 + forges * 24 + chasms * 12 + lvlBonus
+  return (hasCamp ? 84 : hasBarge ? 72 : 56) + pits * 22 + foundries * 18 + forges * 32 + chasms * 18 + lvlBonus
 }
 
 function say(v) { $('notice').textContent = v; $('notice').hidden = false; clearTimeout(toast); toast = setTimeout(() => $('notice').hidden = true, 3000) }
@@ -800,12 +800,12 @@ function dealDamage(attacker, target, rawAmt, options) {
   // Pikemen (18, 24) deal 2.2x vs Riders of Rohan (1.4x vs mounted Heroes) & 1.8x vs Mûmakil / Trolls
   if ((ak === 18 || ak === 24) && CAVALRY_TYPES.has(tk)) amt *= HERO_TYPES.has(tk) ? 1.4 : 2.2
   if ((ak === 18 || ak === 24) && BEAST_TYPES.has(tk)) amt *= 1.8
-  // Riders of Rohan (20) & Éomer (42) deal 1.6x vs Archers & Siege Ballistas + Lance Charge burst!
-  if ((ak === 20 || ak === 42) && (tk === 25 || tk === 27 || tk === 19 || tk === 21)) amt *= 1.6
-  if (CAVALRY_TYPES.has(ak) && attacker.chargeReady) { amt *= 1.65; attacker.chargeReady = false }
-  // Éowyn (43) — Bane of the Witch-king ("I am no man!"): 3.0x vs Witch-king & 2.2x vs Nazgûl Fellbeasts!
-  if (ak === 43 && tk === 35) amt *= 3.0
-  if (ak === 43 && tk === 30) amt *= 2.2
+  // Riders of Rohan (20) & Éomer (42) deal 1.35x vs Archers & Siege Ballistas + Lance Charge burst!
+  if ((ak === 20 || ak === 42) && (tk === 25 || tk === 27 || tk === 19 || tk === 21)) amt *= 1.35
+  if (CAVALRY_TYPES.has(ak) && attacker.chargeReady) { amt *= 1.38; attacker.chargeReady = false }
+  // Éowyn (43) — Bane of the Witch-king ("I am no man!"): 1.85x vs Witch-king & 1.55x vs Nazgûl Fellbeasts!
+  if (ak === 43 && tk === 35) amt *= 1.85
+  if (ak === 43 && tk === 30) amt *= 1.55
   // Gandalf the White (36) deals massive smiting bonus damage vs Nazgûl Fellbeasts (2.5x), Witch-king (2.0x) & Balrog (2.8x)!
   if (ak === 36 && tk === 30) amt *= 2.5
   if (ak === 36 && tk === 35) amt *= 2.0
@@ -1370,7 +1370,7 @@ function performUnitAttack(u, target, friends, enemies) {
   } else if (k === 38) {
     // MINAS TIRITH WALL TREBUCHET: colossal high-arc 3D tumbling limestone boulder with realistic siege scatter!
     // Accurate against huge siege engines, monsters & buildings, noticeably inaccurate against small nimble troops.
-    u.cd = 3.9
+    u.cd = 5.6
     const fy = u.y + terrainOffset(u) - 52
     const shotDist = dist(u, target)
     const dur = clamp(shotDist / 430, .58, 1.24)
@@ -4372,8 +4372,8 @@ function activateOneRingScenario() {
   eco.gondor.metal = Math.max(eco.gondor.metal, 1800)
   eco.mordor.baseLevel = Math.max(eco.mordor.baseLevel || 1, 4)
   eco.mordor.upgrade = null
-  eco.mordor.cash = Math.max(eco.mordor.cash, 5500)
-  eco.mordor.metal = Math.max(eco.mordor.metal, 3800)
+  eco.mordor.cash = Math.max(eco.mordor.cash, 8000)
+  eco.mordor.metal = Math.max(eco.mordor.metal, 5500)
 
   if (base && base.h > 0) base.h = maxHp(base)
 
@@ -4457,16 +4457,17 @@ function activateOneRingScenario() {
     [10, 4900, 2400], // Mordor War Camp HQ
     [12, 4740, 2220], // Orc War Pits 1
     [12, 4760, 2660], // Orc War Pits 2
+    [12, 4560, 2120], // Orc War Pits 3
     [13, 4560, 2440], // Siege & Harad Foundry 1
     [13, 4560, 2820], // Siege & Harad Foundry 2
     [11, 5020, 2060], // Nazgûl Aerie
-    [15, 4960, 2660], // Dark Forge 1 (+24 cap)
-    [15, 4720, 2940], // Dark Forge 2 (+24 cap)
-    [15, 4920, 2940], // Dark Forge 3 (+24 cap)
-    [15, 4880, 2120]  // Dark Forge 4 (+24 cap)
+    [15, 4960, 2660], // Dark Forge 1 (+32 cap)
+    [15, 4720, 2940], // Dark Forge 2 (+32 cap)
+    [15, 4920, 2940], // Dark Forge 3 (+32 cap)
+    [15, 4880, 2120]  // Dark Forge 4 (+32 cap)
   ]
   for (const [bk, bx, by] of mordorBasePlan) {
-    const targetCount = bk === 15 ? 4 : (bk === 12 || bk === 13) ? 2 : 1
+    const targetCount = bk === 15 ? 4 : bk === 12 ? 3 : bk === 13 ? 2 : 1
     if (units.filter(u => u.k === bk && u.h > 0 && !u.build).length >= targetCount) continue
     const pt = accessibleWestBank({ x: bx, y: by })
     const b = add(bk, pt.x, pt.y)
@@ -4491,36 +4492,38 @@ function activateOneRingScenario() {
     return u
   }
 
-  // FRONTLINE & SECOND-WAVE ORC HORDE (~144 Orcs!) — Split into dense Northern & Southern Wings leaving a
+  // FRONTLINE & DEEP RESERVE ORC HORDE (~208 Orcs!) — Split into dense Northern & Southern Wings leaving a
   // WIDE CLEAR CENTRAL CAUSEWAY (a in [0.40..0.72]) straight to the Great Gate so GROND reaches the gates unimpeded!
-  const northAngles = [-0.18, -0.13, -0.08, -0.03, 0.02, 0.07, 0.12, 0.17, 0.22, 0.27, 0.32, 0.37]
-  const southAngles = [0.75, 0.80, 0.85, 0.90, 0.96, 1.01, 1.06, 1.12, 1.17, 1.23, 1.28, 1.34]
+  const northAngles = [-0.20, -0.15, -0.10, -0.05, 0.00, 0.05, 0.10, 0.14, 0.19, 0.24, 0.28, 0.33, 0.37]
+  const southAngles = [0.75, 0.79, 0.84, 0.88, 0.93, 0.98, 1.03, 1.08, 1.13, 1.18, 1.23, 1.29, 1.35]
   for (const wing of [northAngles, southAngles]) {
     for (let i = 0; i < wing.length; i++) {
       const a = wing[i]
-      spawnPelennor(23, 1065 + (i % 2) * 28, a)
-      spawnPelennor(23, 1155 + ((i + 1) % 2) * 28, a + 0.012)
-      spawnPelennor(23, 1250 + (i % 2) * 26, a - 0.010)
-      spawnPelennor(24, 1345 + ((i + 1) % 2) * 24, a + 0.008)
-      spawnPelennor(25, 1455 + (i % 2) * 24, a - 0.008)
-      spawnPelennor(i % 2 === 0 ? 23 : 25, 1565 + ((i + 1) % 2) * 26, a + 0.006)
+      spawnPelennor(23, 1055 + (i % 2) * 26, a)
+      spawnPelennor(23, 1135 + ((i + 1) % 2) * 26, a + 0.011)
+      spawnPelennor(23, 1215 + (i % 2) * 26, a - 0.010)
+      spawnPelennor(23, 1295 + ((i + 1) % 2) * 24, a + 0.008)
+      spawnPelennor(24, 1375 + (i % 2) * 24, a - 0.008)
+      spawnPelennor(25, 1465 + ((i + 1) % 2) * 24, a + 0.009)
+      spawnPelennor(25, 1555 + (i % 2) * 24, a - 0.007)
+      spawnPelennor(i % 2 === 0 ? 23 : 24, 1650 + ((i + 1) % 2) * 26, a + 0.006)
     }
   }
-  // 10 Battle Trolls bolstering both Orc wings & flanking the siege advance!
+  // 14 Battle Trolls bolstering both Orc wings & flanking the siege advance!
   for (const [r, a] of [
-    [1180, -0.06], [1200, 0.10], [1230, 0.24], [1280, 0.36], [1420, 0.16],
-    [1280, 0.76], [1230, 0.88], [1200, 1.04], [1180, 1.20], [1420, 0.96]
+    [1160, -0.12], [1180, 0.02], [1200, 0.15], [1230, 0.27], [1280, 0.36], [1410, 0.08], [1430, 0.28],
+    [1280, 0.76], [1230, 0.86], [1200, 0.98], [1180, 1.12], [1160, 1.26], [1430, 0.88], [1410, 1.08]
   ]) {
     spawnPelennor(26, r, a)
   }
 
-  // 9 Troll-Pushed Mordor Siege Towers (carrying 9 x 15 = 135 wall-storming Orcs!) in two sweeping waves
+  // 12 Troll-Pushed Mordor Siege Towers (carrying 12 x 15 = 180 wall-storming Orcs!) in two massive waves
   // targeting ALL outer white walls (north, east & south of the Great Gate)!
   const siegeTowerSpecs = [
-    // Front assault wave (5 Siege Towers)
-    [1365, -0.14], [1375, 0.06], [1390, 0.27], [1395, 0.85], [1380, 1.12],
-    // Follow-up second wave (4 Siege Towers right behind to overwhelm the ramparts!)
-    [1650, -0.03], [1665, 0.20], [1670, 0.94], [1655, 1.23]
+    // Front assault wave (6 Siege Towers)
+    [1355, -0.16], [1365, 0.01], [1375, 0.18], [1385, 0.33], [1385, 0.81], [1370, 1.06],
+    // Follow-up second wave (6 Siege Towers right behind to overwhelm the ramparts!)
+    [1640, -0.08], [1655, 0.10], [1665, 0.26], [1665, 0.89], [1655, 1.11], [1640, 1.28]
   ]
   for (const [r, a] of siegeTowerSpecs) {
     const st = spawnPelennor(45, r, a)
@@ -4535,17 +4538,17 @@ function activateOneRingScenario() {
   }
   if (!units.some(u => u.k === 34 && u.h > 0)) spawnPelennor(34, 1595, 0.50)
 
-  // MID-REAR SIEGE ARTILLERY BATTERY: 8 Flaming Catapults + 6 Mordor Ballistas!
-  for (const a of [-0.04, 0.12, 0.27, 0.39, 0.73, 0.87, 1.03, 1.19]) spawnPelennor(46, 1785, a)
-  for (const a of [0.04, 0.20, 0.35, 0.78, 0.95, 1.12]) spawnPelennor(27, 1925, a)
+  // MID-REAR SIEGE ARTILLERY BATTERY: 10 Flaming Catapults + 8 Mordor Ballistas!
+  for (const a of [-0.10, 0.03, 0.16, 0.28, 0.39, 0.73, 0.85, 0.98, 1.11, 1.24]) spawnPelennor(46, 1785, a)
+  for (const a of [-0.02, 0.11, 0.24, 0.36, 0.76, 0.90, 1.04, 1.18]) spawnPelennor(27, 1925, a)
 
-  // REAR HARADRIM OLIPHAUNT HOST: 12 Colossal Barbed-Tusk Mûmakil in 2 imposing ranks across the rear of
+  // REAR HARADRIM OLIPHAUNT HOST: 16 Colossal Barbed-Tusk Mûmakil in 2 sweeping ranks across the rear of
   // Pelennor Fields (each pre-loaded with 4 Orc Archers on its howdah — thundering in behind the frontline!)
   const mumakSpecs = [
-    // Forward rear rank (6 Mûmakil)
-    [2280, 0.06], [2320, 0.24], [2360, 0.42], [2360, 0.64], [2320, 0.84], [2280, 1.04],
-    // Deep rear rank (6 Mûmakil)
-    [2480, 0.15], [2530, 0.33], [2570, 0.51], [2570, 0.71], [2530, 0.92], [2480, 1.12]
+    // Forward rear rank (8 Mûmakil)
+    [2250, -0.02], [2290, 0.13], [2330, 0.28], [2360, 0.43], [2360, 0.62], [2330, 0.78], [2290, 0.94], [2250, 1.10],
+    // Deep rear rank (8 Mûmakil)
+    [2450, 0.05], [2500, 0.20], [2545, 0.35], [2580, 0.50], [2580, 0.69], [2545, 0.85], [2500, 1.01], [2450, 1.17]
   ]
   for (const [r, a] of mumakSpecs) {
     const mm = spawnPelennor(28, r, a)
@@ -4559,9 +4562,9 @@ function activateOneRingScenario() {
     mm.goal = null
   }
 
-  // Witch-king of Angmar & 3 Nazgûl Fellbeasts circling over the battlefield!
-  if (!units.some(u => u.k === 35 && u.h > 0)) spawnPelennor(35, 1980, 0.56)
-  for (const [r, a] of [[1760, 0.34], [1820, 0.56], [1780, 0.78]]) {
+  // Witch-king of Angmar (mounted on Crowned Fellbeast!) & 4 Nazgûl Fellbeasts circling over the battlefield!
+  if (!units.some(u => u.k === 35 && u.h > 0)) spawnPelennor(35, 1960, 0.56)
+  for (const [r, a] of [[1730, 0.22], [1780, 0.44], [1780, 0.68], [1730, 0.90]]) {
     const p = mtPt(r, a)
     const fb = add(30, p.x, p.y)
     fb.facing = Math.atan2(gateP.y - fb.y, gateP.x - fb.x)
@@ -4570,7 +4573,7 @@ function activateOneRingScenario() {
   }
 
   // Commit the ENTIRE Pelennor host into Mordor's active assaulting wave immediately so the AI does NOT
-  // pull Siege Towers, Catapults, or the 12 rear Mûmakil backwards to Osgiliath to re-gather!
+  // pull Siege Towers, Catapults, or the 16 rear Mûmakil backwards to Osgiliath to re-gather!
   if (typeof aiState !== 'undefined' && aiState.mordor) {
     const mst = aiState.mordor
     mst.wavePhase = 'assaulting'
@@ -4592,7 +4595,7 @@ function activateOneRingScenario() {
   if (typeof SFX !== 'undefined') { SFX.mumakil('charge', cam.x, cam.y); SFX.ui('upgrade', { side: activeSide }) }
   if (typeof view === 'function' && W) view()
   cache = ''
-  say('One Ring to Rule Them All! Massive Pelennor host arrayed · 9 Siege Towers · 12 Mûmakil in the rear · Balrog disabled!')
+  say('One Ring to Rule Them All! Overwhelming Pelennor host arrayed · 12 Siege Towers · 16 Mûmakil · Balrog disabled!')
 }
 onkeydown = e => {
   if (_awaitingStartMenu) {
