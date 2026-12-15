@@ -495,13 +495,10 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
         const paintCharge = () => ctx.drawImage(mumakChargeSheet, (cf % 6) * sw, Math.floor(cf / 6) * sh, sw, sh,
           -w * (0.5 + pad), -h * (1 + pad), w * (1 + 2 * pad), h * (1 + 2 * pad))
         paintCharge()
-        if (u.flash > .35 || charging) {
+        if (u.flash > .35) {
           ctx.save(); ctx.globalCompositeOperation = 'lighter'
-          ctx.globalAlpha *= charging ? (.14 + .08 * Math.sin(simT * 16)) : (.34 * u.flash)
+          ctx.globalAlpha *= .34 * u.flash
           paintCharge(); ctx.restore()
-        }
-        if (charging && typeof drawCachedGlow === 'function') {
-          drawCachedGlow(ctx, -w * .24, -h * .22, w * .26, '#ff9030', '#ffe8a8')
         }
         ctx.restore(); return
       }

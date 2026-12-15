@@ -599,8 +599,9 @@ function tickMordorAI() {
       }
     }
   }
-  // Once Level 4 + Fiery Chasm complete, prioritize awakening the Balrog!
-  if (!st.savingFor && chasm && lvl >= 4 && !canTrainHero('mordor', 41)) {
+  const noBalrog = typeof balrogDisabled !== 'undefined' && balrogDisabled
+  // Once Level 4 + Fiery Chasm complete, prioritize awakening the Balrog (unless disabled by One Ring scenario)!
+  if (!noBalrog && !st.savingFor && chasm && lvl >= 4 && !canTrainHero('mordor', 41)) {
     if (eco.mordor.cash >= D[41][6] && eco.mordor.metal >= D[41][7]) {
       train(41, chasm, 'mordor', true)
     } else {
@@ -640,7 +641,7 @@ function tickMordorAI() {
   if (camp && pioneers.length) {
     const nForges = darkForges().length + mUnits.filter(u => u.k === 15 && u.build > 0).length
     const maxForges = dcfg.id === 'easy' ? 1 : 2
-    if (lvl >= 3 && dcfg.maxBaseLvlMordor >= 4 && !mUnits.some(u => u.k === 40) && eco.mordor.cash >= D[40][6] && eco.mordor.metal >= D[40][7]) {
+    if (!noBalrog && lvl >= 3 && dcfg.maxBaseLvlMordor >= 4 && !mUnits.some(u => u.k === 40) && eco.mordor.cash >= D[40][6] && eco.mordor.metal >= D[40][7]) {
       const spot = findClearBuildSpot(camp, 40, 210, 440)
       if (spot && pay(40, 'mordor', true)) {
         const b = add(40, spot.x, spot.y); b.build = D[40][8]

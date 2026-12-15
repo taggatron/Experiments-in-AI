@@ -205,20 +205,29 @@ function spawnProjectile(p) {
   })
 }
 
+let _smokeCursor = 0, _sparkCursor = 0
 function spawnSmokePuff(x, y, vx, vy, r0, r1, life, style = 'dark', alpha = 0.72) {
-  if (smokePuffs.length > 520) smokePuffs.shift()
-  smokePuffs.push({
+  const puff = {
     x, y, vx, vy, r0, r1,
     rot: Math.random() * 6.283,
     vrot: (Math.random() - .5) * 1.1,
     variant: (Math.random() * 4) | 0,
     style, alpha, start: t, life
-  })
+  }
+  if (smokePuffs.length >= 220) {
+    smokePuffs[_smokeCursor++ % smokePuffs.length] = puff
+    return
+  }
+  smokePuffs.push(puff)
 }
 
 function spawnSpark(x, y, vx, vy, life = 0.45, size = 2.0) {
-  if (sparks.length > 260) sparks.shift()
-  sparks.push({ x, y, vx, vy, life, start: t, size })
+  const sp = { x, y, vx, vy, life, start: t, size }
+  if (sparks.length >= 140) {
+    sparks[_sparkCursor++ % sparks.length] = sp
+    return
+  }
+  sparks.push(sp)
 }
 
 // Visceral ballistic trebuchet impact: shattering 3D limestone masonry shards, earthen dirt plume & shockwave!
@@ -450,6 +459,7 @@ function drawProjectiles() {
   c.restore()
 
   // 2. Continuous turbulent volumetric smoke & earthen impact dust plumes!
+  // Drawn directly without per-puff save/rotate/restore (the 4 pre-baked radial smoke variants are organic & isotropic).
   if (smokePuffs.length) {
     c.save()
     for (let i = 0; i < smokePuffs.length; i++) {
@@ -458,12 +468,11 @@ function drawProjectiles() {
       const f = clamp((t - sf.start) / sf.life, 0, 1)
       const r = sf.r0 + (sf.r1 - sf.r0) * Math.sqrt(f)
       const env = f < 0.12 ? f / 0.12 : Math.pow(1 - (f - 0.12) / 0.88, 1.35)
+      const a = sf.alpha * env
+      if (a < 0.02) continue
       const set = sf.style === 'warm' ? vfx.smokeWarm : sf.style === 'dust' ? vfx.smokeDust : sf.style === 'grey' ? vfx.smokeGrey : vfx.smokeDark
-      c.globalAlpha = sf.alpha * env
-      c.save()
-      c.translate(sf.x, sf.y); c.rotate(sf.rot)
-      c.drawImage(set[sf.variant], -r, -r, r * 2, r * 2)
-      c.restore()
+      c.globalAlpha = a
+      c.drawImage(set[sf.variant], sf.x - r, sf.y - r, r * 2, r * 2)
     }
     c.restore()
   }

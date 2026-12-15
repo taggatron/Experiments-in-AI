@@ -111,6 +111,7 @@ Object.defineProperties(window, {
 })
 
 let units = [], sel = [], shots = [], tracks = [], t = 0, wave = 0, next = 0, started = true, end = '', endScore = null
+let balrogDisabled = false
 const _unitMap = new Map()
 function getUnitById(id) { return _unitMap.get(id) || null }
 let _tickHeroes = null
@@ -404,7 +405,7 @@ function setupBattlefield(newMode = 'mordor') {
   activeSide = newMode === 'gondor' ? 'gondor' : 'mordor'
   eco = makeEco()
   units = []; _unitMap.clear(); sel = []; shots = []; tracks = []; uid = 0; t = 0; wave = 0; next = 0
-  end = ''; endScore = null; paused = false; mode = ''; mark = null; formationMarks = null; selectPulse = null
+  end = ''; endScore = null; paused = false; mode = ''; mark = null; formationMarks = null; selectPulse = null; balrogDisabled = false
   lastClick = { time: 0, id: 0, k: -1, x: 0, y: 0, side: '' }; cache = ''
   if (typeof landings !== 'undefined') { landings.length = 0; tour = null }
   if (typeof blackShip !== 'undefined') blackShip = null
@@ -2482,6 +2483,13 @@ function shadow(u) {
     c.beginPath(); c.ellipse(u.x - 10, u.y + terrainOffset(u) + 12, w * .44, w * .27, 0, 0, Math.PI * 2); c.fill()
     c.restore(); return
   }
+  if (!isFlying(u) && D[k][3] && s < 0.85 && units.length > 110 && k !== 28 && k !== 29 && k !== 45) {
+    // Fast crisp ground shadow disc when zoomed out over massive 200+ unit battles (saves ~4ms/frame!)
+    const elOff = terrainOffset(u)
+    c.fillStyle = 'rgba(20, 24, 16, 0.25)'
+    c.beginPath(); c.ellipse(u.x - w * .12, u.y + elOff + w * .18, w * .34, w * .15, 0, 0, Math.PI * 2); c.fill()
+    return
+  }
   if (!isFlying(u) && !shadows[k]) {
     const b = document.createElement('canvas'); b.width = a.width; b.height = a.height
     const g = b.getContext('2d'); g.drawImage(a, 0, 0)
@@ -3205,8 +3213,8 @@ function hud() {
     : dark
       ? (eco.mordor.baseLevel === 1 ? ' · Upgrade to unlock Heroes'
         : eco.mordor.baseLevel === 2 ? ' · Lv 3 unlocks Witch-king'
-        : eco.mordor.baseLevel === 3 ? (mordorChasm() ? ' · Lv 4 unlocks Balrog' : ' · Build Fiery Chasm for Lv 4 (Balrog)')
-        : ' · All Heroes unlocked')
+        : eco.mordor.baseLevel === 3 ? (balrogDisabled ? ' · Pelennor Siege (Balrog disabled)' : mordorChasm() ? ' · Lv 4 unlocks Balrog' : ' · Build Fiery Chasm for Lv 4 (Balrog)')
+        : balrogDisabled ? ' · Pelennor Siege (Balrog disabled)' : ' · All Heroes unlocked')
       : (eco.gondor.baseLevel === 1 ? ' · Gimli ready · Lv 2 unlocks Legolas'
         : eco.gondor.baseLevel === 2 ? ' · Lv 3 unlocks Gandalf the White'
         : eco.gondor.baseLevel === 3 ? ' · Lv 4 unlocks Éomer, Éowyn & Rohirrim'
@@ -3447,9 +3455,9 @@ function hud() {
       }
       const hasCamp = !!mordorCamp()
       for (const i of [12, 13, 11, 14, 15, 40]) {
-        const locked = !hasCamp && [11, 12, 13, 40].includes(i)
-        const bdg = i === 40 ? '<span class="badge">Lv 4 Req</span>' : ''
-        btn(bdg + '<img alt="" data-unit="' + i + '" src="' + art[i].src + '">' + D[i][0].replace('Mordor ', '').replace(' & Harad', '') + '<span>' + (locked ? 'Needs War Camp' : '◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7]) + '</span>', () => {
+        const locked = (i === 40 && balrogDisabled) || (!hasCamp && [11, 12, 13, 40].includes(i))
+        const bdg = i === 40 ? (balrogDisabled ? '<span class="badge">Disabled</span>' : '<span class="badge">Lv 4 Req</span>') : ''
+        btn(bdg + '<img alt="" data-unit="' + i + '" src="' + art[i].src + '">' + D[i][0].replace('Mordor ', '').replace(' & Harad', '') + '<span>' + (i === 40 && balrogDisabled ? 'Balrog Disabled' : locked ? 'Needs War Camp' : '◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7]) + '</span>', () => {
           mode = String(i); say(i === 40 ? 'Place Fiery Chasm on clear Pelennor ground (unlocks Level 4 & Balrog)' : 'Place Mordor structure on clear Pelennor ground')
         }, UNIT_DESC[i], 'card' + (mode == i ? ' active' : '') + (locked ? ' locked' : ''), locked)
       }
@@ -4277,8 +4285,220 @@ $('home').onclick = home
 $('in').onclick = () => scale(1.25); $('out').onclick = () => scale(.8)
 field.onwheel = e => { e.preventDefault(); scale(e.deltaY < 0 ? 1.12 : 1 / 1.12, e) }
 
-const CHEAT_CODES = ['sauron', 'smeagol']
+const CHEAT_CODES = ['sauron', 'smeagol', 'onering']
 let cheatPrefix = ''
+
+// ---- ONE RING CHEAT SCENARIO: MOVIE-SCALE BATTLE OF THE PELENNOR FIELDS! ----
+// Fortifies ALL Minas Tirith walls, gates, watchtowers & trebuchets with dense rampart defenders,
+// arrays Mordor's vast Pelennor host (Orc wings in front with a wide open central Great Gate corridor
+// for Grond / assault columns, Siege Towers & Catapults mid-field, 6 Barbed-Tusk Mûmakil across the rear),
+// and permanently disables the Balrog for the rest of this match.
+function activateOneRingScenario() {
+  balrogDisabled = true
+  started = true
+  wave = Math.max(wave, 1); next = t + 120
+  tour = null; tracking = null; mode = ''
+  if (typeof landings !== 'undefined') landings.length = 0
+
+  // Remove any active or queued Balrog & Fiery Chasm so the Balrog cannot appear in this match
+  for (const u of units) {
+    if (u.k === 41 || u.k === 40) { u._boarded = true; u.h = 0 }
+    if (u.queue?.length) u.queue = u.queue.filter(q => q.k !== 41)
+  }
+  units = units.filter(u => u.h > 0 || u.k === 8)
+  _unitMap.clear()
+  for (const u of units) _unitMap.set(u.id, u)
+
+  // Upgrade both HQs to Tier 4 & fund epic war chests
+  eco.gondor.baseLevel = Math.max(eco.gondor.baseLevel || 1, 4)
+  eco.gondor.upgrade = null
+  eco.gondor.cash = Math.max(eco.gondor.cash, 2600)
+  eco.gondor.metal = Math.max(eco.gondor.metal, 1800)
+  eco.mordor.baseLevel = Math.max(eco.mordor.baseLevel || 1, 4)
+  eco.mordor.upgrade = null
+  eco.mordor.cash = Math.max(eco.mordor.cash, 2600)
+  eco.mordor.metal = Math.max(eco.mordor.metal, 1800)
+
+  if (base && base.h > 0) base.h = maxHp(base)
+
+  // 1. Complete ALL Minas Tirith walls, Great Gate, Archway Gates, Wall Watchtowers, Trebuchets & City Buildings!
+  const gateP = mtPt(746, 0.56)
+  let mainGate = units.find(u => u.k === 1 && !u.archSlotId && u.h > 0 && Math.hypot(u.x - gateP.x, u.y - gateP.y) < 95)
+  if (!mainGate) mainGate = add(1, gateP.x, gateP.y)
+  mainGate.build = 0; mainGate.h = maxHp(mainGate)
+
+  for (const sl of MT_WALL_SLOTS) {
+    const existing = wallUnitOnSlot(sl.id)
+    if (existing) { existing.build = 0; existing.h = maxHp(existing) }
+    else placeWallOnSlot(sl, false)
+  }
+  if (typeof MT_ARCH_SLOTS !== 'undefined') {
+    for (const sl of MT_ARCH_SLOTS) {
+      const existing = archGateUnitOnSlot(sl.id)
+      if (existing) { existing.build = 0; existing.h = maxHp(existing) }
+      else placeArchGateOnSlot(sl, false)
+    }
+  }
+  if (typeof MT_TOWER_SLOTS !== 'undefined') {
+    for (const ts of MT_TOWER_SLOTS) {
+      const existing = towerUnitOnSlot(ts.id)
+      if (existing) { existing.build = 0; existing.h = maxHp(existing) }
+      else placeWallTowerOnSlot(ts, false)
+    }
+  }
+  if (typeof MT_TREB_SLOTS !== 'undefined') {
+    for (const ts of MT_TREB_SLOTS) {
+      const existing = trebUnitOnSlot(ts.id)
+      if (existing) { existing.build = 0; existing.h = maxHp(existing) }
+      else placeTrebuchetOnSlot(ts, false)
+    }
+  }
+  const cityNeeds = [3, 4, 5, 6, 7].filter(bk => !hasGoodBuilding(bk))
+  if (cityNeeds.length && typeof MT_CITY_SLOTS !== 'undefined') {
+    for (const bk of cityNeeds) {
+      const slot = MT_CITY_SLOTS.find(sl => !units.some(v => v.h > 0 && !D[v.k][3] && v.k !== 37 && v.k !== 38 && !v.wallTowerSlotId && !v.archSlotId && dist(v, sl) < 110))
+      if (slot) { const b = add(bk, slot.x, slot.y); b.build = 0; b.h = maxHp(b) }
+    }
+  }
+  if (typeof rebuildNavGrid === 'function') rebuildNavGrid()
+
+  // 2. Pack ALL 3 tiers of Minas Tirith ramparts with Gondor Archers, Soldiers, Pikemen & Legolas!
+  let legolasMounted = units.some(u => u.k === 32 && u.h > 0)
+  for (const sl of MT_WALL_SLOTS) {
+    const wu = wallUnitOnSlot(sl.id)
+    if (!wu || wu.h <= 0) continue
+    const curMounted = wallArchersOn(wu).length
+    const targetN = sl.lvl === 1 ? 9 : sl.lvl === 2 ? 4 : 3
+    const toAdd = Math.max(0, Math.min(sl.maxArchers - curMounted, targetN - curMounted))
+    for (let i = 0; i < toAdd; i++) {
+      const idx = (curMounted + i) % sl.archerSlots.length
+      let uk = 19 // Gondor Archer
+      if (sl.id === 'w1_e' && !legolasMounted && i === 1) { uk = 32; legolasMounted = true }
+      else if (sl.lvl === 1 && (i === 2 || i === 6)) uk = 17 // Gondor Soldiers manning the outer battlements
+      else if (sl.lvl === 1 && i === 4) uk = 18 // Gondor Pikeman
+      const u = add(uk, sl.x, sl.y)
+      const lane = sl.lvl === 1 ? (((i % 3) - 1) * 9) : 0
+      mountArcherImmediate(u, wu, idx, sl.archerSlots[idx].a, lane)
+    }
+  }
+
+  // Gondor Heroes (Gandalf, Gimli) & Lower Ward inner shield-wall reserve behind the Great Gate
+  const spawnGondorAt = (k, r, a) => {
+    const p = accessible(mtPt(r, a))
+    const u = add(k, p.x, p.y)
+    u.facing = a
+    return u
+  }
+  if (!units.some(u => u.k === 36 && u.h > 0)) spawnGondorAt(36, 622, 0.56) // Gandalf the White at the Great Gate!
+  if (!units.some(u => u.k === 31 && u.h > 0)) spawnGondorAt(31, 646, 0.48) // Gimli beside the gatehouse!
+  if (!units.some(u => u.k === 32 && u.h > 0)) spawnGondorAt(32, 646, 0.64)
+  for (let i = 0; i < 8; i++) spawnGondorAt(17, 636, 0.24 + i * 0.095)
+  for (let i = 0; i < 6; i++) spawnGondorAt(18, 660, 0.30 + i * 0.105)
+  for (let i = 0; i < 4; i++) spawnGondorAt(20, 626, 0.94 + i * 0.13)
+
+  // 3. Complete Mordor War Camp base near Osgiliath West Bank (NO Fiery Chasm!)
+  const mordorBasePlan = [
+    [10, 4900, 2400], // Mordor War Camp HQ
+    [12, 4740, 2240], // Orc War Pits 1
+    [12, 4760, 2660], // Orc War Pits 2
+    [13, 4560, 2460], // Siege & Harad Foundry 1
+    [13, 4560, 2820], // Siege & Harad Foundry 2
+    [11, 5020, 2080], // Nazgûl Aerie
+    [15, 4940, 2680], // Dark Forge 1 (+24 cap)
+    [15, 4720, 2940]  // Dark Forge 2 (+24 cap)
+  ]
+  for (const [bk, bx, by] of mordorBasePlan) {
+    const targetCount = (bk === 12 || bk === 13 || bk === 15) ? 2 : 1
+    if (units.filter(u => u.k === bk && u.h > 0 && !u.build).length >= targetCount) continue
+    const pt = accessibleWestBank({ x: bx, y: by })
+    const b = add(bk, pt.x, pt.y)
+    b.build = 0; b.h = maxHp(b)
+  }
+  // Remove unfortified empty barges so Osgiliath quay looks clean
+  for (const u of units) if (u.k === 9) { u._boarded = true; u.h = 0 }
+  while (units.filter(u => u.k === 22 && u.h > 0).length < 3) {
+    const p = accessibleWestBank({ x: 4720 + Math.random() * 140, y: 2220 + Math.random() * 140 })
+    add(22, p.x, p.y)
+  }
+
+  // 4. Vast Movie-Scale Mordor Host on Pelennor Fields!
+  const spawnPelennor = (k, r, a, jx = 0, jy = 0) => {
+    const raw = mtPt(r, a)
+    const pt = accessibleWestBank({ x: clamp(raw.x + jx, 120, MW - 120), y: clamp(raw.y + jy, 120, MH - 120) })
+    const u = add(k, pt.x, pt.y)
+    u.facing = Math.atan2(gateP.y - u.y, gateP.x - u.x)
+    u.aiOrder = 'assault'
+    return u
+  }
+
+  // FRONTLINE ORCS — Split into Northern & Southern Wings leaving a WIDE CLEAR CENTRAL CAUSEWAY (a in [0.40..0.72])
+  // straight to the Great Gate so GROND / assault forces have open space to reach the gates!
+  const northAngles = [-0.12, -0.04, 0.04, 0.11, 0.18, 0.25, 0.31, 0.37]
+  const southAngles = [0.75, 0.82, 0.89, 0.96, 1.04, 1.12, 1.20, 1.29]
+  for (const wing of [northAngles, southAngles]) {
+    for (let i = 0; i < wing.length; i++) {
+      const a = wing[i]
+      spawnPelennor(23, 1110 + (i % 2) * 35, a)
+      spawnPelennor(23, 1215 + ((i + 1) % 2) * 35, a + 0.015)
+      spawnPelennor(24, 1320, a - 0.01)
+      spawnPelennor(25, 1445, a + 0.01)
+      if (i % 2 === 0) spawnPelennor(25, 1525, a)
+    }
+  }
+  // Battle Trolls bolstering both Orc wings
+  for (const [r, a] of [[1260, 0.02], [1280, 0.22], [1340, 0.35], [1340, 0.77], [1280, 0.94], [1260, 1.16]]) {
+    spawnPelennor(26, r, a)
+  }
+  // 4 Troll-Pushed Mordor Siege Towers advancing toward the outer white walls!
+  for (const [r, a] of [[1480, -0.02], [1480, 0.24], [1500, 0.88], [1500, 1.16]]) {
+    spawnPelennor(45, r, a)
+  }
+
+  // WIDE OPEN CENTRAL CAUSEWAY CORRIDOR (a = 0.56): GROND + Gothmog with clear highway straight to the Great Gate!
+  if (!units.some(u => u.k === 29 && u.h > 0)) {
+    const grond = spawnPelennor(29, 1540, 0.56)
+    grond.facing = Math.atan2(gateP.y - grond.y, gateP.x - grond.x)
+  }
+  if (!units.some(u => u.k === 34 && u.h > 0)) spawnPelennor(34, 1665, 0.50)
+
+  // MID-REAR SIEGE ARTILLERY BATTERY: 6 Flaming Catapults + 4 Mordor Ballistas!
+  for (const a of [0.04, 0.24, 0.40, 0.72, 0.92, 1.14]) spawnPelennor(46, 1790, a)
+  for (const a of [0.14, 0.34, 0.82, 1.04]) spawnPelennor(27, 1920, a)
+
+  // REAR HARADRIM OLIPHAUNT LINE: 6 Colossal Barbed-Tusk Mûmakil across the rear of Pelennor Fields (pre-loaded with Orc Archers!)
+  for (const [r, a] of [[2360, 0.16], [2420, 0.32], [2460, 0.48], [2460, 0.64], [2420, 0.80], [2360, 0.96]]) {
+    const mm = spawnPelennor(28, r, a)
+    mm.cargo = [
+      { k: 25, h: D[25][2], id: ++uid, fireCd: Math.random() * .6 },
+      { k: 25, h: D[25][2], id: ++uid, fireCd: Math.random() * .6 },
+      { k: 25, h: D[25][2], id: ++uid, fireCd: Math.random() * .6 }
+    ]
+    mm.aiOrder = 'rally'
+    mm.goal = null
+  }
+
+  // Witch-king of Angmar & 2 Nazgûl Fellbeasts circling over the battlefield
+  if (!units.some(u => u.k === 35 && u.h > 0)) spawnPelennor(35, 2060, 0.56)
+  for (const [r, a] of [[1820, 0.38], [1860, 0.74]]) {
+    const p = mtPt(r, a)
+    const fb = add(30, p.x, p.y)
+    fb.facing = Math.atan2(gateP.y - fb.y, gateP.x - fb.x)
+    fb.aiOrder = 'assault'
+  }
+
+  // Dramatic wide-shot Pelennor Fields panorama showing Minas Tirith ramparts, Grond corridor & rear Mûmakil!
+  cam = { x: MT.x + 860, y: MT.y + 420 }
+  zoom = 0.60
+  sel = []
+  if (typeof heroFX !== 'undefined') {
+    heroFX.push({ type: 'ring', x: gateP.x, y: gateP.y, r: 320, color: '#ffe082', start: t, dur: 1.5 })
+    heroFX.push({ type: 'ring', x: MT.x + 1540 * Math.cos(0.56), y: MT.y + 1540 * Math.sin(0.56) * MT.ry, r: 300, color: '#ff6420', start: t, dur: 1.5 })
+  }
+  if (typeof SFX !== 'undefined') { SFX.mumakil('charge', cam.x, cam.y); SFX.ui('upgrade', { side: activeSide }) }
+  if (typeof view === 'function' && W) view()
+  cache = ''
+  say('One Ring to Rule Them All! Pelennor Fields arrayed for war · All ramparts armed · Mûmakil in the rear · Balrog disabled!')
+}
 onkeydown = e => {
   if (_awaitingStartMenu) {
     if (e.code === 'Enter' && groundPrebakeDone && !e.repeat) {
@@ -4295,7 +4515,7 @@ onkeydown = e => {
     cheatPrefix = CHEAT_CODES.some(code => code.startsWith(nextPrefix))
       ? nextPrefix
       : CHEAT_CODES.some(code => code.startsWith(key)) ? key : ''
-    if (cheatPrefix.length >= 2 && 'smeagol'.startsWith(cheatPrefix)) suppressShortcut = true
+    if (cheatPrefix.length >= 2 && ('smeagol'.startsWith(cheatPrefix) || 'onering'.startsWith(cheatPrefix))) suppressShortcut = true
     if (cheatPrefix === 'sauron') {
       cheatPrefix = ''
       const point = accessible(cam)
@@ -4338,6 +4558,11 @@ onkeydown = e => {
       if (typeof SFX !== 'undefined') { SFX.ui('upgrade', { side }); SFX.economy('gold') }
       cache = ''
       say('My Precious! ' + (side === 'mordor' ? 'Mordor' : 'Gondor') + ' upgraded to Level ' + maxLvl + ' · +10,000 Gold & Iron!')
+      return
+    }
+    if (cheatPrefix === 'onering') {
+      cheatPrefix = ''
+      activateOneRingScenario()
       return
     }
   }

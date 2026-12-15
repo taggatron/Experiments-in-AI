@@ -144,12 +144,19 @@ def draw_iron_barb(arr, base_pt, tip_pt, base_hw, hooked=False, wood_stake=False
     v = (rx * nx + ry * ny) / np.maximum(1.0, base_hw * (1.0 - 0.72 * u))
 
     if wood_stake:
-        # Sharpened pale-tipped timber war stake!
-        tip_peel = np.clip((u - 0.42) / 0.48, 0.0, 1.0)
-        lit = 0.58 + 0.45 * np.clip(0.55 + 0.45 * v, 0.0, 1.0)
-        r_c = (96.0 + 78.0 * tip_peel) * lit
-        g_c = (72.0 + 68.0 * tip_peel) * lit
-        b_c = (50.0 + 50.0 * tip_peel) * lit
+        # Photorealistic hand-hewn Haradrim sharpened wooden war-spike:
+        # weathered dark ironwood shaft with fibrous grain + whittled pale heartwood sharpened tip!
+        tip_peel = np.clip((u - 0.36) / 0.50, 0.0, 1.0)
+        grain = 0.65 * np.sin(v * 9.5 + u * 6.0) + 0.35 * np.cos(u * 26.0 - v * 4.0)
+        lit = (0.54 + 0.50 * np.clip(0.56 + 0.48 * v, 0.0, 1.0)) * (1.0 + 0.11 * grain)
+        # Subtle dark bark/scorch shading at base socket where spike seats into beam
+        base_ao = 0.78 + 0.22 * np.clip(u / 0.18, 0.0, 1.0)
+        # Bright chisel-cut bevel ridge along upper face of sharpened wooden point + crisp dark edge contour
+        bevel = 1.0 + 0.24 * tip_peel * np.exp(-((v - 0.32) / 0.30) ** 2)
+        edge_rim = 1.0 - 0.34 * np.clip((np.abs(v) - 0.72) / 0.28, 0.0, 1.0)
+        r_c = (106.0 + 96.0 * tip_peel) * lit * base_ao * bevel * edge_rim
+        g_c = (78.0 + 82.0 * tip_peel) * lit * base_ao * bevel * edge_rim
+        b_c = (52.0 + 58.0 * tip_peel) * lit * base_ao * bevel * edge_rim
     else:
         # Forged hammered Mordor black-iron barb with gleaming honed steel ridge & specular edge!
         ridge = np.exp(-((v - 0.15) / 0.36) ** 2)
@@ -216,81 +223,55 @@ def add_barbed_tusk_structure(orig_im: Image.Image) -> Image.Image:
     def pt(px, py):
         return (cw * px / 100.0, ch * py / 100.0)
 
-    # Exact tusk anchor points measured directly from mumak_tusk_grid.png:
-    # Far (left) ivory tusk runs from (23%, 70%) -> (16.5%, 80.5%) -> tip (3%, 81%)
-    # Near (right) ivory tusk runs from (35%, 70%) -> (38.5%, 84%) -> (38%, 90.5%) -> tip (21%, 86%)
-    # Near-outer tusk runs from (42%, 70%) -> (42%, 82%)
+    # Exact near-end tusk anchor points measured directly from mumak_tusk_grid.png:
+    # Far (left) ivory tusk near-end curve & chain cuff: (7.4%, 84.2%) just behind upturned tip (3.8%, 79.8%)
+    # Near (right) ivory tusk near-end curve: (26.5%, 90.6%) just behind upturned tip (18.5%, 85.0%)
+    # Both near-end points are collinear at isometric slope +0.335 (+18.5 deg), leaving BOTH curved ivory
+    # tusk tips rising cleanly above the single barbed wooden war-beam!
 
-    # 1. Rear cross-bracing wooden X-struts connecting the upper and lower barbed beams!
-    draw_wood_beam(arr, pt(17.5, 76.8), pt(36.5, 84.5), 5.2, 5.4, rng, seed_off=2.1, dark_mul=0.80, shadow_behind=True)
-    draw_wood_beam(arr, pt(36.8, 78.6), pt(16.0, 82.4), 5.2, 5.4, rng, seed_off=4.7, dark_mul=0.84, shadow_behind=True)
-
-    # 2. Upper spiked wooden war-spar lashed across upper tusks (16% -> 42%)
-    u0, u1 = pt(14.5, 75.8), pt(43.2, 79.6)
-    draw_wood_beam(arr, u0, u1, 6.2, 7.0, rng, seed_off=1.2, dark_mul=0.92, shadow_behind=True)
-
-    # 3. Upward-jutting sharpened timber stakes & iron spikes along the upper spar
-    ux0, uy0 = u0
-    ux1, uy1 = u1
-    udx, udy = ux1 - ux0, uy1 - uy0
-    for i, frac in enumerate([0.08, 0.22, 0.36, 0.50, 0.64, 0.78, 0.92]):
-        bx = ux0 + udx * frac
-        by = uy0 + udy * frac - 2.0
-        # Fan outward slightly along the spar
-        ang = -math.pi * 0.58 + (frac - 0.5) * 0.52
-        sp_len = (24.0 if i % 2 == 0 else 19.0) * (1.05 if 0.2 <= frac <= 0.8 else 0.9)
-        tip = (bx + math.cos(ang) * sp_len, by + math.sin(ang) * sp_len)
-        draw_iron_barb(arr, (bx, by), tip, 3.8 if i % 2 == 0 else 3.2, hooked=(i % 2 == 1), wood_stake=(i % 2 == 0))
-
-    # 4. MAIN COLOSSAL BARBED TIMBER WAR-BEAM spanning boldly across both front tusks!
-    m0, m1 = pt(8.8, 80.5), pt(44.8, 85.8)
+    # SINGLE MASSIVE BARBED WOODEN WAR-BEAM lashed directly across the near-ends of both main tusks!
+    m0, m1 = pt(5.0, 83.9), pt(29.8, 91.9)
     mx0, my0 = m0
     mx1, my1 = m1
     mdx, mdy = mx1 - mx0, my1 - my0
 
-    # Forward/downward ferocious iron harpoon barbs & sharpened wooden charging stakes jutting ahead of main beam!
-    barb_specs = [
-        (0.04, 2.02, 34.0, 5.2, True,  False),
-        (0.14, 2.12, 38.0, 5.6, False, True),
-        (0.24, 2.02, 40.0, 5.8, True,  False),
-        (0.35, 1.95, 36.0, 5.4, False, True),
-        (0.46, 1.88, 42.0, 6.0, True,  False),
-        (0.57, 1.82, 37.0, 5.4, False, True),
-        (0.68, 1.74, 40.0, 5.8, True,  False),
-        (0.79, 1.66, 35.0, 5.2, False, True),
-        (0.90, 1.56, 36.0, 5.4, True,  False),
-        (0.97, 1.40, 29.0, 4.6, True,  False),
+    # 1. Single menacing row of hand-hewn sharpened wooden war-spikes bristling forward-outward
+    #    from near the ends of the tusks (bold silhouette at RTS zoom, zero canvas clipping)!
+    spike_specs = [
+        # (frac along beam, angle rad, length px@2x, half-width px@2x, barbed_notch)
+        (0.05, 2.44, 42.0, 6.4, False),
+        (0.18, 2.38, 52.0, 7.2, True),
+        (0.31, 2.33, 47.0, 6.6, False),
+        (0.45, 2.28, 56.0, 7.6, True),
+        (0.58, 2.23, 49.0, 6.8, False),
+        (0.72, 2.18, 54.0, 7.4, True),
+        (0.85, 2.12, 47.0, 6.6, False),
+        (0.96, 2.05, 42.0, 6.2, True),
     ]
-    for frac, ang, length, hw, hooked, is_wood in barb_specs:
+    for frac, ang, length, hw, barbed in spike_specs:
         bx = mx0 + mdx * frac
-        by = my0 + mdy * frac + 2.5
+        by = my0 + mdy * frac + 2.0
         tip = (bx + math.cos(ang) * length, by + math.sin(ang) * length)
-        draw_iron_barb(arr, (bx, by), tip, hw, hooked=hooked, wood_stake=is_wood)
+        draw_iron_barb(arr, (bx, by), tip, hw, hooked=barbed, wood_stake=True)
 
-    # Outer sharpened beam-end war spikes protruding past both tusks!
-    draw_iron_barb(arr, pt(10.5, 80.8), pt(4.0, 79.4), 5.2, hooked=False, wood_stake=True)
-    draw_iron_barb(arr, pt(43.0, 85.5), pt(48.8, 86.6), 5.0, hooked=True, wood_stake=False)
+    # 2. Paint the SINGLE heavy weathered Haradrim timber log over the spike sockets so every spike
+    #    embeds solidly into the log with grounded contact shadow onto the tusk ends!
+    draw_wood_beam(arr, m0, m1, 9.2, 10.2, rng, seed_off=0.4, dark_mul=1.0, shadow_behind=True)
 
-    # Paint main heavy dark timber log right over the barb sockets so barbs embed solidly into the beam!
-    draw_wood_beam(arr, m0, m1, 9.5, 10.6, rng, seed_off=0.4, dark_mul=1.0, shadow_behind=True)
-
-    # 5. Heavy iron spike-plates & bolted studs bolted directly onto the front face of the main beam
+    # 3. Hammered iron spike-bolts & dark-iron studs recessed along the front face of the single beam
     im_s = Image.fromarray(np.uint8(np.clip(arr, 0, 255)), 'RGBA')
     dr_s = ImageDraw.Draw(im_s)
-    for frac in (0.18, 0.38, 0.60, 0.80):
+    for frac in (0.24, 0.48, 0.72):
         sx = mx0 + mdx * frac
         sy = my0 + mdy * frac
-        dr_s.ellipse((sx - 3.6, sy - 3.6, sx + 3.6, sy + 3.6), fill=(36, 38, 44, 255), outline=(18, 20, 24, 255))
-        dr_s.ellipse((sx - 1.8, sy - 2.0, sx + 1.4, sy + 1.2), fill=(155, 162, 170, 235))
+        dr_s.ellipse((sx - 3.4, sy - 3.4, sx + 3.4, sy + 3.4), fill=(32, 34, 40, 255), outline=(14, 16, 20, 255))
+        dr_s.ellipse((sx - 1.6, sy - 1.8, sx + 1.2, sy + 1.0), fill=(154, 162, 170, 235))
     arr[:] = np.asarray(im_s, dtype=np.float32)
 
-    # 6. Heavy forged iron chain bindings & crimson Haradrim straps lashing BOTH beams tightly to the tusks!
-    draw_iron_lashing(arr, pt(15.2, 81.5), 0.15, 22.0, 25.0, crimson_tie=True)
-    draw_iron_lashing(arr, pt(38.4, 84.8), 0.15, 24.0, 27.0, crimson_tie=True)
-    draw_iron_lashing(arr, pt(18.0, 76.2), 0.14, 15.0, 17.0, crimson_tie=False)
-    draw_iron_lashing(arr, pt(36.8, 78.6), 0.14, 16.0, 18.0, crimson_tie=False)
-    # Central iron cross-brace collar where the diagonal timber struts meet
-    draw_iron_lashing(arr, pt(26.8, 80.5), 0.15, 15.0, 18.0, crimson_tie=True)
+    # 4. Heavy forged iron chain lashings & crimson Haradrim straps binding the single beam tightly
+    #    near the outer ends of both main tusks (leaving both curved ivory tusk tips completely unobstructed)!
+    draw_iron_lashing(arr, pt(7.4, 84.7), 0.31, 20.0, 23.0, crimson_tie=True)
+    draw_iron_lashing(arr, pt(26.8, 90.9), 0.31, 22.0, 25.0, crimson_tie=True)
 
     # Downsample 2x -> native 28.png resolution with razor-sharp Lanczos anti-aliasing!
     out_hi = Image.fromarray(np.uint8(np.clip(arr, 0, 255)), 'RGBA')

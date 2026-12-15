@@ -269,7 +269,7 @@ function performMumakilTuskSweep(u, enemies, ang, swingDir, isCharge) {
           srcX: u.x, srcY: u.y,
           impX: sx, impY: sy,
           chargeAng: ang,
-          sweepDir,
+          sweepDir: swingDir,
           direct: dSweep <= 74 || dBody <= 68,
           dist: Math.min(dSweep, dBody)
         })

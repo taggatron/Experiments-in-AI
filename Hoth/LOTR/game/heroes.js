@@ -156,6 +156,7 @@ function tickBaseUpgrades(dt) {
 }
 
 function canTrainHero(side, k) {
+  if (k === 41 && typeof balrogDisabled !== 'undefined' && balrogDisabled) return 'Balrog disabled in One Ring battle'
   const info = HERO_INFO[k]
   if (!info || info.side !== side) return 'Unavailable for this faction'
   if (info.notTrainable) return k === 33 ? 'Arrives aboard Black Ships (Citadel Lv 5 & 12:00)' : 'Summoned via Ride of the Rohirrim (Citadel Lv 4)'
