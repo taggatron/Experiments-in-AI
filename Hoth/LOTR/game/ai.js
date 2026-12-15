@@ -814,11 +814,13 @@ function tickMordorAI() {
     } else if (inWave && st.wavePhase === 'assaulting') {
       u.aiOrder = 'assault'
       if (u.k === 45) {
-        // Coordinated Siege Tower push against the chosen outer wall flank!
+        // Coordinated Siege Tower push — spread across nearest intact outer walls so multiple towers storm simultaneously!
         if (!u.dockedWallId && !u.siegeTargetWallId) {
-          const wTgt = (st.waveWallId && getUnitById(st.waveWallId)) || null
-          if (wTgt && wTgt.h > 0 && !wTgt.build) orderSiegeTowerAssault(u, wTgt, null, true)
-          else if (typeof orderSiegeTowerNearestWall === 'function') orderSiegeTowerNearestWall(u, true)
+          if (typeof orderSiegeTowerNearestWall === 'function') orderSiegeTowerNearestWall(u, true)
+          else {
+            const wTgt = (st.waveWallId && getUnitById(st.waveWallId)) || null
+            if (wTgt && wTgt.h > 0 && !wTgt.build) orderSiegeTowerAssault(u, wTgt, null, true)
+          }
         }
       } else if (u.k === 46 || u.k === 27) {
         // Siege artillery stays back at bombardment range firing on Minas Tirith structures/walls/towers!

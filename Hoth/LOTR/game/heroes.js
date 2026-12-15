@@ -68,7 +68,7 @@ const HERO_INFO = {
     powerName: 'Morgul Doom',
     powerDesc: 'Shrieking Black Breath vortex + Flail shatter · 240 AoE dmg, 4s terror stun & cursed burning ground',
     cooldown: 17, range: 310, radius: 170, color: '#ff3842',
-    passive: 'Lord of the Nazgûl (+22% Mordor dmg aura, arrow resistance & life-drain on kill)'
+    passive: 'Lord of the Nazgûl · Spawns flying atop a Fellbeast; when his mount falls, descends on foot with a full 2nd health bar (+22% Mordor dmg aura & life-drain)'
   },
   36: {
     side: 'gondor', reqLevel: 3, reqBuilding: 0,
@@ -329,8 +329,19 @@ function heroAttack(u, target, friends, enemies) {
       }
     }
     if (typeof SFX !== 'undefined') SFX.melee('heavy', u.x, u.y)
+  } else if (k === 35 && u.mountedFellbeast) {
+    // WITCH-KING OF ANGMAR (MOUNTED ON FELLBEAST): soaring shriek-dive & fiery Morgul cleave from above!
+    u.cd = .96
+    dealDamage(u, target, dmg)
+    const ty = target.y + terrainOffset(target) - (isFlying(target) ? 72 : 16)
+    heroFX.push({ type: 'slash', x: target.x, y: ty, angle: u.facing, color: '#c848ff', start: t, dur: .36, r: 58 })
+    heroFX.push({ type: 'ring', x: target.x, y: target.y, r: 66, color: '#ff3842', start: t, dur: .34 })
+    for (const e of enemies) {
+      if (e !== target && e.h > 0 && dist(e, target) <= 78) dealDamage(u, e, dmg * .52)
+    }
+    if (typeof SFX !== 'undefined') SFX.nazgul('strike', u.x, u.y)
   } else {
-    // Melee Heroes: Gimli (31), Aragorn (33), Gothmog (34), Witch-king (35), Éomer (42), Éowyn (43) — heavy heroic cleave!
+    // Melee Heroes: Gimli (31), Aragorn (33), Gothmog (34), Witch-king on foot (35), Éomer (42), Éowyn (43) — heavy heroic cleave!
     u.cd = k === 33 ? .74 : k === 42 || k === 43 ? .78 : k === 35 ? .82 : .88
     const col = HERO_INFO[k].color
     dealDamage(u, target, dmg)
@@ -572,9 +583,10 @@ function drawHeroUnderlay(u, w, h) {
   const info = HERO_INFO[u.k]; if (!info) return
   const pulse = .72 + .28 * Math.sin(t * 4 + u.id)
   c.save()
-  ellipse(u.x, u.y + h * .20 + terrainOffset(u), w * .72, w * .31, info.color + '20', info.color)
+  const ringW = (typeof isMountedWitchKing === 'function' && isMountedWitchKing(u)) ? w * .44 : w
+  ellipse(u.x, u.y + h * .20 + terrainOffset(u), ringW * .72, ringW * .31, info.color + '20', info.color)
   c.strokeStyle = '#ffe27a'; c.lineWidth = 1.6 / Math.max(1, s); c.globalAlpha = .72 * pulse
-  c.beginPath(); c.ellipse(u.x, u.y + h * .20 + terrainOffset(u), w * .86, w * .38, 0, 0, Math.PI * 2); c.stroke()
+  c.beginPath(); c.ellipse(u.x, u.y + h * .20 + terrainOffset(u), ringW * .86, ringW * .38, 0, 0, Math.PI * 2); c.stroke()
   c.restore()
 }
 

@@ -52,7 +52,7 @@ function paintMotionFrame(ctx, k, phase, x, y, w, h, action = false, silhouette 
   const frame = action ? 24 + Math.round(clamp(phase, 0, 1) * (combat ? 23 : 11)) : Math.floor((phase - Math.floor(phase)) * 24)
   if (silhouette) sheet = flightShadowSheet(k, sheet)
   const sw = sheet.width / 6, sh = sheet.height / (combat ? 8 : footStride.has(k) ? 6 : 4)
-  const pad = k === 30 || k === 'eagle' || footStride.has(k) ? .30 : .125
+  const pad = k === 30 || k === '35_fly' || k === 'eagle' || footStride.has(k) ? .30 : .125
   const padX = combat ? .65 : pad
   ctx.drawImage(sheet, frame % 6 * sw, Math.floor(frame / 6) * sh, sw, sh,
     x - w * padX, y - h * pad, w * (1 + 2 * padX), h * (1 + 2 * pad))
@@ -230,7 +230,7 @@ function stepSauronLocomotion(u, simT, swinging) {
 }
 
 function drawMobile(ctx, u, x, y, w, h, simT) {
-  const k = u.k, a = art[k]
+  const k = u.k, a = typeof unitDrawArt === 'function' ? unitDrawArt(u) : art[k]
   if (!a?.naturalWidth) return
   const cx = x + w / 2, baseY = y + h
   const flip = u.enemy ? Math.cos(u.facing) > 0 : Math.cos(u.facing) < 0
@@ -388,19 +388,26 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
   }
 
   // 2. Specialized Beast, Siege, Cavalry, Flying & Ringwraith Animations
-  if (k === 30) {
+  if (k === 30 || (typeof isMountedWitchKing === 'function' && isMountedWitchKing(u))) {
+    const mk = k === 30 ? 30 : '35_fly'
     const flight = simT * .91 + u.id * .173
     const lift = Math.cos(flight * Math.PI * 2 - .35)
     ctx.translate(0, -h * .5 + lift * h * .022 + swingF * 6)
     ctx.rotate(Math.sin(simT * 1.75 + u.id) * .032 - swingF * .10)
-    paintMotionFrame(ctx, k, flight, -w / 2, -h / 2, w, h)
+    paintMotionFrame(ctx, mk, flight, -w / 2, -h / 2, w, h)
     if (u.flash > .45) {
       ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= .34 * u.flash
-      paintMotionFrame(ctx, k, flight, -w / 2, -h / 2, w, h)
+      paintMotionFrame(ctx, mk, flight, -w / 2, -h / 2, w, h)
       ctx.restore()
     }
     ctx.globalAlpha = .34 + .18 * Math.sin(simT * 9 + u.id)
-    drawCachedGlow(ctx, 0, -h * .1, w * .34, '#9b4aff', '#d8a6ff')
+    drawCachedGlow(ctx, 0, -h * .1, w * .34, mk === '35_fly' ? '#ff3842' : '#9b4aff', mk === '35_fly' ? '#ffb088' : '#d8a6ff')
+    if (mk === '35_fly') {
+      // Live flickering fiery ember glow on the mounted Witch-king's raised flaming Morgul sword!
+      const fp = .82 + .18 * Math.sin(simT * 11 + u.id)
+      ctx.globalAlpha = .58 * fp
+      drawCachedGlow(ctx, -w * .23, -h * .16, 17 * fp, '#ff6818', '#fff6cc')
+    }
     ctx.restore(); return
   }
 
@@ -589,7 +596,8 @@ function renderUnitIcon(canvas, u, source) {
   if (!source?.naturalWidth) return
   const ctx = canvas.getContext('2d')
   const k = u?.k
-  const extent = k === 30 || k === 'eagle' ? .73 : .90
+  const mountedWK = typeof isMountedWitchKing === 'function' && isMountedWitchKing(u)
+  const extent = k === 30 || k === 'eagle' || mountedWK ? .73 : .90
   const fit = extent * Math.min(canvas.width / source.naturalWidth, canvas.height / source.naturalHeight)
   const w = fit * source.naturalWidth, h = fit * source.naturalHeight
   const x = (canvas.width - w) / 2, y = (canvas.height - h) / 2
@@ -600,7 +608,8 @@ function renderUnitIcon(canvas, u, source) {
     paintMotionFrame(ctx, k, t * .82, x, y, w, h)
   } else {
     // Draw in world units so glows and tool movement keep their in-game proportions.
-    const scale = w / D[k][1], previousScale = _paintScale
+    const refW = typeof unitDrawW === 'function' ? unitDrawW(u) : D[k][1]
+    const scale = w / refW, previousScale = _paintScale
     ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale)
     _paintScale = scale
     drawMobile(ctx, u, 0, 0, w / scale, h / scale, t)
@@ -613,7 +622,7 @@ function drawUnitIcons() {
   if (typeof drawTradePreviews === 'function') drawTradePreviews()
   const unit = sel[0]
   if (unit && portraitCanvas.offsetWidth) {
-    const source = art[unit.k]
+    const source = typeof unitDrawArt === 'function' ? unitDrawArt(unit) : art[unit.k]
     const animate = D[unit.k][3] && !reducedIconMotion.matches
     if (source.naturalWidth && (animate || portraitSource !== source)) {
       renderUnitIcon(portraitCanvas, animate ? unit : null, source)
@@ -639,7 +648,9 @@ function bindUnitPreview(button) {
   if (!icon) return
   const k = icon.dataset.unit === 'eagle' ? 'eagle' : Number(icon.dataset.unit)
   if (k !== 'eagle' && !D[k]?.[3]) return
-  const source = k === 'eagle' ? eagleArt : art[k]
+  const wkAlive = k === 35 ? units.find(v => v.k === 35 && v.h > 0) : null
+  const wkFly = k === 35 && typeof witchKingFlyArt !== 'undefined' && witchKingFlyArt.naturalWidth && (!wkAlive || !!wkAlive.mountedFellbeast)
+  const source = k === 'eagle' ? eagleArt : wkFly ? witchKingFlyArt : art[k]
   function show() {
     if (reducedIconMotion.matches || !source.naturalWidth || previewCard?.button === button) return
     previewCard?.hide()
@@ -649,7 +660,7 @@ function bindUnitPreview(button) {
     canvas.setAttribute('aria-hidden', 'true')
     icon.replaceWith(canvas)
     const enemy = MORDOR_TYPES.has(k)
-    const sample = { k, id: 1, enemy, facing: enemy ? Math.PI : 0, moving: true, stride: 0, flash: 0 }
+    const sample = { k, id: 1, enemy, facing: enemy ? Math.PI : 0, moving: true, stride: 0, flash: 0, mountedFellbeast: wkFly }
     previewCard = { button, canvas, source, sample, start: t, hide() { canvas.replaceWith(icon); previewCard = null } }
     drawUnitIcons()
   }

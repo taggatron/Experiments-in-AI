@@ -6,6 +6,7 @@ const img = src => Object.assign(new Image(), { src: typeof embeddedArt === 'und
 const art = Array.from({ length: 47 }, (_, i) => img(i + '.png'))
 const siegeTowerOpenArt = img('45_open.png')
 const chasmFrontRimArt = img('chasm_front_rim.png')
+const witchKingFlyArt = img('35_fly.png')
 const eagleArt = img('eagle.png'), wagonArt = img('wagon.png'), mordorWagonArt = img('mordor_wagon.png'), mordorWagonMotion = img('motion_mordor_wagon.webp'), corsairArt = img('corsair.png'), ironIconArt = img('iron-ingot.png')
 
 // Unit & Building Database D[k]:
@@ -81,7 +82,10 @@ const WALL_MOUNTABLE = new Set([17, 18, 19, 31, 32, 33, 36, 42, 43, 44]) // Gond
 const isEngineer = u => !!u && (u.k === 16 || u.k === 22)
 const isHero = u => !!u && HERO_TYPES.has(u.k)
 const isInvulnerable = u => !!u && u.k === 44
-const isFlying = u => !!u && u.k === 30
+const isMountedWitchKing = u => !!u && u.k === 35 && !!u.mountedFellbeast
+const isFlying = u => !!u && (u.k === 30 || isMountedWitchKing(u))
+const unitDrawW = u => !u ? 0 : isMountedWitchKing(u) ? 134 : (u.k === 2 && u.wallTowerSlotId) ? 96 : D[u.k][1]
+const unitDrawArt = u => !u ? null : (isMountedWitchKing(u) && witchKingFlyArt.naturalWidth) ? witchKingFlyArt : art[u.k]
 const unitSide = u => !u ? 'neutral' : u.k === 8 ? 'neutral' : u.enemy ? 'mordor' : 'gondor'
 const isOwned = (u, side = activeSide) => !!u && unitSide(u) === side
 const isHostile = (a, b) => !!a && !!b && a.k !== 8 && b.k !== 8 && a.enemy !== b.enemy
@@ -150,6 +154,7 @@ function add(k, x, y) {
   if (k === 0 || k === 10) u.h = maxHp(u)
   if ([0, 3, 4, 5, 6, 10, 11, 12, 13, 40].includes(k)) u.queue = []
   if (k === 28) u.cargo = []
+  if (k === 35) u.mountedFellbeast = true
   if (k === 45) {
     u.siegeCrew = typeof SIEGE_TOWER_CREW_TEMPLATE !== 'undefined' ? [...SIEGE_TOWER_CREW_TEMPLATE] : [23,23,23,23,23,23,23,23,24,24,24,24,25,25,25]
     u.bridgeOpen = 0
@@ -699,7 +704,7 @@ function spawnFrom(producer, k) {
     pos = accessible(mtPt(pol.r, pol.a + .14))
   } else {
     const offX = side === 'gondor' ? 88 : -102, offY = 70
-    pos = isFlying({ k }) ? { x: producer.x + offX, y: producer.y + offY } : accessible({ x: producer.x + offX, y: producer.y + offY })
+    pos = isFlying({ k, mountedFellbeast: k === 35 }) ? { x: producer.x + offX, y: producer.y + offY } : accessible({ x: producer.x + offX, y: producer.y + offY })
   }
   const u = add(k, pos.x, pos.y)
   if (isAISide(side) && D[k][3] && !isEngineer(u)) u.aiOrder = 'rally'
@@ -747,6 +752,36 @@ function tickQueues(dt) {
     if (b.h <= 0 || b.build || !b.queue?.length) continue
     if ((b.queue[0].left -= dt) <= 0) spawnFrom(b, b.queue.shift().k)
   }
+}
+
+function dismountWitchKing(u, srcX, srcY) {
+  if (!u || u.k !== 35 || !u.mountedFellbeast) return false
+  u.mountedFellbeast = false
+  u.h = maxHp(u) // Fresh SECOND FULL HEALTH BAR on the ground!
+  u.flash = 1
+  u.fireBurn = null; u.stun = 0; u.fear = 0; u.ragdoll = null; u.weaponPose = null
+  u.mountedWallId = null; u.wallRing = 0; u.wallDescent = null; u.target = null; u.goal = null
+  const land = accessible({ x: u.x, y: u.y })
+  u.x = land.x; u.y = land.y
+  u.dismountAnim = { start: t, dur: 0.58, fromLift: 72 }
+  if (typeof spawnDeathFall === 'function') {
+    spawnDeathFall({ k: 30, enemy: true, x: u.x, y: u.y - 46, facing: u.facing }, srcX ?? u.x, srcY ?? u.y)
+  }
+  if (typeof spawnExplosion === 'function') spawnExplosion(u.x, u.y + terrainOffset(u), 72, true)
+  if (typeof heroFX !== 'undefined') {
+    heroFX.push({ type: 'blast', x: u.x, y: u.y, r: 120, color: '#ff3842', start: t, dur: .75 })
+    heroFX.push({ type: 'ring', x: u.x, y: u.y, r: 145, color: '#b44cff', start: t, dur: .62 })
+  }
+  if (typeof spawnSmokePuff === 'function') {
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * 6.283, sp = 28 + Math.random() * 52
+      spawnSmokePuff(u.x + Math.cos(a) * 14, u.y - 10, Math.cos(a) * sp, Math.sin(a) * sp * .5 - 24, 11, 34, 0.95, i % 3 === 0 ? 'warm' : 'dark', 0.68)
+    }
+  }
+  if (typeof SFX !== 'undefined') SFX.nazgul('strike', u.x, u.y)
+  cache = ''
+  say("The Witch-king's Fellbeast is slain! The Lord of the Nazgûl descends to battle on foot with full health!")
+  return true
 }
 
 // Compute LOTR tactical damage multipliers & fortification armor!
@@ -801,9 +836,13 @@ function dealDamage(attacker, target, rawAmt, options) {
   target.h = Math.max(0, target.h - amt)
   target.flash = 1
   target._lastHit = { x: attacker?.x ?? target.x, y: attacker?.y ?? target.y, power: (ak === 29 || ak === 28 || ak === 26 || ak === 21 || ak === 27) ? 1.5 : 1.0 }
+  if (target.h <= 0 && target.k === 35 && target.mountedFellbeast) {
+    dismountWitchKing(target, attacker?.x, attacker?.y)
+    return amt
+  }
   // Witch-king life-drain on kill
   if (target.h <= 0 && attacker?.k === 35 && attacker.h > 0) {
-    attacker.h = Math.min(D[35][2], attacker.h + 45)
+    attacker.h = Math.min(maxHp(attacker), attacker.h + 45)
   }
   return amt
 }
@@ -887,7 +926,8 @@ function tick(dt) {
       const u = friends[ui]
       if (u.h <= 0) continue
       const dk = D[u.k]
-      let speed = dk[3], range = dk[4]
+      let speed = isMountedWitchKing(u) ? 112 : dk[3], range = isMountedWitchKing(u) ? 155 : dk[4]
+      if (u.dismountAnim && t - u.dismountAnim.start >= u.dismountAnim.dur) u.dismountAnim = null
       if ((u.k === 19 || u.k === 25) && inTrench(u)) range += 85
       if (typeof mtRangeBonus === 'function') range += mtRangeBonus(u)
       let rateBoost = typeof heroAuraRate === 'function' ? heroAuraRate(u, friends) : 1
@@ -1152,6 +1192,7 @@ function tick(dt) {
   for (let i = 0; i < units.length; i++) {
     const u = units[i]
     if (u.h <= 0 && u.k !== 8 && !u._countedDead && !u._boarded) {
+      if (u.k === 35 && u.mountedFellbeast && dismountWitchKing(u, u._lastHit?.x, u._lastHit?.y)) continue
       u._countedDead = true
       if (u.k === 28 && u.cargo?.length && typeof deployMumakilCargo === 'function') {
         deployMumakilCargo(u, true)
@@ -2475,7 +2516,7 @@ const shadows = []
 function shadow(u) {
   if (u.ragdoll && typeof drawRagdollShadow === 'function') { drawRagdollShadow(c, u.ragdoll, 1); return }
   if (u.emerge && u.emerge.prog < .76) return
-  const k = u.k, a = art[k], w = D[k][1]; if (!a?.naturalWidth || k === 37 || k === 38 || k === 1 || k === 40 || (k === 2 && u.wallTowerSlotId)) return
+  const k = u.k, a = unitDrawArt(u), w = unitDrawW(u); if (!a?.naturalWidth || k === 37 || k === 38 || k === 1 || k === 40 || (k === 2 && u.wallTowerSlotId)) return
   if (k === 0) {
     // Grounded elliptical contact shadow directly beneath Minas Tirith Citadel (never smears over the Prow garden!)
     c.save()
@@ -2497,7 +2538,8 @@ function shadow(u) {
     shadows[k] = b
   }
   const h = w * a.height / a.width
-  const flyLift = isFlying(u) ? 72 + Math.sin(t * 3.4 + u.id) * 10 : 0
+  const dismountDrop = u.dismountAnim ? u.dismountAnim.fromLift * Math.pow(1 - clamp((t - u.dismountAnim.start) / u.dismountAnim.dur, 0, 1), 2) : 0
+  const flyLift = isFlying(u) ? 72 + Math.sin(t * 3.4 + u.id) * 10 : dismountDrop
   c.save()
   if (isFlying(u)) {
     c.translate(u.x + 28 + flyLift * .45, u.y + 18 + flyLift * .32)
@@ -2508,13 +2550,13 @@ function shadow(u) {
   }
   const flip = (D[k][3] && (u.enemy ? Math.cos(u.facing) > 0 : Math.cos(u.facing) < 0)) || (k === 38 && Math.cos(u.facing || 0) < 0)
   if (flip) c.scale(-1, 1)
-  if (isFlying(u)) paintMotionFrame(c, k, t * .91 + u.id * .173, -w / 2, -h, w, h, false, true)
+  if (isFlying(u)) paintMotionFrame(c, isMountedWitchKing(u) ? '35_fly' : k, t * .91 + u.id * .173, -w / 2, -h, w, h, false, true)
   else paintSprite(c, shadows[k], -w / 2, -h, w, h)
   c.restore()
 }
 
 function sprite(u) {
-  const k = u.k, w = (k === 2 && u.wallTowerSlotId) ? 96 : D[k][1], a = art[k], h = w * (a.naturalHeight || 1) / (a.naturalWidth || 1)
+  const k = u.k, w = unitDrawW(u), a = unitDrawArt(u), h = w * (a?.naturalHeight || 1) / (a?.naturalWidth || 1)
   // Curved Multi-Level Minas Tirith Wall Segment (k=37): render full 3D curved battlements + HP bar!
   if (k === 37 && u.wallSlotId && typeof drawCurvedWallArc === 'function') {
     const sl = wallSlotById(u.wallSlotId)
@@ -2547,7 +2589,8 @@ function sprite(u) {
     if (u.fireBurn && typeof drawFireOverlay === 'function') drawFireOverlay(c, u.x, u.y + terrainOffset(u) + 12, 92, 128, u.fireBurn, u.id)
     return
   }
-  const flyLift = isFlying(u) ? 72 + Math.sin(t * 3.4 + u.id) * 10 : 0
+  const dismountDrop = u.dismountAnim ? u.dismountAnim.fromLift * Math.pow(1 - clamp((t - u.dismountAnim.start) / u.dismountAnim.dur, 0, 1), 2) : 0
+  const flyLift = isFlying(u) ? 72 + Math.sin(t * 3.4 + u.id) * 10 : dismountDrop
   if (u.ragdoll && typeof drawArticulatedRagdoll === 'function') {
     const ragZ = Math.max(0, u.ragdoll.z)
     drawArticulatedRagdoll(c, u.ragdoll, 1)
@@ -2659,14 +2702,25 @@ function sprite(u) {
     c.fillText('∞', u.x, barY - 3)
     c.restore()
   } else if (k !== 8 && (sel.includes(u) || u.h < mh || k === 28 || k === 29 || isHero(u) || u.build || u.transform)) {
-    const l = clamp(w * .62, isHero(u) ? 40 : 28, 120)
-    const barY = y - h - 11
-    c.fillStyle = '#12171e'; c.fillRect(u.x - l / 2 - 1, barY - 1, l + 2, isHero(u) || k === 28 ? 9 : 6)
-    if (isHero(u)) { c.strokeStyle = '#f5cf6e'; c.lineWidth = 1 / Math.max(1, s); c.strokeRect(u.x - l / 2 - 1, barY - 1, l + 2, 9) }
+    const wkMounted = isMountedWitchKing(u)
+    const l = clamp(w * (wkMounted ? .52 : .62), isHero(u) ? 44 : 28, 120)
+    const barH = wkMounted ? 13 : (isHero(u) || k === 28 ? 9 : 6)
+    const barY = y - h - (wkMounted ? 14 : 11)
+    c.fillStyle = '#12171e'; c.fillRect(u.x - l / 2 - 1, barY - 1, l + 2, barH)
+    if (isHero(u)) { c.strokeStyle = '#f5cf6e'; c.lineWidth = 1 / Math.max(1, s); c.strokeRect(u.x - l / 2 - 1, barY - 1, l + 2, barH) }
     const ratio = u.build ? 1 - u.build / D[k][8] : u.transform ? 1 - u.transform.left / u.transform.total : u.h / mh
-    c.fillStyle = u.transform ? '#ffb84d' : u.enemy ? '#f05838' : '#59e2a4'
+    c.fillStyle = u.transform ? '#ffb84d' : wkMounted ? '#c848ff' : u.enemy ? '#f05838' : '#59e2a4'
     c.fillRect(u.x - l / 2, barY, l * clamp(ratio, 0, 1), 4)
-    if (isHero(u) && typeof HERO_INFO !== 'undefined') {
+    if (wkMounted) {
+      // Second full crimson ground health bar waiting in reserve once Fellbeast falls!
+      c.fillStyle = '#f05838'
+      c.fillRect(u.x - l / 2, barY + 5, l, 3)
+      if (typeof HERO_INFO !== 'undefined') {
+        const info = HERO_INFO[k], charge = 1 - clamp((u.powerCd || 0) / info.cooldown, 0, 1)
+        c.fillStyle = charge >= 1 ? '#ffe066' : info.color
+        c.fillRect(u.x - l / 2, barY + 9, l * charge, 2.5)
+      }
+    } else if (isHero(u) && typeof HERO_INFO !== 'undefined') {
       const info = HERO_INFO[k], charge = 1 - clamp((u.powerCd || 0) / info.cooldown, 0, 1)
       c.fillStyle = charge >= 1 ? '#ffe066' : info.color
       c.fillRect(u.x - l / 2, barY + 5, l * charge, 2.5)
@@ -3140,7 +3194,7 @@ const UNIT_DESC = [
   'Level 2 Elven Hero · +65% vs Mûmakil/Nazgûl · Starlight Arrow Volley [Q]',
   'King Elessar · arrives aboard disguised Corsair Warship at Citadel Lv 5 & 12:00 · Royal Aura · Army of the Dead [Q]',
   'Mordor Lieutenant · Siege Rally · Warhorn Barrage [Q]',
-  'Lord of the Nazgûl · Dread Aura · Morgul Doom & Black Breath [Q]',
+  'Lord of the Nazgûl · 2nd full HP bar on foot · Morgul Doom [Q]',
   'Level 3 White Wizard · 2.8x vs Balrog, 2.5x vs Nazgûl & 2x vs Witch-king · Light of Valinor [Q]',
   'Minas Tirith Ring Wall · seals breaches, holds mounted Archers & Wall Trebuchet pads',
   'Wall-Mounted Counterweight Trebuchet · hurls massive AoE boulders across Pelennor Fields!',
@@ -3241,11 +3295,11 @@ function hud() {
   const allInvuln = sel.length > 0 && sel.every(isInvulnerable)
   const total = sel.reduce((a, v) => a + (isInvulnerable(v) ? 0 : maxHp(v)), 0), hp = Math.ceil(sel.reduce((a, v) => a + (isInvulnerable(v) ? 0 : v.h), 0))
   const sameKind = sel.length > 1 && sel.every(v => v.k === k)
-  put('name', sel.length > 1 ? (sameKind ? sel.length + ' ' + D[k][0] + (k === 44 ? ' Clusters' : 's') : sel.length + ' units') : u ? (u.k === 1 && u.archSlotId ? 'Level ' + (u.archLvl || 2) + ' Archway Gate' : D[k][0]) : 'No selection')
+  put('name', sel.length > 1 ? (sameKind ? sel.length + ' ' + D[k][0] + (k === 44 ? ' Clusters' : 's') : sel.length + ' units') : u ? (u.k === 1 && u.archSlotId ? 'Level ' + (u.archLvl || 2) + ' Archway Gate' : isMountedWitchKing(u) ? 'Witch-king (Fellbeast)' : D[k][0]) : 'No selection')
   put('side', !u ? (activeSide === 'mordor' ? 'Armies of Sauron' : 'Gondor & Rohan') : u.enemy ? 'Armies of Sauron' : k === 8 ? 'Resources' : 'Gondor & Rohan')
   $('hp').style.width = allInvuln ? '100%' : (total ? 100 * hp / total : 0) + '%'
-  $('hp').style.background = allInvuln ? '#42ff9e' : '#67ca98'
-  put('health', allInvuln ? '∞ / ∞ HP · Immortal Oathbreakers' : (total && k !== 8 ? hp + ' / ' + total + ' HP' : ''))
+  $('hp').style.background = allInvuln ? '#42ff9e' : (sel.length === 1 && isMountedWitchKing(u)) ? '#c848ff' : '#67ca98'
+  put('health', allInvuln ? '∞ / ∞ HP · Immortal Oathbreakers' : (total && k !== 8 ? hp + ' / ' + total + ' HP' + (sel.length === 1 && isMountedWitchKing(u) ? ' · Fellbeast (2nd bar on foot)' : sel.length === 1 && u?.k === 35 ? ' · On Foot (2nd bar)' : '') : ''))
 
   let det = 'Select a unit, hero, or structure'
   if (u) {
@@ -3279,7 +3333,7 @@ function hud() {
   const goodSig = [3, 4, 5, 6, 7].map(gk => hasGoodBuilding(gk) ? 1 : 0).join('')
   const heroSig = [31, 32, 33, 34, 35, 36, 41, 42, 43, 44].map(hk => units.some(v => v.k === hk && v.h > 0) ? 1 : 0).join('') + (eco.gondor.blackShipsTriggered ? 'B' : eco.gondor.baseLevel >= 5 ? String(Math.floor(t)) : '0') + (typeof blackShip !== 'undefined' && blackShip ? (blackShip.moored ? 'M' : blackShip.revealed ? 'R' : 'S') : '')
   const pCd = u && isHero(u) ? heroReady(u) : 0
-  const cargoSig = u?.k === 28 ? ((u.cargo?.length || 0) * 100 + (u.mumakCharge ? 99 : (typeof mumakChargeReady === 'function' ? mumakChargeReady(u) : 0))) : u?.k === 45 ? ((u.siegeCrew?.length || 0) * 10 + (u.dockedWallId ? 1 : 0)) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0) + (typeof adjacentOpenArchSlot === 'function' && adjacentOpenArchSlot(u.wallSlotId) ? 1000 : 0)) : u?.mountedWallId ? 99 : 0
+  const cargoSig = u?.k === 28 ? ((u.cargo?.length || 0) * 100 + (u.mumakCharge ? 99 : (typeof mumakChargeReady === 'function' ? mumakChargeReady(u) : 0))) : u?.k === 45 ? ((u.siegeCrew?.length || 0) * 10 + (u.dockedWallId ? 1 : 0)) : u?.k === 35 ? (u.mountedFellbeast ? 2 : 1) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0) + (typeof adjacentOpenArchSlot === 'function' && adjacentOpenArchSlot(u.wallSlotId) ? 1000 : 0)) : u?.mountedWallId ? 99 : 0
   const twSig = (u?.k === 2 || u?.k === 14) ? (u.rapidUntil > t ? 'A' : (u.rapidCd || 0) > t ? Math.ceil(u.rapidCd - t) : 'R') : ''
   const formSig = (eco[side].formation || 'line') + ':' + (sel.some(v => D[v.k][3] && !isEngineer(v) && !isHero(v) && isOwned(v, side)) ? 1 : 0) + ':' + (sel.find(v => isHero(v) && isOwned(v, side))?.id || 0)
   const key = [sel.map(v => v.id).join(','), mode, !!u?.build, u?.transform?.targetK || 0, side, matchMode, eco[side].baseLevel, !!eco[side].upgrade, chainSig, goodSig, heroSig, pCd, airCooldown(side) > 0 ? 1 : 0, cargoSig, twSig, formSig].join('-')
@@ -3795,7 +3849,8 @@ function addUpgradeAndHeroCards(btn, hq, side) {
     const lockMsg = canTrainHero(side, hk)
     const unlocked = !lockMsg || !!alive
     const status = alive ? 'Active · Locate' : inQ ? 'Summoning...' : lockMsg ? (lvl < info.reqLevel ? 'Needs Lv ' + info.reqLevel : 'Needs ' + D[info.reqBuilding][0].replace('Gondor ', '')) : '◉ ' + D[hk][6] + ' &nbsp; ◈ ' + D[hk][7]
-    btn('<span class="badge">Hero Lv' + info.reqLevel + '</span><img alt="" data-unit="' + hk + '" src="' + art[hk].src + '">' + D[hk][0].replace(' of Angmar', '').replace(' the White', '') + '<span>' + status + '</span>', () => {
+    const heroIconSrc = (hk === 35 && (!alive || alive.mountedFellbeast) && witchKingFlyArt.naturalWidth) ? witchKingFlyArt.src : art[hk].src
+    btn('<span class="badge">Hero Lv' + info.reqLevel + '</span><img alt="" data-unit="' + hk + '" src="' + heroIconSrc + '">' + D[hk][0].replace(' of Angmar', '').replace(' the White', '') + '<span>' + status + '</span>', () => {
       if (alive) { cam = { x: alive.x, y: alive.y }; sel = [alive]; view() }
       else train(hk, hq, side)
     }, D[hk][0] + ' · ' + info.powerName + ' (' + info.passive + ')', 'card hero' + (!unlocked ? ' locked' : ''), !unlocked || inQ)
@@ -3960,7 +4015,7 @@ function hit(p) {
         return Math.abs(pt.x - sl.x) < Math.max(46, 24 / s) && Math.abs(pt.y - cy) < Math.max(66, 30 / s)
       }
     }
-    const w = D[u.k][1], a = art[u.k], h = a?.naturalWidth ? w * a.height / a.width : 48
+    const w = unitDrawW(u), a = unitDrawArt(u), h = a?.naturalWidth ? w * a.height / a.width : 48
     const lift = isFlying(u) ? 72 : 0
     const y = u.y + terrainOffset(u) - lift
     return Math.abs(pt.x - u.x) < Math.max(18 / s, w * .48) && pt.y > y - h * .76 - 14 / s && pt.y < y + h * .3 + 12 / s
@@ -4199,7 +4254,8 @@ field.oncontextmenu = e => e.preventDefault()
 function boxedUnits(a, b) {
   return units.filter(u => {
     if (!isOwned(u, activeSide) || !D[u.k][3]) return false
-    const h = D[u.k][1] * (art[u.k]?.height || 1) / (art[u.k]?.width || 1)
+    const dw = unitDrawW(u), da = unitDrawArt(u)
+    const h = dw * (da?.height || 1) / (da?.width || 1)
     const centreY = u.y + (isFlying(u) ? -72 : terrainOffset(u) - .2 * h)
     return (u.x - a.x) * (u.x - b.x) <= 0 && Math.min(centreY, u.y) <= Math.max(a.y, b.y) && Math.max(centreY, u.y) >= Math.min(a.y, b.y)
   })
@@ -4316,8 +4372,8 @@ function activateOneRingScenario() {
   eco.gondor.metal = Math.max(eco.gondor.metal, 1800)
   eco.mordor.baseLevel = Math.max(eco.mordor.baseLevel || 1, 4)
   eco.mordor.upgrade = null
-  eco.mordor.cash = Math.max(eco.mordor.cash, 2600)
-  eco.mordor.metal = Math.max(eco.mordor.metal, 1800)
+  eco.mordor.cash = Math.max(eco.mordor.cash, 5500)
+  eco.mordor.metal = Math.max(eco.mordor.metal, 3800)
 
   if (base && base.h > 0) base.h = maxHp(base)
 
@@ -4399,16 +4455,18 @@ function activateOneRingScenario() {
   // 3. Complete Mordor War Camp base near Osgiliath West Bank (NO Fiery Chasm!)
   const mordorBasePlan = [
     [10, 4900, 2400], // Mordor War Camp HQ
-    [12, 4740, 2240], // Orc War Pits 1
+    [12, 4740, 2220], // Orc War Pits 1
     [12, 4760, 2660], // Orc War Pits 2
-    [13, 4560, 2460], // Siege & Harad Foundry 1
+    [13, 4560, 2440], // Siege & Harad Foundry 1
     [13, 4560, 2820], // Siege & Harad Foundry 2
-    [11, 5020, 2080], // Nazgûl Aerie
-    [15, 4940, 2680], // Dark Forge 1 (+24 cap)
-    [15, 4720, 2940]  // Dark Forge 2 (+24 cap)
+    [11, 5020, 2060], // Nazgûl Aerie
+    [15, 4960, 2660], // Dark Forge 1 (+24 cap)
+    [15, 4720, 2940], // Dark Forge 2 (+24 cap)
+    [15, 4920, 2940], // Dark Forge 3 (+24 cap)
+    [15, 4880, 2120]  // Dark Forge 4 (+24 cap)
   ]
   for (const [bk, bx, by] of mordorBasePlan) {
-    const targetCount = (bk === 12 || bk === 13 || bk === 15) ? 2 : 1
+    const targetCount = bk === 15 ? 4 : (bk === 12 || bk === 13) ? 2 : 1
     if (units.filter(u => u.k === bk && u.h > 0 && !u.build).length >= targetCount) continue
     const pt = accessibleWestBank({ x: bx, y: by })
     const b = add(bk, pt.x, pt.y)
@@ -4416,88 +4474,125 @@ function activateOneRingScenario() {
   }
   // Remove unfortified empty barges so Osgiliath quay looks clean
   for (const u of units) if (u.k === 9) { u._boarded = true; u.h = 0 }
-  while (units.filter(u => u.k === 22 && u.h > 0).length < 3) {
+  while (units.filter(u => u.k === 22 && u.h > 0).length < 4) {
     const p = accessibleWestBank({ x: 4720 + Math.random() * 140, y: 2220 + Math.random() * 140 })
     add(22, p.x, p.y)
   }
 
   // 4. Vast Movie-Scale Mordor Host on Pelennor Fields!
+  const pelennorHost = []
   const spawnPelennor = (k, r, a, jx = 0, jy = 0) => {
     const raw = mtPt(r, a)
     const pt = accessibleWestBank({ x: clamp(raw.x + jx, 120, MW - 120), y: clamp(raw.y + jy, 120, MH - 120) })
     const u = add(k, pt.x, pt.y)
     u.facing = Math.atan2(gateP.y - u.y, gateP.x - u.x)
     u.aiOrder = 'assault'
+    pelennorHost.push(u)
     return u
   }
 
-  // FRONTLINE ORCS — Split into Northern & Southern Wings leaving a WIDE CLEAR CENTRAL CAUSEWAY (a in [0.40..0.72])
-  // straight to the Great Gate so GROND / assault forces have open space to reach the gates!
-  const northAngles = [-0.12, -0.04, 0.04, 0.11, 0.18, 0.25, 0.31, 0.37]
-  const southAngles = [0.75, 0.82, 0.89, 0.96, 1.04, 1.12, 1.20, 1.29]
+  // FRONTLINE & SECOND-WAVE ORC HORDE (~144 Orcs!) — Split into dense Northern & Southern Wings leaving a
+  // WIDE CLEAR CENTRAL CAUSEWAY (a in [0.40..0.72]) straight to the Great Gate so GROND reaches the gates unimpeded!
+  const northAngles = [-0.18, -0.13, -0.08, -0.03, 0.02, 0.07, 0.12, 0.17, 0.22, 0.27, 0.32, 0.37]
+  const southAngles = [0.75, 0.80, 0.85, 0.90, 0.96, 1.01, 1.06, 1.12, 1.17, 1.23, 1.28, 1.34]
   for (const wing of [northAngles, southAngles]) {
     for (let i = 0; i < wing.length; i++) {
       const a = wing[i]
-      spawnPelennor(23, 1110 + (i % 2) * 35, a)
-      spawnPelennor(23, 1215 + ((i + 1) % 2) * 35, a + 0.015)
-      spawnPelennor(24, 1320, a - 0.01)
-      spawnPelennor(25, 1445, a + 0.01)
-      if (i % 2 === 0) spawnPelennor(25, 1525, a)
+      spawnPelennor(23, 1065 + (i % 2) * 28, a)
+      spawnPelennor(23, 1155 + ((i + 1) % 2) * 28, a + 0.012)
+      spawnPelennor(23, 1250 + (i % 2) * 26, a - 0.010)
+      spawnPelennor(24, 1345 + ((i + 1) % 2) * 24, a + 0.008)
+      spawnPelennor(25, 1455 + (i % 2) * 24, a - 0.008)
+      spawnPelennor(i % 2 === 0 ? 23 : 25, 1565 + ((i + 1) % 2) * 26, a + 0.006)
     }
   }
-  // Battle Trolls bolstering both Orc wings
-  for (const [r, a] of [[1260, 0.02], [1280, 0.22], [1340, 0.35], [1340, 0.77], [1280, 0.94], [1260, 1.16]]) {
+  // 10 Battle Trolls bolstering both Orc wings & flanking the siege advance!
+  for (const [r, a] of [
+    [1180, -0.06], [1200, 0.10], [1230, 0.24], [1280, 0.36], [1420, 0.16],
+    [1280, 0.76], [1230, 0.88], [1200, 1.04], [1180, 1.20], [1420, 0.96]
+  ]) {
     spawnPelennor(26, r, a)
   }
-  // 4 Troll-Pushed Mordor Siege Towers advancing toward the outer white walls!
-  for (const [r, a] of [[1480, -0.02], [1480, 0.24], [1500, 0.88], [1500, 1.16]]) {
-    spawnPelennor(45, r, a)
+
+  // 9 Troll-Pushed Mordor Siege Towers (carrying 9 x 15 = 135 wall-storming Orcs!) in two sweeping waves
+  // targeting ALL outer white walls (north, east & south of the Great Gate)!
+  const siegeTowerSpecs = [
+    // Front assault wave (5 Siege Towers)
+    [1365, -0.14], [1375, 0.06], [1390, 0.27], [1395, 0.85], [1380, 1.12],
+    // Follow-up second wave (4 Siege Towers right behind to overwhelm the ramparts!)
+    [1650, -0.03], [1665, 0.20], [1670, 0.94], [1655, 1.23]
+  ]
+  for (const [r, a] of siegeTowerSpecs) {
+    const st = spawnPelennor(45, r, a)
+    if (typeof orderSiegeTowerNearestWall === 'function') orderSiegeTowerNearestWall(st, true)
   }
 
   // WIDE OPEN CENTRAL CAUSEWAY CORRIDOR (a = 0.56): GROND + Gothmog with clear highway straight to the Great Gate!
   if (!units.some(u => u.k === 29 && u.h > 0)) {
-    const grond = spawnPelennor(29, 1540, 0.56)
+    const grond = spawnPelennor(29, 1465, 0.56)
     grond.facing = Math.atan2(gateP.y - grond.y, gateP.x - grond.x)
+    grond.target = mainGate
   }
-  if (!units.some(u => u.k === 34 && u.h > 0)) spawnPelennor(34, 1665, 0.50)
+  if (!units.some(u => u.k === 34 && u.h > 0)) spawnPelennor(34, 1595, 0.50)
 
-  // MID-REAR SIEGE ARTILLERY BATTERY: 6 Flaming Catapults + 4 Mordor Ballistas!
-  for (const a of [0.04, 0.24, 0.40, 0.72, 0.92, 1.14]) spawnPelennor(46, 1790, a)
-  for (const a of [0.14, 0.34, 0.82, 1.04]) spawnPelennor(27, 1920, a)
+  // MID-REAR SIEGE ARTILLERY BATTERY: 8 Flaming Catapults + 6 Mordor Ballistas!
+  for (const a of [-0.04, 0.12, 0.27, 0.39, 0.73, 0.87, 1.03, 1.19]) spawnPelennor(46, 1785, a)
+  for (const a of [0.04, 0.20, 0.35, 0.78, 0.95, 1.12]) spawnPelennor(27, 1925, a)
 
-  // REAR HARADRIM OLIPHAUNT LINE: 6 Colossal Barbed-Tusk Mûmakil across the rear of Pelennor Fields (pre-loaded with Orc Archers!)
-  for (const [r, a] of [[2360, 0.16], [2420, 0.32], [2460, 0.48], [2460, 0.64], [2420, 0.80], [2360, 0.96]]) {
+  // REAR HARADRIM OLIPHAUNT HOST: 12 Colossal Barbed-Tusk Mûmakil in 2 imposing ranks across the rear of
+  // Pelennor Fields (each pre-loaded with 4 Orc Archers on its howdah — thundering in behind the frontline!)
+  const mumakSpecs = [
+    // Forward rear rank (6 Mûmakil)
+    [2280, 0.06], [2320, 0.24], [2360, 0.42], [2360, 0.64], [2320, 0.84], [2280, 1.04],
+    // Deep rear rank (6 Mûmakil)
+    [2480, 0.15], [2530, 0.33], [2570, 0.51], [2570, 0.71], [2530, 0.92], [2480, 1.12]
+  ]
+  for (const [r, a] of mumakSpecs) {
     const mm = spawnPelennor(28, r, a)
     mm.cargo = [
       { k: 25, h: D[25][2], id: ++uid, fireCd: Math.random() * .6 },
       { k: 25, h: D[25][2], id: ++uid, fireCd: Math.random() * .6 },
+      { k: 25, h: D[25][2], id: ++uid, fireCd: Math.random() * .6 },
       { k: 25, h: D[25][2], id: ++uid, fireCd: Math.random() * .6 }
     ]
-    mm.aiOrder = 'rally'
+    mm.target = mainGate
     mm.goal = null
   }
 
-  // Witch-king of Angmar & 2 Nazgûl Fellbeasts circling over the battlefield
-  if (!units.some(u => u.k === 35 && u.h > 0)) spawnPelennor(35, 2060, 0.56)
-  for (const [r, a] of [[1820, 0.38], [1860, 0.74]]) {
+  // Witch-king of Angmar & 3 Nazgûl Fellbeasts circling over the battlefield!
+  if (!units.some(u => u.k === 35 && u.h > 0)) spawnPelennor(35, 1980, 0.56)
+  for (const [r, a] of [[1760, 0.34], [1820, 0.56], [1780, 0.78]]) {
     const p = mtPt(r, a)
     const fb = add(30, p.x, p.y)
     fb.facing = Math.atan2(gateP.y - fb.y, gateP.x - fb.x)
     fb.aiOrder = 'assault'
+    pelennorHost.push(fb)
+  }
+
+  // Commit the ENTIRE Pelennor host into Mordor's active assaulting wave immediately so the AI does NOT
+  // pull Siege Towers, Catapults, or the 12 rear Mûmakil backwards to Osgiliath to re-gather!
+  if (typeof aiState !== 'undefined' && aiState.mordor) {
+    const mst = aiState.mordor
+    mst.wavePhase = 'assaulting'
+    mst.waveNum = Math.max(mst.waveNum || 0, 1)
+    mst.assaultStart = t
+    mst.waveTargetPt = { x: gateP.x, y: gateP.y }
+    mst.waveUnits.clear()
+    for (const u of pelennorHost) mst.waveUnits.add(u.id)
   }
 
   // Dramatic wide-shot Pelennor Fields panorama showing Minas Tirith ramparts, Grond corridor & rear Mûmakil!
-  cam = { x: MT.x + 860, y: MT.y + 420 }
-  zoom = 0.60
+  cam = { x: MT.x + 920, y: MT.y + 440 }
+  zoom = 0.58
   sel = []
   if (typeof heroFX !== 'undefined') {
     heroFX.push({ type: 'ring', x: gateP.x, y: gateP.y, r: 320, color: '#ffe082', start: t, dur: 1.5 })
-    heroFX.push({ type: 'ring', x: MT.x + 1540 * Math.cos(0.56), y: MT.y + 1540 * Math.sin(0.56) * MT.ry, r: 300, color: '#ff6420', start: t, dur: 1.5 })
+    heroFX.push({ type: 'ring', x: MT.x + 1465 * Math.cos(0.56), y: MT.y + 1465 * Math.sin(0.56) * MT.ry, r: 300, color: '#ff6420', start: t, dur: 1.5 })
   }
   if (typeof SFX !== 'undefined') { SFX.mumakil('charge', cam.x, cam.y); SFX.ui('upgrade', { side: activeSide }) }
   if (typeof view === 'function' && W) view()
   cache = ''
-  say('One Ring to Rule Them All! Pelennor Fields arrayed for war · All ramparts armed · Mûmakil in the rear · Balrog disabled!')
+  say('One Ring to Rule Them All! Massive Pelennor host arrayed · 9 Siege Towers · 12 Mûmakil in the rear · Balrog disabled!')
 }
 onkeydown = e => {
   if (_awaitingStartMenu) {

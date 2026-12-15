@@ -836,6 +836,7 @@ function tickBurningUnits(dt) {
     }
 
     if (u.h <= 0) {
+      if (u.k === 35 && u.mountedFellbeast && typeof dismountWitchKing === 'function' && dismountWitchKing(u, fb.caster?.x, fb.caster?.y)) continue
       if (fb.lethal !== false) {
         u._burnedToAsh = true
         const ashR = fb.isBuilding ? clamp(w * .54, 44, 118) : clamp(w * .48, 17, 46)

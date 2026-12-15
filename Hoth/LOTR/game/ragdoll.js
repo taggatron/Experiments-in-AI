@@ -105,7 +105,7 @@ function computeRagdollImpulse(u, cfg, prof, lethal) {
 
 // Launch a troop (either lethal death ragdoll OR surviving live airborne knockback with get-up recovery!)
 function launchUnitRagdoll(u, cfg) {
-  if (!u) return false
+  if (!u || (typeof isFlying === 'function' && isFlying(u))) return false
   const prof = ragdollProfile(u.k)
   if (!prof) return false
   const lethal = u.h <= 0
