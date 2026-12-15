@@ -1,0 +1,16 @@
+# Ignore dev scripts, raw art, docs, caches, and standalone offline HTML bundle
+/*.html
+/*.md
+/*.py
+/*.cjs
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+/*.mp4
+/.DS_Store
+/art-raw
+/__pycache__
+/.env*
+/.gitignore
+/.geminiignore

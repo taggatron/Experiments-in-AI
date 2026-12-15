@@ -164,11 +164,212 @@ function drawMumakilCargoVisuals(u, cx, topY, w, h) {
   c.restore()
 }
 
+// ---- MÛMAKIL BARBED TUSK-BEAM CHARGE & SWING SPECIAL ABILITY [Q] ----
+const MUMAK_CHARGE = {
+  cooldown: 16,
+  dur: 3.1,
+  speedMul: 2.65,
+  maxDist: 340,
+  sweepInterval: 0.44,
+  sweepRadius: 118,
+  dmgInfantry: 115,
+  dmgCavalry: 155,
+  dmgStructure: 175
+}
+
+function mumakChargeReady(u) { return Math.ceil(Math.max(0, (u?.chargeCd || 0) - 1e-8)) }
+
+function triggerMumakilChargeMode(u) {
+  if (!u || !isMumakil(u) || u.h <= 0) return
+  const cd = mumakChargeReady(u)
+  if (cd > 0) return say('Tusk-Beam Charge ready in ' + cd + 's')
+  tour = null; setBox(false)
+  mode = mode === 'mumakCharge' ? '' : 'mumakCharge'
+  if (mode) say('Tusk-Beam Charge: click charge direction or enemy line (or press Q again to quick-charge)')
+}
+
+function castMumakilCharge(u, rawTarget) {
+  if (!u || !isMumakil(u) || u.h <= 0) return false
+  if ((u.chargeCd || 0) > 0) {
+    if (unitSide(u) === activeSide) say('Tusk-Beam Charge ready in ' + mumakChargeReady(u) + 's')
+    return false
+  }
+  let tx = rawTarget?.x ?? (u.x + Math.cos(u.facing || Math.PI) * MUMAK_CHARGE.maxDist)
+  let ty = rawTarget?.y ?? (u.y + Math.sin(u.facing || Math.PI) * MUMAK_CHARGE.maxDist)
+  let dx = tx - u.x, dy = ty - u.y, d = Math.hypot(dx, dy)
+  if (d < 8) {
+    const a0 = u.facing ?? Math.PI
+    dx = Math.cos(a0); dy = Math.sin(a0); d = 1
+  }
+  const dirX = dx / d, dirY = dy / d
+  const ang = Math.atan2(dirY, dirX)
+  const distGoal = clamp(d < 60 ? MUMAK_CHARGE.maxDist : d + 55, 160, MUMAK_CHARGE.maxDist)
+  u.chargeCd = MUMAK_CHARGE.cooldown
+  u.goal = null; u.target = null
+  u.facing = ang
+  u.flash = 1
+  u.mumakCharge = {
+    start: t,
+    end: t + MUMAK_CHARGE.dur,
+    ang, dirX, dirY,
+    traveled: 0,
+    maxDist: distGoal,
+    nextSwingAt: t + 0.14,
+    dustAt: t,
+    swingDir: 1,
+    hitAt: new Map()
+  }
+  if (typeof heroFX !== 'undefined') {
+    heroFX.push({ type: 'forceWave', x: u.x, y: u.y + terrainOffset(u), r: 108, color: '#ff9638', start: t, dur: 0.65 })
+  }
+  if (typeof SFX !== 'undefined') SFX.mumakil('charge', u.x, u.y)
+  if (unitSide(u) === activeSide) say('Mûmakil: Barbed Tusk-Beam Charge!')
+  cache = ''
+  return true
+}
+
+function performMumakilTuskSweep(u, enemies, ang, swingDir, isCharge) {
+  const dirX = Math.cos(ang), dirY = Math.sin(ang)
+  const sx = u.x + dirX * 58, sy = u.y + dirY * 42
+  const impOff = typeof terrainOffset === 'function' ? terrainOffset({ x: sx, y: sy }) : 0
+  if (typeof heroFX !== 'undefined') {
+    heroFX.push({ type: 'tuskSweep', x: sx, y: sy + impOff, ang, swingDir, r: isCharge ? 114 : 92, start: t, dur: 0.42 })
+    heroFX.push({ type: 'ring', x: sx, y: sy + impOff, r: isCharge ? 96 : 76, color: '#e69b42', start: t, dur: 0.36 })
+  }
+  if (typeof SFX !== 'undefined') SFX.mumakil('sweep', sx, sy)
+  const hitAt = u.mumakCharge?.hitAt
+  let slammedStructure = null
+  const sweepR = isCharge ? MUMAK_CHARGE.sweepRadius : 92
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i]
+    if (!e || e.h <= 0 || isFlying(e) || e.mountedWallId) continue
+    const isBld = !D[e.k][3]
+    const extraR = isBld ? D[e.k][1] * .34 : 0
+    const dSweep = dist(e, { x: sx, y: sy })
+    const dBody = dist(e, u)
+    if (dSweep > sweepR + extraR && dBody > 74 + extraR) continue
+    if (hitAt) {
+      const prev = hitAt.get(e.id)
+      if (prev !== undefined && t - prev < 0.36) continue
+      hitAt.set(e.id, t)
+    }
+    const baseDmg = isBld
+      ? (isCharge ? MUMAK_CHARGE.dmgStructure : D[28][5] * 1.1)
+      : CAVALRY_TYPES.has(e.k)
+        ? (isCharge ? MUMAK_CHARGE.dmgCavalry : D[28][5] * 1.25)
+        : (isCharge ? MUMAK_CHARGE.dmgInfantry : D[28][5])
+    dealDamage(u, e, baseDmg)
+    if (isBld) {
+      if (dBody < 94 + extraR) slammedStructure = e
+    } else {
+      if (e.h > 0) e.stun = Math.max(e.stun || 0, isCharge ? 1.55 : 0.75)
+      if (typeof launchUnitRagdoll === 'function') {
+        launchUnitRagdoll(e, {
+          kind: 'tusk',
+          srcX: u.x, srcY: u.y,
+          impX: sx, impY: sy,
+          chargeAng: ang,
+          sweepDir,
+          direct: dSweep <= 74 || dBody <= 68,
+          dist: Math.min(dSweep, dBody)
+        })
+      }
+    }
+    if (typeof spawnSpark === 'function') {
+      const ey = e.y + (typeof terrainOffset === 'function' ? terrainOffset(e) : 0) - 10
+      for (let sp = 0; sp < 5; sp++) {
+        const sa = ang + swingDir * (0.4 + Math.random() * 1.1)
+        const spd = 75 + Math.random() * 135
+        spawnSpark(e.x, ey, Math.cos(sa) * spd, Math.sin(sa) * spd * .55 - (45 + Math.random() * 65), 0.30 + Math.random() * .26, 1.5)
+      }
+    }
+  }
+  if (typeof spawnSmokePuff === 'function') {
+    for (let pi = 0; pi < 5; pi++) {
+      const pa = ang + (pi - 2) * 0.42 * swingDir
+      const spd = 24 + Math.random() * 48
+      spawnSmokePuff(sx + Math.cos(pa) * 26, sy + impOff + 4, Math.cos(pa) * spd, Math.sin(pa) * spd * .5 - 16, 10, 28, 0.62 + Math.random() * .25, 'dust', 0.48)
+    }
+  }
+  return slammedStructure
+}
+
+function tickMumakilCharge(u, dt, enemies) {
+  const ch = u.mumakCharge
+  if (!ch || u.h <= 0) { u.mumakCharge = null; return false }
+  if (t >= ch.end || ch.traveled >= ch.maxDist) {
+    u.mumakCharge = null
+    return false
+  }
+  const spd = D[28][3] * MUMAK_CHARGE.speedMul
+  const step = spd * dt
+  let nx = clamp(u.x + ch.dirX * step, 45, MW - 45)
+  let ny = clamp(u.y + ch.dirY * step, 45, MH - 45)
+
+  // Check enemy Great Gate or Archway Gate collision first — colossal ram impact!
+  if (typeof mtEnemyBlockedByGate === 'function') {
+    const blkGate = mtEnemyBlockedByGate(u, { x: nx, y: ny })
+    if (blkGate) {
+      performMumakilTuskSweep(u, enemies, ch.ang, ch.swingDir, true)
+      dealDamage(u, blkGate, MUMAK_CHARGE.dmgStructure)
+      if (typeof spawnExplosion === 'function') spawnExplosion(blkGate.x, blkGate.y + terrainOffset(blkGate), 74, true)
+      if (typeof SFX !== 'undefined') SFX.mumakil('stomp', u.x, u.y)
+      u.mumakCharge = null
+      u.target = blkGate
+      return true
+    }
+  }
+
+  // Respect solid Minas Tirith walls, flanking gatehouse towers, River Anduin & cliffs (zero wall clipping!)
+  const canStep = (px, py) => openGround[tileXY(px, py)] && !(typeof mtInGateFlankSolid === 'function' && mtInGateFlankSolid(px, py))
+  if (!canStep(nx, ny)) {
+    if (canStep(nx, u.y)) ny = u.y
+    else if (canStep(u.x, ny)) nx = u.x
+    else {
+      performMumakilTuskSweep(u, enemies, ch.ang, ch.swingDir, true)
+      u.mumakCharge = null
+      return true
+    }
+  }
+
+  const moved = Math.hypot(nx - u.x, ny - u.y)
+  u.x = nx; u.y = ny
+  u.facing = ch.ang
+  u.moving = true
+  u.stride = (u.stride || 0) + moved * 1.45
+  ch.traveled += moved
+
+  // Billowing Pelennor turf dust clouds beneath thundering hooves
+  if (t >= ch.dustAt) {
+    ch.dustAt = t + 0.095
+    if (typeof spawnSmokePuff === 'function') {
+      const uy = u.y + (typeof terrainOffset === 'function' ? terrainOffset(u) : 0) + 12
+      spawnSmokePuff(u.x - ch.dirX * 24 + (Math.random() - .5) * 28, uy, -ch.dirX * 26 + (Math.random() - .5) * 20, -14 - Math.random() * 14, 11, 32, 0.70, 'dust', 0.52)
+    }
+  }
+
+  // Alternating colossal left/right barbed wooden tusk-beam swings!
+  if (t >= ch.nextSwingAt) {
+    ch.nextSwingAt += MUMAK_CHARGE.sweepInterval
+    const slammed = performMumakilTuskSweep(u, enemies, ch.ang, ch.swingDir, true)
+    ch.swingDir = -ch.swingDir
+    if (slammed) {
+      if (typeof spawnExplosion === 'function') spawnExplosion(slammed.x, slammed.y + terrainOffset(slammed), 68, true)
+      u.mumakCharge = null
+      u.target = slammed
+      return true
+    }
+  }
+  return true
+}
+
 function cargoSummary(m) {
-  if (!m?.cargo?.length) return 'Empty (0/' + MUMAKIL_CAP + ') · Right-click troops onto Mûmakil to board'
+  const cCd = mumakChargeReady(m)
+  const chargeTxt = m?.mumakCharge ? ' · CHARGING!' : cCd > 0 ? ' · Charge ' + cCd + 's' : ' · Tusk-Beam Charge [Q] READY'
+  if (!m?.cargo?.length) return 'Empty (0/' + MUMAKIL_CAP + ')' + chargeTxt + ' · [R] Board'
   const arch = m.cargo.filter(p => p.k === 25).length
   const melee = m.cargo.length - arch
-  return 'Cargo ' + m.cargo.length + '/' + MUMAKIL_CAP + (arch ? ' · ' + arch + ' firing Archer' + (arch > 1 ? 's' : '') : '') + (melee ? ' · ' + melee + ' melee' : '') + ' · [E] Deploy'
+  return 'Cargo ' + m.cargo.length + '/' + MUMAKIL_CAP + (arch ? ' · ' + arch + ' Archer' + (arch > 1 ? 's' : '') : '') + (melee ? ' · ' + melee + ' melee' : '') + chargeTxt + ' · [E] Deploy'
 }
 
 // ---- MORDOR SIEGE TOWER (k=45): TROLL-PUSHED, 15 AUTO-LOADED ORCS, ANIMATED WALL-TOP DRAWBRIDGE! ----

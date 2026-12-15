@@ -59,6 +59,22 @@ function computeRagdollImpulse(u, cfg, prof, lethal) {
     vz = (235 + rnd * 145) * falloff * directBoost * (lethal ? 1.22 : 0.86) * Math.pow(invMass, 0.72)
     const spinDir = Math.cos(launchAng) >= 0 ? 1 : -1
     omega = spinDir * (7.0 + rnd * 6.5) * prof.spinMul * (lethal ? 1.15 : 0.78)
+  } else if (cfg.kind === 'tusk') {
+    // Mûmakil barbed wooden tusk-beam charge sweep: ferocious upward scoop & sweeping lateral-forward fling!
+    const dx = u.x - cfg.srcX, dy = u.y - cfg.srcY
+    const radAng = Math.atan2(dy, dx)
+    const sweepSign = cfg.sweepDir ?? 1
+    const baseAng = cfg.chargeAng !== undefined ? cfg.chargeAng : radAng
+    const sweepAng = baseAng + sweepSign * (0.68 + rnd * 0.34) + jitter * 0.28
+    const falloff = 1 - clamp((cfg.dist || 0) / 145, 0, 0.38)
+    const directBoost = cfg.direct ? 1.24 : 1.0
+    const lethalBoost = lethal ? 1.32 : 0.92
+    const speedH = (285 + rnd * 175) * falloff * directBoost * lethalBoost * Math.pow(invMass, 0.74)
+    vx = Math.cos(sweepAng) * speedH
+    vy = Math.sin(sweepAng) * speedH * 0.72
+    vz = (260 + rnd * 165) * falloff * directBoost * (lethal ? 1.22 : 0.94) * Math.pow(invMass, 0.70)
+    const spinDir = Math.cos(sweepAng) >= 0 ? 1 : -1
+    omega = spinDir * (7.6 + rnd * 6.8) * prof.spinMul * (lethal ? 1.18 : 0.85)
   } else if (cfg.kind === 'boulder') {
     // Trebuchet / Catapult boulder crater blast: center pops HIGH skyward, rim throws outward in flat dives!
     const dx = u.x - cfg.srcX, dy = u.y - cfg.srcY

@@ -564,13 +564,13 @@ function queuedCount(side = activeSide) {
 }
 function cap(side = activeSide) {
   const lvl = eco[side].baseLevel || 1
-  const lvlBonus = typeof baseLevelCapBonus === 'function' ? baseLevelCapBonus(side, lvl) : (lvl - 1) * (side === 'gondor' ? 12 : 5)
+  const lvlBonus = typeof baseLevelCapBonus === 'function' ? baseLevelCapBonus(side, lvl) : (lvl - 1) * (side === 'gondor' ? 28 : 30)
   if (side === 'gondor') {
     const gates = units.filter(u => u.k === 1 && !u.build && u.h > 0).length
     const bar = units.filter(u => u.k === 3 && !u.build && u.h > 0).length
     const arc = units.filter(u => u.k === 4 && !u.build && u.h > 0).length
     const stb = units.filter(u => u.k === 5 && !u.build && u.h > 0).length
-    return 24 + gates * 6 + bar * 10 + arc * 6 + stb * 8 + lvlBonus
+    return 54 + gates * 10 + bar * 16 + arc * 12 + stb * 14 + lvlBonus
   }
   const hasCamp = units.some(u => u.k === 10 && !u.build && u.h > 0)
   const hasBarge = units.some(u => u.k === 9 && u.h > 0)
@@ -578,7 +578,7 @@ function cap(side = activeSide) {
   const foundries = units.filter(u => u.k === 13 && !u.build && u.h > 0).length
   const forges = units.filter(u => u.k === 15 && !u.build && u.h > 0).length
   const chasms = units.filter(u => u.k === 40 && !u.build && u.h > 0).length
-  return (hasCamp ? 28 : hasBarge ? 24 : 16) + pits * 10 + foundries * 8 + forges * 8 + chasms * 4 + lvlBonus
+  return (hasCamp ? 64 : hasBarge ? 56 : 44) + pits * 16 + foundries * 14 + forges * 24 + chasms * 12 + lvlBonus
 }
 
 function say(v) { $('notice').textContent = v; $('notice').hidden = false; clearTimeout(toast); toast = setTimeout(() => $('notice').hidden = true, 3000) }
@@ -905,6 +905,7 @@ function tick(dt) {
       if (u.frenzyUntil > t) { rateBoost *= 1.35; speed *= 1.28 }
       u.cd -= dt * rateBoost
       if (u.powerCd > 0) u.powerCd = Math.max(0, u.powerCd - dt)
+      if (u.chargeCd > 0) u.chargeCd = Math.max(0, u.chargeCd - dt)
       if (u.surge > 0) u.surge = Math.max(0, u.surge - dt)
       if (u.stun > 0) u.stun = Math.max(0, u.stun - dt)
       if (u.fear > 0) u.fear = Math.max(0, u.fear - dt)
@@ -947,6 +948,7 @@ function tick(dt) {
         continue
       }
       if (u.surge > 0) speed *= 1.42
+      if (u.k === 28 && u.mumakCharge && typeof tickMumakilCharge === 'function' && tickMumakilCharge(u, dt, enemies)) continue
       if (isHero(u) && typeof tickHeroPassive === 'function') tickHeroPassive(u, dt, friends, enemies)
       if (isEngineer(u) && approachSite(u, dt)) continue
       if (u.target?.h <= 0) u.target = null
@@ -1495,14 +1497,31 @@ function performUnitAttack(u, target, friends, enemies) {
     }
     if (typeof SFX !== 'undefined') SFX.grond('slam', u.x, u.y)
   } else if (k === 28) {
-    // Mûmakil colossal tusk sweep & stomp cleave!
+    // Mûmakil colossal barbed wooden tusk-beam sweep & stomp cleave!
     u.cd = 1.6
-    dealDamage(u, target, dmg)
-    if (typeof heroFX !== 'undefined') heroFX.push({ type: 'ring', x: target.x, y: target.y, r: 82, color: '#d89b48', start: t, dur: .48 })
+    u.tuskSwingStart = t
+    const swDir = ((u._tuskAlt = -(u._tuskAlt || 1)))
+    const ang = Math.atan2(target.y - u.y, target.x - u.x)
+    const victims = []
+    if (target && target.h > 0) victims.push({ foe: target, direct: true, fd: 0 })
     for (const e of enemies) {
-      if (e !== target && e.h > 0 && dist(e, target) <= 84) dealDamage(u, e, dmg * .55)
+      if (e !== target && e.h > 0 && !isFlying(e) && !e.mountedWallId && dist(e, target) <= 88) {
+        victims.push({ foe: e, direct: false, fd: dist(e, target) })
+      }
     }
-    if (typeof SFX !== 'undefined') SFX.mumakil('stomp', u.x, u.y)
+    for (const v of victims) {
+      dealDamage(u, v.foe, v.direct ? dmg : dmg * .6)
+      if (D[v.foe.k][3] && typeof launchUnitRagdoll === 'function') {
+        if (v.foe.h > 0) v.foe.stun = Math.max(v.foe.stun || 0, v.direct ? .75 : .45)
+        launchUnitRagdoll(v.foe, { kind: 'tusk', srcX: u.x, srcY: u.y, impX: target.x, impY: target.y, chargeAng: ang, sweepDir: swDir, direct: v.direct, dist: v.fd })
+      }
+    }
+    if (typeof heroFX !== 'undefined') {
+      const impY = target.y + terrainOffset(target)
+      heroFX.push({ type: 'tuskSweep', x: target.x, y: impY, ang, swingDir: swDir, r: 92, start: t, dur: .42 })
+      heroFX.push({ type: 'ring', x: target.x, y: impY, r: 84, color: '#d89b48', start: t, dur: .44 })
+    }
+    if (typeof SFX !== 'undefined') SFX.mumakil('sweep', u.x, u.y)
   } else if (k === 39) {
     // SAURON: crushing Last Alliance Great Mace cleave — sends troops flying in 3D articulated ragdoll arcs!
     u.cd = 1.85
@@ -2992,6 +3011,7 @@ function draw(forceUI = true) {
     ellipse(mouse.x, mouse.y, 125, 58, ok ? '#ff983820' : '#dc3b3222', ok ? '#ffbe55' : '#e03e34')
   }
   if (powerMode() && typeof drawPowerPreview === 'function') drawPowerPreview()
+  if (mode === 'mumakCharge' && typeof drawMumakChargePreview === 'function') drawMumakChargePreview()
   if (drag?.moved && drag.box) {
     const w = rawMouse.x - drag.x, h = rawMouse.y - drag.y
     c.save()
@@ -3078,21 +3098,21 @@ if ($('swapPause')) $('swapPause').onclick = () => {
 
 const UNIT_DESC = [
   'The White City HQ · Gimli at Lv 1 · upgrades unlock Legolas, Gandalf, Rohirrim (Lv 4) & Black Ships (Lv 5)',
-  'Shields Citadel (-75% dmg) · +6 cap · vulnerable to GROND',
+  'Shields Citadel (-75% dmg) · +10 cap · vulnerable to GROND',
   'White stone defence tower · Flaming Volley [Q]',
-  'Minas Tirith Barracks · unlocks Gondor Soldiers & Pikemen (+10 cap)',
-  'Minas Tirith Archery Range · unlocks Gondor Archers & Legolas (+6 cap)',
-  'Minas Tirith Stables of Rohan · unlocks Riders of Rohan (+8 cap)',
+  'Minas Tirith Barracks · unlocks Gondor Soldiers & Pikemen (+16 cap)',
+  'Minas Tirith Archery Range · unlocks Gondor Archers & Legolas (+12 cap)',
+  'Minas Tirith Stables of Rohan · unlocks Riders of Rohan (+14 cap)',
   'Minas Tirith Siege Workshop · unlocks Gondor Ballistas & Wall Trebuchets',
   'White Beacon · unlocks Great Eagles strafing runs & air couriers',
   'War Supply Stockpile · gather Forged Iron & Stone',
   'Moored Mordor War Barge · fortify with Orc Pioneers into War Camp buildings',
   'Sauron HQ · calls Lake War Barges & upgrades unlock Gothmog & Witch-king',
   'Dark Spire · Fires searing Eye-Fire Beam · trains Nazgûl Fellbeasts & unlocks Winged Terror Raid',
-  'Orc War Pits · trains Orc Warriors, Mordor Pikemen & Orc Archers (+10 cap)',
-  'Siege & Harad Foundry · trains Trolls, Ballistas, Catapults, Mûmakil, GROND & Siege Towers (+8 cap)',
+  'Orc War Pits · trains Orc Warriors, Mordor Pikemen & Orc Archers (+16 cap)',
+  'Siege & Harad Foundry · trains Trolls, Ballistas, Catapults, Mûmakil, GROND & Siege Towers (+14 cap)',
   'Spiked iron flame tower · Fire-Bolt Barrage [Q]',
-  'Mordor War Brazier · protects War Camp (-50% dmg) & +8 cap',
+  'Mordor War Brazier · protects War Camp (-50% dmg) & +24 cap',
   'Builds Minas Tirith facilities, harvests Iron & repairs walls',
   'Armored Gondor sword-and-shield infantry',
   'Silver Gondor phalanx · +120% vs Cavalry, +80% vs Mûmakil & Trolls',
@@ -3105,7 +3125,7 @@ const UNIT_DESC = [
   'Horn-bow skirmisher · fires from atop Mûmakil howdahs when boarded!',
   'Armored Olog-hai battle troll · crushing warhammer cleave',
   'Heavy Mordor siege ballista · 2x piercing damage vs fortifications',
-  'Colossal Haradrim troop transport (6 slots) · tusk cleave · [E] Deploy / [R] Board',
+  'Colossal Haradrim war beast (6 howdah slots) · Barbed Tusk-Beam Charge [Q] · [E] Deploy / [R] Board',
   'Hammer of the Underworld · 4.5x siege damage vs Great Gate & Minas Tirith!',
   'Flying Ringwraith on Fellbeast · flies over lakes & weakens nearby foes',
   'Level 1 Dwarf Hero · 40% armor · Axe Leap & Earthshatter [Q]',
@@ -3117,7 +3137,7 @@ const UNIT_DESC = [
   'Minas Tirith Ring Wall · seals breaches, holds mounted Archers & Wall Trebuchet pads',
   'Wall-Mounted Counterweight Trebuchet · hurls massive AoE boulders across Pelennor Fields!',
   'The Dark Lord in full battle armour · Mace strikes crush nearby enemies.',
-  'Abyssal pit of Udûn · required to upgrade Mordor War Camp to Level 4 & summons the Balrog (+4 cap)',
+  'Abyssal pit of Udûn · required to upgrade Mordor War Camp to Level 4 & summons the Balrog (+12 cap)',
   'Level 4 Demon of Shadow & Flame · emerges from Fiery Chasm · Fire Whip [Q] turns units to flame & burns buildings to ash · vulnerable to Gandalf (2.8x dmg)',
   'Level 4 Marshal of the Riddermark · Cavalry Aura & Forth Eorlingas! [Q] · arrives in northern Pelennor',
   'Level 4 Shieldmaiden of Rohan · 3.0x vs Witch-king & 2.2x vs Nazgûl · I Am No Man! [Q]',
@@ -3251,7 +3271,7 @@ function hud() {
   const goodSig = [3, 4, 5, 6, 7].map(gk => hasGoodBuilding(gk) ? 1 : 0).join('')
   const heroSig = [31, 32, 33, 34, 35, 36, 41, 42, 43, 44].map(hk => units.some(v => v.k === hk && v.h > 0) ? 1 : 0).join('') + (eco.gondor.blackShipsTriggered ? 'B' : eco.gondor.baseLevel >= 5 ? String(Math.floor(t)) : '0') + (typeof blackShip !== 'undefined' && blackShip ? (blackShip.moored ? 'M' : blackShip.revealed ? 'R' : 'S') : '')
   const pCd = u && isHero(u) ? heroReady(u) : 0
-  const cargoSig = u?.k === 28 ? (u.cargo?.length || 0) : u?.k === 45 ? ((u.siegeCrew?.length || 0) * 10 + (u.dockedWallId ? 1 : 0)) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0) + (typeof adjacentOpenArchSlot === 'function' && adjacentOpenArchSlot(u.wallSlotId) ? 1000 : 0)) : u?.mountedWallId ? 99 : 0
+  const cargoSig = u?.k === 28 ? ((u.cargo?.length || 0) * 100 + (u.mumakCharge ? 99 : (typeof mumakChargeReady === 'function' ? mumakChargeReady(u) : 0))) : u?.k === 45 ? ((u.siegeCrew?.length || 0) * 10 + (u.dockedWallId ? 1 : 0)) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0) + (typeof adjacentOpenArchSlot === 'function' && adjacentOpenArchSlot(u.wallSlotId) ? 1000 : 0)) : u?.mountedWallId ? 99 : 0
   const twSig = (u?.k === 2 || u?.k === 14) ? (u.rapidUntil > t ? 'A' : (u.rapidCd || 0) > t ? Math.ceil(u.rapidCd - t) : 'R') : ''
   const formSig = (eco[side].formation || 'line') + ':' + (sel.some(v => D[v.k][3] && !isEngineer(v) && !isHero(v) && isOwned(v, side)) ? 1 : 0) + ':' + (sel.find(v => isHero(v) && isOwned(v, side))?.id || 0)
   const key = [sel.map(v => v.id).join(','), mode, !!u?.build, u?.transform?.targetK || 0, side, matchMode, eco[side].baseLevel, !!eco[side].upgrade, chainSig, goodSig, heroSig, pCd, airCooldown(side) > 0 ? 1 : 0, cargoSig, twSig, formSig].join('-')
@@ -3439,9 +3459,12 @@ function hud() {
       const active = u.rapidUntil > t, cd = Math.ceil(Math.max(0, (u.rapidCd || 0) - t))
       btn('<span class="badge">[Q] Volley</span><img alt="" data-unit="' + k + '" src="' + art[k].src + '">Flaming Volley<span>' + (active ? 'Firing!' : cd ? 'Ready ' + cd + 's' : 'READY · Q') + '</span>', () => triggerTowerVolley(u), 'Unleash 2.4x rapid flaming arrow barrage for 5s (18s cooldown)', 'card power' + (cd > 0 ? ' locked' : ''), cd > 0)
     }
-    // ---- MÛMAKIL TROOP TRANSPORT CONTROLS (k=28) ----
+    // ---- MÛMAKIL BARBED TUSK-BEAM CHARGE [Q] & TROOP TRANSPORT CONTROLS (k=28) ----
     if (k === 28) {
       const count = u.cargo?.length || 0
+      const chCd = typeof mumakChargeReady === 'function' ? mumakChargeReady(u) : 0
+      const chActive = !!u.mumakCharge
+      btn('<span class="badge">[Q] Charge</span><img alt="" data-unit="28" src="' + art[28].src + '">Tusk-Beam Charge<span>' + (chActive ? 'CHARGING!' : chCd ? 'Ready ' + chCd + 's' : 'READY · Click / Q') + '</span>', () => triggerMumakilChargeMode(u), 'Thunderous Oliphaunt charge swinging the barbed wooden tusk-beam · cleaves infantry & cavalry, hurls troops skyward & rams gates (16s cooldown)', 'card power' + (mode === 'mumakCharge' || chActive ? ' active' : '') + (chCd > 0 && !chActive ? ' locked' : ''), chCd > 0 && !chActive)
       btn('<span class="badge">[R] Load</span><img alt="" data-unit="25" src="' + art[25].src + '">Board Nearby<span>' + count + '/' + MUMAKIL_CAP + ' aboard</span>', () => rallyNearbyIntoMumakil(u), 'Summon up to ' + (MUMAKIL_CAP - count) + ' nearby Mordor infantry (Orc Archers first!) to climb into the Mûmakil howdah', 'card' + (count >= MUMAKIL_CAP ? ' locked' : ''), count >= MUMAKIL_CAP)
       btn('<span class="badge">[E] Unload</span><img alt="" data-unit="23" src="' + art[23].src + '">Deploy Troops<span>' + (count ? 'Unload ' + count : 'Empty') + '</span>', () => deployMumakilCargo(u), 'Deploy all troops carried inside this Mûmakil howdah onto the battlefield [E]', 'card power' + (!count ? ' locked' : ''), !count)
     }
@@ -3978,6 +4001,13 @@ function order(p, v) {
     if (hero && castHeroPower(hero, v || p)) mode = ''
     return
   }
+  if (mode === 'mumakCharge') {
+    const mms = sel.filter(u => u.k === 28 && isOwned(u, activeSide) && u.h > 0)
+    let fired = false
+    for (const mm of mms) if (castMumakilCharge(mm, v || p)) fired = true
+    if (fired || !mms.length) mode = ''
+    return
+  }
   if (buildingMode()) {
     const k = +mode
     if (k === 37) {
@@ -4324,9 +4354,16 @@ onkeydown = e => {
       } else triggerHeroPowerMode(hero)
     } else {
       const tw = sel.find(u => (u.k === 2 || u.k === 14) && isOwned(u, activeSide) && !u.build)
-      const mm = sel.find(u => u.k === 28 && isOwned(u, activeSide))
+      const mm = sel.find(u => u.k === 28 && isOwned(u, activeSide) && u.h > 0)
       if (tw) triggerTowerVolley(tw)
-      else if (mm) deployMumakilCargo(mm)
+      else if (mm) {
+        if (mode === 'mumakCharge') {
+          const enemies = units.filter(v => isHostile(mm, v) && v.h > 0 && !isFlying(v) && !v.mountedWallId)
+          const tgt = mm.target || nearest(mm, enemies, 380) || { x: mm.x + Math.cos(mm.facing || Math.PI) * 300, y: mm.y + Math.sin(mm.facing || Math.PI) * 300 }
+          for (const m2 of sel.filter(u => u.k === 28 && isOwned(u, activeSide) && u.h > 0)) castMumakilCharge(m2, tgt)
+          mode = ''
+        } else triggerMumakilChargeMode(mm)
+      }
     }
   }
   if (e.code === 'KeyE' && !e.repeat && !paused && !suppressShortcut) {

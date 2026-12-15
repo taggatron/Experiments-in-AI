@@ -3,10 +3,10 @@
 //       Aragorn + 3 Army of the Dead clusters (Lv5 + 12:00 disguised enemy Corsair Warship!)
 // Sauron: Gothmog (Lv2 War Camp), Witch-king of Angmar (Lv3 War Camp), Balrog (Lv4 + Fiery Chasm)
 const BASE_UPGRADES = {
-  2: { gold: 220, iron: 110, time: 10, hpBonus: 550, capBonus: 10, mordorCapBonus: 5, label: 'Tier II Stronghold' },
-  3: { gold: 340, iron: 170, time: 14, hpBonus: 800, capBonus: 14, mordorCapBonus: 5, label: 'Tier III Sovereign' },
-  4: { gold: 450, iron: 225, time: 15, hpBonus: 1000, capBonus: 18, mordorGold: 460, mordorIron: 240, mordorTime: 16, mordorHpBonus: 1100, mordorCapBonus: 5, label: 'Tier IV Horns of Rohan', mordorLabel: 'Tier IV Shadow & Flame', reqBuildingMordor: 40 },
-  5: { gold: 560, iron: 290, time: 18, hpBonus: 1250, capBonus: 24, label: 'Tier V Return of the King' }
+  2: { gold: 220, iron: 110, time: 10, hpBonus: 550, capBonus: 22, mordorCapBonus: 24, label: 'Tier II Stronghold' },
+  3: { gold: 340, iron: 170, time: 14, hpBonus: 800, capBonus: 28, mordorCapBonus: 32, label: 'Tier III Sovereign' },
+  4: { gold: 450, iron: 225, time: 15, hpBonus: 1000, capBonus: 36, mordorGold: 460, mordorIron: 240, mordorTime: 16, mordorHpBonus: 1100, mordorCapBonus: 44, label: 'Tier IV Horns of Rohan', mordorLabel: 'Tier IV Shadow & Flame', reqBuildingMordor: 40 },
+  5: { gold: 560, iron: 290, time: 18, hpBonus: 1250, capBonus: 44, label: 'Tier V Return of the King' }
 }
 function maxBaseLevel(side) { return side === 'gondor' ? 5 : 4 }
 function baseUpgradeConfig(side, lvl) {
@@ -18,12 +18,12 @@ function baseUpgradeConfig(side, lvl) {
       iron: raw.mordorIron ?? raw.iron,
       time: raw.mordorTime ?? raw.time,
       hpBonus: raw.mordorHpBonus ?? raw.hpBonus,
-      capBonus: raw.mordorCapBonus ?? 5,
+      capBonus: raw.mordorCapBonus ?? 24,
       label: raw.mordorLabel ?? raw.label,
       reqBuilding: raw.reqBuildingMordor || 0
     }
   }
-  return { gold: raw.gold, iron: raw.iron, time: raw.time, hpBonus: raw.hpBonus, capBonus: raw.capBonus ?? 10, label: raw.label, reqBuilding: raw.reqBuilding || 0 }
+  return { gold: raw.gold, iron: raw.iron, time: raw.time, hpBonus: raw.hpBonus, capBonus: raw.capBonus ?? 22, label: raw.label, reqBuilding: raw.reqBuilding || 0 }
 }
 function baseLevelCapBonus(side, lvl) {
   let sum = 0
@@ -593,6 +593,38 @@ function drawStunOverlay(u, cx, cy, w) {
   c.restore()
 }
 
+function drawMumakChargePreview() {
+  const mms = sel.filter(u => u.k === 28 && isOwned(u, activeSide) && u.h > 0)
+  if (!mms.length) return
+  const maxD = typeof MUMAK_CHARGE !== 'undefined' ? MUMAK_CHARGE.maxDist : 340
+  const rad = typeof MUMAK_CHARGE !== 'undefined' ? MUMAK_CHARGE.sweepRadius : 118
+  c.save()
+  for (const mm of mms) {
+    let dx = mouse.x - mm.x, dy = mouse.y - mm.y, d = Math.hypot(dx, dy)
+    if (d < 8) { dx = Math.cos(mm.facing || Math.PI); dy = Math.sin(mm.facing || Math.PI); d = 1 }
+    const distUse = clamp(d, 160, maxD)
+    const tx = mm.x + (dx / d) * distUse, ty = mm.y + (dy / d) * distUse
+    const ang = Math.atan2(dy, dx)
+    c.lineCap = 'round'
+    c.strokeStyle = 'rgba(255, 132, 36, 0.22)'; c.lineWidth = rad * 1.45
+    c.beginPath(); c.moveTo(mm.x, mm.y); c.lineTo(tx, ty); c.stroke()
+    c.setLineDash([10 / s, 8 / s]); c.strokeStyle = '#ffaa44'; c.lineWidth = 3 / s
+    c.beginPath(); c.moveTo(mm.x, mm.y); c.lineTo(tx, ty); c.stroke()
+    c.setLineDash([])
+    // Bold arrowhead & sweeping tusk-beam arc at target end
+    const headL = 22 / Math.min(1.4, Math.max(0.7, s))
+    c.fillStyle = '#ffbc52'
+    c.beginPath()
+    c.moveTo(tx, ty)
+    c.lineTo(tx - Math.cos(ang - 0.45) * headL, ty - Math.sin(ang - 0.45) * headL)
+    c.lineTo(tx - Math.cos(ang + 0.45) * headL, ty - Math.sin(ang + 0.45) * headL)
+    c.closePath(); c.fill()
+    c.strokeStyle = 'rgba(255, 206, 112, 0.85)'; c.lineWidth = 2.6 / s
+    c.beginPath(); c.arc(tx, ty, rad * 0.72, ang - 1.15, ang + 1.15); c.stroke()
+  }
+  c.restore()
+}
+
 function drawPowerPreview() {
   const hero = sel.find(u => isHero(u) && isOwned(u, activeSide)); if (!hero) return
   const info = HERO_INFO[hero.k]
@@ -677,6 +709,48 @@ function drawHeroFX() {
     } else if (fx.type === 'dash') {
       c.globalAlpha = fade * .8; c.strokeStyle = fx.color; c.lineWidth = 14 * fade; c.lineCap = 'round'
       c.beginPath(); c.moveTo(fx.ax, fx.ay - 16); c.lineTo(fx.bx, fx.by - 16); c.stroke()
+    } else if (fx.type === 'tuskSweep') {
+      // Mûmakil barbed wooden tusk-beam sweeping cleave arc + metallic barb glints & kicked-up dust!
+      c.save()
+      const sd = fx.swingDir || 1
+      const a0 = fx.ang - sd * 1.25
+      const a1 = fx.ang + sd * (1.25 * Math.min(1, f * 1.65) - 0.15)
+      const r = fx.r * (0.72 + 0.34 * ease(f))
+      const ry = r * 0.62
+      // Swept dust & splinter wake
+      c.globalAlpha = fade * 0.44
+      c.strokeStyle = '#b47438'
+      c.lineWidth = 22 * fade
+      c.lineCap = 'round'
+      c.beginPath()
+      c.ellipse(fx.x, fx.y - 6, r * 0.92, ry * 0.92, 0, Math.min(a0, a1), Math.max(a0, a1))
+      c.stroke()
+      // Dark barbed timber beam arc streak
+      c.globalAlpha = fade * 0.82
+      c.strokeStyle = '#6e4324'
+      c.lineWidth = 9 * fade
+      c.beginPath()
+      c.ellipse(fx.x, fx.y - 8, r, ry, 0, Math.min(a0, a1), Math.max(a0, a1))
+      c.stroke()
+      // Gleaming forged-iron barb flash along leading rim!
+      c.globalAlpha = fade * 0.95
+      c.strokeStyle = '#ffe6a8'
+      c.lineWidth = 3.2 * fade
+      c.beginPath()
+      c.ellipse(fx.x, fx.y - 9, r * 1.04, ry * 1.04, 0, Math.min(a0, a1), Math.max(a0, a1))
+      c.stroke()
+      // Radial jagged iron barb ticks slicing outward along the crescent
+      const loA = Math.min(a0, a1), hiA = Math.max(a0, a1)
+      c.strokeStyle = '#fff2cf'; c.lineWidth = 2.0 * fade
+      for (let bi = 0; bi < 7; bi++) {
+        const ba = loA + (hiA - loA) * (bi / 6)
+        const bx = fx.x + Math.cos(ba) * r * 0.96, by = fx.y - 8 + Math.sin(ba) * ry * 0.96
+        c.beginPath()
+        c.moveTo(bx, by)
+        c.lineTo(bx + Math.cos(ba) * 14 * fade, by + Math.sin(ba) * 9 * fade)
+        c.stroke()
+      }
+      c.restore()
     } else if (fx.type === 'aerieBeam') {
       // NAZGÛL AERIE: Searing Eye-of-Sauron crimson-gold beam lancing from the dark obsidian spire crown!
       const tgt = fx.targetId && typeof getUnitById === 'function' ? getUnitById(fx.targetId) : null

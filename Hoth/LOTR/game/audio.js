@@ -137,9 +137,20 @@
       }
     },
     mumakil(kind, x, y) {
-      if (!gate('mum' + kind, 160)) return
+      if (!gate('mum' + kind, kind === 'sweep' ? 120 : 160)) return
       const a = atten(x, y)
-      if (kind === 'trumpet') {
+      if (kind === 'charge') {
+        // Colossal Haradrim war-horn + roaring Oliphaunt battle trumpet + seismic bass rumble!
+        tone(165, .85, 'sawtooth', .26 * a, 460)
+        tone(330, .72, 'sawtooth', .18 * a, 240, null, .10)
+        tone(56, .68, 'triangle', .38 * a, 26)
+        noiseBurst(.42, 420, 1.0, .28 * a, 'lowpass')
+      } else if (kind === 'sweep') {
+        // Heavy barbed wooden tusk-beam sweeping whoosh + bone-crunching spiked slam!
+        noiseBurst(.26, 680, 1.3, .30 * a, 'bandpass')
+        tone(74, .28, 'triangle', .36 * a, 30)
+        tone(220, .14, 'square', .10 * a, 95, null, .06)
+      } else if (kind === 'trumpet') {
         tone(210, .65, 'sawtooth', .22 * a, 490)
         tone(420, .55, 'sawtooth', .14 * a, 260, null, .12)
       } else {

@@ -754,8 +754,8 @@ QUADRUPED_SPECS = {
             # Near-front (prominent foreground pillar leg)
             ((64, 67), (64, 80), (64, 94), 8.0, 7.4, 1.0, 0.00, 5.4, 5.4, 2.8),
         ],
-        # Protect ivory tusks & red war-cloth from far-front leg mask!
-        'protect_body': [(18, 65), (46, 65), (46, 92), (18, 92)],
+        # Protect ivory tusks, barbed wooden tusk-beam structure & red war-cloth from far-front leg mask!
+        'protect_body': [(0, 62), (47, 62), (47, 99), (0, 99)],
         'tail': None,
     },
     '42': {  # Éomer on Firefoot (324x400, galloping right)

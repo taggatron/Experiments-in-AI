@@ -88,6 +88,7 @@ const sauronPoses = [art[39], img('sauron_lift.webp'), img('sauron_strike.webp')
 const sauronStartSheet = img('sauron_start.webp'), sauronStopSheet = img('sauron_stop.webp')
 const balrogWhipSheet = img('balrog_whip.webp')
 const catapultFireSheet = img('catapult_fire.webp')
+const mumakChargeSheet = img('mumakil_charge.webp')
 
 // Multi-angle Mordor Siege Tower directional sprite bank (SW/W/NW/N + horizontal mirror = full 8-way 90° wall assault!)
 const siegeTowerAssets = {
@@ -479,6 +480,32 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
 
   if (k === 20 || k === 42 || k === 43 || k === 28 || k === 35 || k === 36) {
     const horse = k === 20 || k === 42 || k === 43, elephant = k === 28
+    if (elephant && mumakChargeSheet?.naturalWidth) {
+      const charging = !!u.mumakCharge
+      const meleeSwingAge = simT - (u.tuskSwingStart ?? -10)
+      const meleeSwinging = !charging && meleeSwingAge >= 0 && meleeSwingAge < 0.76
+      if (charging || meleeSwinging) {
+        const cyc = charging ? (((simT - u.mumakCharge.start) * 1.18) % 1) : clamp(meleeSwingAge / 0.76, 0, 0.999)
+        const cf = Math.floor(cyc * 12) % 12
+        const sw = mumakChargeSheet.width / 6, sh = mumakChargeSheet.height / 2
+        const pad = 0.22
+        const heave = charging ? Math.sin((simT - u.mumakCharge.start) * 14.5) * 2.2 : 0
+        ctx.translate(charging ? -w * 0.04 : 0, heave)
+        ctx.rotate(charging ? Math.sin((simT - u.mumakCharge.start) * 7.4) * 0.045 : 0)
+        const paintCharge = () => ctx.drawImage(mumakChargeSheet, (cf % 6) * sw, Math.floor(cf / 6) * sh, sw, sh,
+          -w * (0.5 + pad), -h * (1 + pad), w * (1 + 2 * pad), h * (1 + 2 * pad))
+        paintCharge()
+        if (u.flash > .35 || charging) {
+          ctx.save(); ctx.globalCompositeOperation = 'lighter'
+          ctx.globalAlpha *= charging ? (.14 + .08 * Math.sin(simT * 16)) : (.34 * u.flash)
+          paintCharge(); ctx.restore()
+        }
+        if (charging && typeof drawCachedGlow === 'function') {
+          drawCachedGlow(ctx, -w * .24, -h * .22, w * .26, '#ff9030', '#ffe8a8')
+        }
+        ctx.restore(); return
+      }
+    }
     const strideLength = horse ? 54 : elephant ? 76 : 34
     const gait = (u.stride || 0) / strideLength + u.id * .137
     const walk = movementWeight(u, simT)

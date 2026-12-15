@@ -705,10 +705,24 @@ function tickMordorAI() {
     }
   }
 
-  // 5. Load nearby Orc Archers onto Mordor AI Mûmakil!
-  for (const mm of mUnits.filter(u => u.k === 28 && (u.cargo?.length || 0) < 3)) {
-    const nearArch = mUnits.filter(u => u.k === 25 && !u.boardTarget && !u.mountedWallId && dist(u, mm) < 300).slice(0, 2)
-    if (nearArch.length) orderBoardMumakil(nearArch, mm)
+  // 5. Load nearby Orc Archers onto Mordor AI Mûmakil & trigger Barbed Tusk-Beam Charge into enemy formations!
+  for (const mm of mUnits.filter(u => u.k === 28 && u.h > 0)) {
+    if ((mm.cargo?.length || 0) < 3) {
+      const nearArch = mUnits.filter(u => u.k === 25 && !u.boardTarget && !u.mountedWallId && dist(u, mm) < 300).slice(0, 2)
+      if (nearArch.length) orderBoardMumakil(nearArch, mm)
+    }
+    if (!mm.mumakCharge && typeof mumakChargeReady === 'function' && mumakChargeReady(mm) === 0 && typeof castMumakilCharge === 'function') {
+      const groundFoes = foes.filter(f => f.h > 0 && !isFlying(f) && !f.mountedWallId && dist(mm, f) <= 320 && dist(mm, f) >= 55)
+      if (groundFoes.length >= 3 || groundFoes.some(f => CAVALRY_TYPES.has(f.k) || isHero(f))) {
+        let best = null, bestScore = 0
+        for (const cand of groundFoes) {
+          let sc = 0
+          for (const other of groundFoes) if (dist(cand, other) <= 135) sc += CAVALRY_TYPES.has(other.k) ? 2.5 : isHero(other) ? 3 : 1
+          if (sc > bestScore) { bestScore = sc; best = cand }
+        }
+        if (best && bestScore >= 2.5) castMumakilCharge(mm, best)
+      }
+    }
   }
 
   // 6. COORDINATED COMBINED-ARMS STAGING & SYNCHRONIZED ASSAULT WAVES (No single-troop suicide trickling!)
