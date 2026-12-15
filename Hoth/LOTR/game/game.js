@@ -1219,7 +1219,7 @@ function tick(dt) {
             spawnDeathFall(u, src?.x ?? u.x, src?.y ?? u.y)
           }
         }
-        if (!D[u.k][3] || u.k === 28 || u.k === 29 || u.k === 26 || u.k === 21 || u.k === 27 || u.k === 41) {
+        if (!D[u.k][3] || u.k === 28 || u.k === 29 || u.k === 26 || u.k === 21 || u.k === 27 || u.k === 41 || u.k === 45 || u.k === 46) {
           spawnExplosion(u.x, u.y + terrainOffset(u), clamp(D[u.k][1] * .55, 36, 130), u.k === 29 || u.k === 41 || u.enemy)
         }
       }

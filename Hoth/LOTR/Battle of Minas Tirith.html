@@ -1966,7 +1966,7 @@ function tick(dt) {
             spawnDeathFall(u, src?.x ?? u.x, src?.y ?? u.y)
           }
         }
-        if (!D[u.k][3] || u.k === 28 || u.k === 29 || u.k === 26 || u.k === 21 || u.k === 27 || u.k === 41) {
+        if (!D[u.k][3] || u.k === 28 || u.k === 29 || u.k === 26 || u.k === 21 || u.k === 27 || u.k === 41 || u.k === 45 || u.k === 46) {
           spawnExplosion(u.x, u.y + terrainOffset(u), clamp(D[u.k][1] * .55, 36, 130), u.k === 29 || u.k === 41 || u.enemy)
         }
       }
@@ -9729,8 +9729,8 @@ let ragdolls = []
 // Returns null for colossal/anchored/flying entities immune to ragdoll launching.
 function ragdollProfile(k) {
   if (!D[k] || !D[k][3]) return null
-  // Immune: Siege engines (21, 27), Mûmakil (28), Grond (29), Flying Nazgûl (30), Sauron (39), Spectral Army of the Dead (44)
-  if (k === 21 || k === 27 || k === 28 || k === 29 || k === 30 || k === 39 || k === 44) return null
+  // Immune: Siege engines (21, 27, 45 Siege Tower, 46 Catapult), Mûmakil (28), Grond (29), Flying Nazgûl (30), Sauron (39), Balrog (41), Spectral Army of the Dead (44)
+  if (k === 21 || k === 27 || k === 28 || k === 29 || k === 30 || k === 39 || k === 41 || k === 44 || k === 45 || k === 46) return null
   if (k === 26) {
     // Battle Troll: massive weight — heavy low arc, brutal ground slam & rolling tumble
     return { mass: 3.05, bounce: 0.21, spinMul: 0.48, style: 'humanoid', headCut: 0.34, waistCut: 0.60 }
@@ -14068,7 +14068,7 @@ function castHeroPower(u, rawTarget) {
       dealDamage(u, e, amt)
       if (D[e.k][3]) {
         e.stun = Math.max(e.stun || 0, 3.5)
-        if (e.k !== 28 && e.k !== 29) {
+        if (e.k !== 28 && e.k !== 29 && e.k !== 45 && e.k !== 46) {
           const push = 82 * (1 - ed / (info.radius * 1.3)), ang = Math.atan2(e.y - u.y, e.x - u.x)
           const q = { x: clamp(e.x + Math.cos(ang) * push, 30, MW - 30), y: clamp(e.y + Math.sin(ang) * push, 30, MH - 30) }
           if (isFlying(e) || openGround[tile(q)]) { e.x = q.x; e.y = q.y }
@@ -14148,7 +14148,7 @@ function castHeroPower(u, rawTarget) {
       dealDamage(u, e, raw)
       if (D[e.k][3]) {
         e.stun = Math.max(e.stun || 0, isBalrog || isFell || isWK ? 4.5 : 3.2)
-        if (e.k !== 28 && e.k !== 29) {
+        if (e.k !== 28 && e.k !== 29 && e.k !== 45 && e.k !== 46) {
           const push = (isFell ? 135 : isBalrog ? 95 : 85) * (1 - ed / (info.radius * 1.3)), ang = Math.atan2(e.y - ty, e.x - tx)
           const q = { x: clamp(e.x + Math.cos(ang) * push, 30, MW - 30), y: clamp(e.y + Math.sin(ang) * push, 30, MH - 30) }
           if (isFlying(e) || openGround[tile(q)]) { e.x = q.x; e.y = q.y }
@@ -14225,7 +14225,7 @@ function castHeroPower(u, rawTarget) {
       dealDamage(u, e, 225)
       if (D[e.k][3]) {
         e.stun = Math.max(e.stun || 0, 3.0)
-        if (e.k !== 28 && e.k !== 29) {
+        if (e.k !== 28 && e.k !== 29 && e.k !== 45 && e.k !== 46) {
           const push = 78 * (1 - ed / (info.radius * 1.3)), ang = Math.atan2(e.y - u.y, e.x - u.x)
           const q = { x: clamp(e.x + Math.cos(ang) * push, 30, MW - 30), y: clamp(e.y + Math.sin(ang) * push, 30, MH - 30) }
           if (isFlying(e) || openGround[tile(q)]) { e.x = q.x; e.y = q.y }

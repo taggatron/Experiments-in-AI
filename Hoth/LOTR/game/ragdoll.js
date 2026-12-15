@@ -11,8 +11,8 @@ let ragdolls = []
 // Returns null for colossal/anchored/flying entities immune to ragdoll launching.
 function ragdollProfile(k) {
   if (!D[k] || !D[k][3]) return null
-  // Immune: Siege engines (21, 27), Mûmakil (28), Grond (29), Flying Nazgûl (30), Sauron (39), Spectral Army of the Dead (44)
-  if (k === 21 || k === 27 || k === 28 || k === 29 || k === 30 || k === 39 || k === 44) return null
+  // Immune: Siege engines (21, 27, 45 Siege Tower, 46 Catapult), Mûmakil (28), Grond (29), Flying Nazgûl (30), Sauron (39), Balrog (41), Spectral Army of the Dead (44)
+  if (k === 21 || k === 27 || k === 28 || k === 29 || k === 30 || k === 39 || k === 41 || k === 44 || k === 45 || k === 46) return null
   if (k === 26) {
     // Battle Troll: massive weight — heavy low arc, brutal ground slam & rolling tumble
     return { mass: 3.05, bounce: 0.21, spinMul: 0.48, style: 'humanoid', headCut: 0.34, waistCut: 0.60 }

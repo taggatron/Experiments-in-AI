@@ -379,7 +379,7 @@ function castHeroPower(u, rawTarget) {
       dealDamage(u, e, amt)
       if (D[e.k][3]) {
         e.stun = Math.max(e.stun || 0, 3.5)
-        if (e.k !== 28 && e.k !== 29) {
+        if (e.k !== 28 && e.k !== 29 && e.k !== 45 && e.k !== 46) {
           const push = 82 * (1 - ed / (info.radius * 1.3)), ang = Math.atan2(e.y - u.y, e.x - u.x)
           const q = { x: clamp(e.x + Math.cos(ang) * push, 30, MW - 30), y: clamp(e.y + Math.sin(ang) * push, 30, MH - 30) }
           if (isFlying(e) || openGround[tile(q)]) { e.x = q.x; e.y = q.y }
@@ -459,7 +459,7 @@ function castHeroPower(u, rawTarget) {
       dealDamage(u, e, raw)
       if (D[e.k][3]) {
         e.stun = Math.max(e.stun || 0, isBalrog || isFell || isWK ? 4.5 : 3.2)
-        if (e.k !== 28 && e.k !== 29) {
+        if (e.k !== 28 && e.k !== 29 && e.k !== 45 && e.k !== 46) {
           const push = (isFell ? 135 : isBalrog ? 95 : 85) * (1 - ed / (info.radius * 1.3)), ang = Math.atan2(e.y - ty, e.x - tx)
           const q = { x: clamp(e.x + Math.cos(ang) * push, 30, MW - 30), y: clamp(e.y + Math.sin(ang) * push, 30, MH - 30) }
           if (isFlying(e) || openGround[tile(q)]) { e.x = q.x; e.y = q.y }
@@ -536,7 +536,7 @@ function castHeroPower(u, rawTarget) {
       dealDamage(u, e, 225)
       if (D[e.k][3]) {
         e.stun = Math.max(e.stun || 0, 3.0)
-        if (e.k !== 28 && e.k !== 29) {
+        if (e.k !== 28 && e.k !== 29 && e.k !== 45 && e.k !== 46) {
           const push = 78 * (1 - ed / (info.radius * 1.3)), ang = Math.atan2(e.y - u.y, e.x - u.x)
           const q = { x: clamp(e.x + Math.cos(ang) * push, 30, MW - 30), y: clamp(e.y + Math.sin(ang) * push, 30, MH - 30) }
           if (isFlying(e) || openGround[tile(q)]) { e.x = q.x; e.y = q.y }
