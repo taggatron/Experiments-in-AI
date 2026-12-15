@@ -3894,7 +3894,7 @@ function addUpgradeAndHeroCards(btn, hq, side) {
         const riders = units.filter(v => (v.k === 42 || v.k === 43 || v.k === 20) && v.h > 0)
         cam = { x: rohLeader.x, y: rohLeader.y }; sel = riders.length ? riders : [rohLeader]; view()
       } else summonRohirrim()
-    }, 'Ride of the Rohirrim (Lv 4) · Summons Éomer, Éowyn & 22 Riders of Rohan in the Northern Pelennor Grasslands!', 'card hero' + (!rohUnlocked ? ' locked' : ''), !rohUnlocked)
+    }, 'Ride of the Rohirrim (Lv 4) · Summons Éomer, Éowyn & 50 Riders of Rohan in the Northern Pelennor Grasslands!', 'card hero' + (!rohUnlocked ? ' locked' : ''), !rohUnlocked)
     // Gondor Level 5 + 12:00 Black Ships status / locate card (Aragorn & 3 Army of the Dead clusters — not trainable!)
     const aragornAlive = units.find(v => v.k === 33 && v.h > 0)
     const shipSailing = typeof blackShip !== 'undefined' && blackShip && !blackShip.moored
@@ -4398,8 +4398,8 @@ function activateOneRingScenario() {
   // Upgrade both HQs to Tier 4 & fund epic war chests
   eco.gondor.baseLevel = Math.max(eco.gondor.baseLevel || 1, 4)
   eco.gondor.upgrade = null
-  eco.gondor.cash = Math.max(eco.gondor.cash, 2600)
-  eco.gondor.metal = Math.max(eco.gondor.metal, 1800)
+  eco.gondor.cash = Math.max(eco.gondor.cash, 10000)
+  eco.gondor.metal = Math.max(eco.gondor.metal, 7500)
   eco.mordor.baseLevel = Math.max(eco.mordor.baseLevel || 1, 4)
   eco.mordor.upgrade = null
   eco.mordor.cash = Math.max(eco.mordor.cash, 8000)
@@ -4614,6 +4614,12 @@ function activateOneRingScenario() {
     for (const u of pelennorHost) mst.waveUnits.add(u.id)
   }
 
+  // Ride of the Rohirrim ALREADY thundering across the northern Pelennor (Éomer, Éowyn & 50 Riders of Rohan)!
+  // All Gondor/Rohan heroes Lv 1–4 active (Gimli, Legolas, Gandalf, Éomer & Éowyn) — Lv 5 Aragorn/Dead Army excluded!
+  if (typeof summonRohirrim === 'function' && !rohirrimAlive()) {
+    summonRohirrim(true, { free: true })
+  }
+
   // Dramatic wide-shot Pelennor Fields panorama showing Minas Tirith ramparts, Grond corridor & rear Mûmakil!
   cam = { x: MT.x + 920, y: MT.y + 440 }
   zoom = 0.58
@@ -4627,7 +4633,7 @@ function activateOneRingScenario() {
   if (typeof SFX !== 'undefined') { SFX.mumakil('charge', cam.x, cam.y); SFX.ui('upgrade', { side: activeSide }) }
   if (typeof view === 'function' && W) view()
   cache = ''
-  say('One Ring to Rule Them All! Overwhelming Pelennor host arrayed · 12 Siege Towers · 16 Mûmakil · Balrog disabled!')
+  say('One Ring to Rule Them All! 50 Riders of Rohan & all Lv 1–4 Heroes ride · 12 Siege Towers · 16 Mûmakil · Balrog disabled!')
 }
 onkeydown = e => {
   if (_awaitingStartMenu) {

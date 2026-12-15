@@ -314,7 +314,7 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
         </button>
         <button type="button" data-start-scenario="midbattle">
           <strong>Middle of the Battle <span class="epicBadge">Siege</span></strong>
-          <span class="scDesc">Jump straight into Pelennor Fields · All walls &amp; trebuchets armed, GROND, 12 Siege Towers &amp; 16 Mûmakil (Balrog disabled)</span>
+          <span class="scDesc">Jump straight into Pelennor Fields · All walls, Lv 1–4 Heroes &amp; 50 Rohirrim vs GROND, 12 Siege Towers &amp; 16 Mûmakil (Balrog disabled)</span>
         </button>
       </div>
     </div>
@@ -4671,7 +4671,7 @@ function addUpgradeAndHeroCards(btn, hq, side) {
         const riders = units.filter(v => (v.k === 42 || v.k === 43 || v.k === 20) && v.h > 0)
         cam = { x: rohLeader.x, y: rohLeader.y }; sel = riders.length ? riders : [rohLeader]; view()
       } else summonRohirrim()
-    }, 'Ride of the Rohirrim (Lv 4) · Summons Éomer, Éowyn & 22 Riders of Rohan in the Northern Pelennor Grasslands!', 'card hero' + (!rohUnlocked ? ' locked' : ''), !rohUnlocked)
+    }, 'Ride of the Rohirrim (Lv 4) · Summons Éomer, Éowyn & 50 Riders of Rohan in the Northern Pelennor Grasslands!', 'card hero' + (!rohUnlocked ? ' locked' : ''), !rohUnlocked)
     // Gondor Level 5 + 12:00 Black Ships status / locate card (Aragorn & 3 Army of the Dead clusters — not trainable!)
     const aragornAlive = units.find(v => v.k === 33 && v.h > 0)
     const shipSailing = typeof blackShip !== 'undefined' && blackShip && !blackShip.moored
@@ -5175,8 +5175,8 @@ function activateOneRingScenario() {
   // Upgrade both HQs to Tier 4 & fund epic war chests
   eco.gondor.baseLevel = Math.max(eco.gondor.baseLevel || 1, 4)
   eco.gondor.upgrade = null
-  eco.gondor.cash = Math.max(eco.gondor.cash, 2600)
-  eco.gondor.metal = Math.max(eco.gondor.metal, 1800)
+  eco.gondor.cash = Math.max(eco.gondor.cash, 10000)
+  eco.gondor.metal = Math.max(eco.gondor.metal, 7500)
   eco.mordor.baseLevel = Math.max(eco.mordor.baseLevel || 1, 4)
   eco.mordor.upgrade = null
   eco.mordor.cash = Math.max(eco.mordor.cash, 8000)
@@ -5391,6 +5391,12 @@ function activateOneRingScenario() {
     for (const u of pelennorHost) mst.waveUnits.add(u.id)
   }
 
+  // Ride of the Rohirrim ALREADY thundering across the northern Pelennor (Éomer, Éowyn & 50 Riders of Rohan)!
+  // All Gondor/Rohan heroes Lv 1–4 active (Gimli, Legolas, Gandalf, Éomer & Éowyn) — Lv 5 Aragorn/Dead Army excluded!
+  if (typeof summonRohirrim === 'function' && !rohirrimAlive()) {
+    summonRohirrim(true, { free: true })
+  }
+
   // Dramatic wide-shot Pelennor Fields panorama showing Minas Tirith ramparts, Grond corridor & rear Mûmakil!
   cam = { x: MT.x + 920, y: MT.y + 440 }
   zoom = 0.58
@@ -5404,7 +5410,7 @@ function activateOneRingScenario() {
   if (typeof SFX !== 'undefined') { SFX.mumakil('charge', cam.x, cam.y); SFX.ui('upgrade', { side: activeSide }) }
   if (typeof view === 'function' && W) view()
   cache = ''
-  say('One Ring to Rule Them All! Overwhelming Pelennor host arrayed · 12 Siege Towers · 16 Mûmakil · Balrog disabled!')
+  say('One Ring to Rule Them All! 50 Riders of Rohan & all Lv 1–4 Heroes ride · 12 Siege Towers · 16 Mûmakil · Balrog disabled!')
 }
 onkeydown = e => {
   if (_awaitingStartMenu) {
@@ -13962,42 +13968,34 @@ function canSummonRohirrim(side = 'gondor') {
   return ''
 }
 
-function summonRohirrim(silent = false) {
+function summonRohirrim(silent = false, opts = null) {
   const lock = canSummonRohirrim('gondor')
   if (lock) { if (!silent && activeSide === 'gondor') say(lock); return false }
-  if (!paySide('gondor', ROHIRRIM_COST.gold, ROHIRRIM_COST.iron, silent)) return false
+  if (!opts?.free && !paySide('gondor', ROHIRRIM_COST.gold, ROHIRRIM_COST.iron, silent)) return false
   eco.gondor.rohirrimSummoned = true
   // Sweep out of the Northern Pelennor Grasslands (between Mindolluin & River Anduin, above north road)
-  const center = ROHIRRIM_SPAWN
+  // Colossal 4-rank golden wedge: Éomer, Éowyn & 50 Riders of Rohan (52 mounted warriors)!
+  const center = { x: 4380, y: 400 }
   const formation = [
-    // Vanguard spearhead: Éomer, Éowyn & 6 front-rank Éored captains
-    [42,    0,   24], // Éomer leading the vanguard!
-    [43,  -78,   -6], // Éowyn riding at his left flank!
-    [20,   82,   -4],
-    [20, -158,  -28],
-    [20,  164,  -26],
-    [20, -238,  -52],
-    [20,  244,  -48],
-    [20,  -38,  -56],
-    // Second sweeping cavalry rank (8 Riders of Rohan)
-    [20,   42,  -58],
-    [20, -118,  -78],
-    [20,  122,  -76],
-    [20, -200,  -98],
-    [20,  204,  -96],
-    [20, -282, -116],
-    [20,  286, -112],
-    [20, -356, -134],
-    // Third thunderous wing rank (8 Riders of Rohan)
-    [20,  -76, -128],
-    [20,    6, -124],
-    [20,   86, -128],
-    [20, -162, -148],
-    [20,  168, -146],
-    [20, -246, -166],
-    [20,  250, -162],
-    [20,  334, -148]
+    [42,    0,   32], // Éomer leading the spearhead!
+    [43,  -72,    8]  // Éowyn riding right beside him!
   ]
+  // Build 4 sweeping cavalry ranks totaling 50 Riders of Rohan (10 + 12 + 14 + 14 = 50!)
+  const ranks = [
+    { count: 10, yBase: -16, xStep: 72, curve: 18 },
+    { count: 12, yBase: -76, xStep: 72, curve: 22 },
+    { count: 14, yBase: -136, xStep: 70, curve: 26 },
+    { count: 14, yBase: -198, xStep: 70, curve: 30 }
+  ]
+  for (const rk of ranks) {
+    const half = (rk.count - 1) * 0.5
+    for (let i = 0; i < rk.count; i++) {
+      const f = i - half
+      const ox = Math.round(f * rk.xStep + (rk.count % 2 === 0 ? 12 : 0))
+      const oy = Math.round(rk.yBase - Math.abs(f / Math.max(1, half)) * rk.curve)
+      formation.push([20, ox, oy])
+    }
+  }
   const spawned = []
   const enemyTarget = nearest(center, units.filter(v => v.enemy && v.h > 0), 5000)
   const chargePt = enemyTarget ? { x: enemyTarget.x, y: enemyTarget.y } : { x: 3760, y: 1480 }
@@ -14008,14 +14006,14 @@ function summonRohirrim(silent = false) {
     u.facing = chargeAng
     u.chargeReady = true
     u.frenzyUntil = t + 8.0
-    u.goal = accessibleWestBank({ x: clamp(chargePt.x + ox * .48, 80, MW - 80), y: clamp(chargePt.y + oy * .48, 80, MH - 80) })
+    u.goal = accessibleWestBank({ x: clamp(chargePt.x + ox * .38, 80, MW - 80), y: clamp(chargePt.y + oy * .38, 80, MH - 80) })
     spawned.push(u)
   }
-  heroFX.push({ type: 'ring', x: center.x, y: center.y, r: 340, color: '#ffd154', start: t, dur: 1.65 })
-  heroFX.push({ type: 'forceWave', x: center.x, y: center.y, r: 270, color: '#ffe58c', start: t, dur: 1.25 })
+  heroFX.push({ type: 'ring', x: center.x, y: center.y, r: 420, color: '#ffd154', start: t, dur: 1.75 })
+  heroFX.push({ type: 'forceWave', x: center.x, y: center.y, r: 340, color: '#ffe58c', start: t, dur: 1.35 })
   if (typeof SFX !== 'undefined') SFX.rohirrimHorn(center.x, center.y)
   if (!silent && activeSide === 'gondor') {
-    say('The Horns of Rohan! Éomer, Éowyn & 22 Riders of Rohan thunder across the Pelennor!')
+    say('The Horns of Rohan! Éomer, Éowyn & 50 Riders of Rohan thunder across the Pelennor!')
     sel = spawned.slice()
     cam = { x: center.x, y: center.y + 40 }; view()
   }

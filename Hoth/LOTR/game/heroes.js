@@ -183,42 +183,34 @@ function canSummonRohirrim(side = 'gondor') {
   return ''
 }
 
-function summonRohirrim(silent = false) {
+function summonRohirrim(silent = false, opts = null) {
   const lock = canSummonRohirrim('gondor')
   if (lock) { if (!silent && activeSide === 'gondor') say(lock); return false }
-  if (!paySide('gondor', ROHIRRIM_COST.gold, ROHIRRIM_COST.iron, silent)) return false
+  if (!opts?.free && !paySide('gondor', ROHIRRIM_COST.gold, ROHIRRIM_COST.iron, silent)) return false
   eco.gondor.rohirrimSummoned = true
   // Sweep out of the Northern Pelennor Grasslands (between Mindolluin & River Anduin, above north road)
-  const center = ROHIRRIM_SPAWN
+  // Colossal 4-rank golden wedge: Éomer, Éowyn & 50 Riders of Rohan (52 mounted warriors)!
+  const center = { x: 4380, y: 400 }
   const formation = [
-    // Vanguard spearhead: Éomer, Éowyn & 6 front-rank Éored captains
-    [42,    0,   24], // Éomer leading the vanguard!
-    [43,  -78,   -6], // Éowyn riding at his left flank!
-    [20,   82,   -4],
-    [20, -158,  -28],
-    [20,  164,  -26],
-    [20, -238,  -52],
-    [20,  244,  -48],
-    [20,  -38,  -56],
-    // Second sweeping cavalry rank (8 Riders of Rohan)
-    [20,   42,  -58],
-    [20, -118,  -78],
-    [20,  122,  -76],
-    [20, -200,  -98],
-    [20,  204,  -96],
-    [20, -282, -116],
-    [20,  286, -112],
-    [20, -356, -134],
-    // Third thunderous wing rank (8 Riders of Rohan)
-    [20,  -76, -128],
-    [20,    6, -124],
-    [20,   86, -128],
-    [20, -162, -148],
-    [20,  168, -146],
-    [20, -246, -166],
-    [20,  250, -162],
-    [20,  334, -148]
+    [42,    0,   32], // Éomer leading the spearhead!
+    [43,  -72,    8]  // Éowyn riding right beside him!
   ]
+  // Build 4 sweeping cavalry ranks totaling 50 Riders of Rohan (10 + 12 + 14 + 14 = 50!)
+  const ranks = [
+    { count: 10, yBase: -16, xStep: 72, curve: 18 },
+    { count: 12, yBase: -76, xStep: 72, curve: 22 },
+    { count: 14, yBase: -136, xStep: 70, curve: 26 },
+    { count: 14, yBase: -198, xStep: 70, curve: 30 }
+  ]
+  for (const rk of ranks) {
+    const half = (rk.count - 1) * 0.5
+    for (let i = 0; i < rk.count; i++) {
+      const f = i - half
+      const ox = Math.round(f * rk.xStep + (rk.count % 2 === 0 ? 12 : 0))
+      const oy = Math.round(rk.yBase - Math.abs(f / Math.max(1, half)) * rk.curve)
+      formation.push([20, ox, oy])
+    }
+  }
   const spawned = []
   const enemyTarget = nearest(center, units.filter(v => v.enemy && v.h > 0), 5000)
   const chargePt = enemyTarget ? { x: enemyTarget.x, y: enemyTarget.y } : { x: 3760, y: 1480 }
@@ -229,14 +221,14 @@ function summonRohirrim(silent = false) {
     u.facing = chargeAng
     u.chargeReady = true
     u.frenzyUntil = t + 8.0
-    u.goal = accessibleWestBank({ x: clamp(chargePt.x + ox * .48, 80, MW - 80), y: clamp(chargePt.y + oy * .48, 80, MH - 80) })
+    u.goal = accessibleWestBank({ x: clamp(chargePt.x + ox * .38, 80, MW - 80), y: clamp(chargePt.y + oy * .38, 80, MH - 80) })
     spawned.push(u)
   }
-  heroFX.push({ type: 'ring', x: center.x, y: center.y, r: 340, color: '#ffd154', start: t, dur: 1.65 })
-  heroFX.push({ type: 'forceWave', x: center.x, y: center.y, r: 270, color: '#ffe58c', start: t, dur: 1.25 })
+  heroFX.push({ type: 'ring', x: center.x, y: center.y, r: 420, color: '#ffd154', start: t, dur: 1.75 })
+  heroFX.push({ type: 'forceWave', x: center.x, y: center.y, r: 340, color: '#ffe58c', start: t, dur: 1.35 })
   if (typeof SFX !== 'undefined') SFX.rohirrimHorn(center.x, center.y)
   if (!silent && activeSide === 'gondor') {
-    say('The Horns of Rohan! Éomer, Éowyn & 22 Riders of Rohan thunder across the Pelennor!')
+    say('The Horns of Rohan! Éomer, Éowyn & 50 Riders of Rohan thunder across the Pelennor!')
     sel = spawned.slice()
     cam = { x: center.x, y: center.y + 40 }; view()
   }
