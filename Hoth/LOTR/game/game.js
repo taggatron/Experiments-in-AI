@@ -508,12 +508,16 @@ function startMatch(newMode, opts) {
   if ($('panel')?.open) $('panel').close()
   if (typeof board !== 'undefined' && board?.open) board.close()
   setupBattlefield(newMode)
-  const diffLabel = typeof aiDiffCfg === 'function' ? aiDiffCfg().label + ' AI' : 'Normal AI'
-  say(newMode === 'mordor'
-    ? '1P Armies of Sauron (' + diffLabel + ') · War Barges crossing the River Anduin into Osgiliath — fortify your War Camp!'
-    : newMode === 'gondor'
-      ? '1P Gondor & Rohan (' + diffLabel + ') · Build Barracks, Archery Range & Stables across the levels of Minas Tirith!'
-      : '2P Human Battle · Sauron vs Gondor · Press Tab to switch commander')
+  if (opts?.midBattle) {
+    activateOneRingScenario()
+  } else {
+    const diffLabel = typeof aiDiffCfg === 'function' ? aiDiffCfg().label + ' AI' : 'Normal AI'
+    say(newMode === 'mordor'
+      ? '1P Armies of Sauron (' + diffLabel + ') · War Barges crossing the River Anduin into Osgiliath — fortify your War Camp!'
+      : newMode === 'gondor'
+        ? '1P Gondor & Rohan (' + diffLabel + ') · Build Barracks, Archery Range & Stables across the levels of Minas Tirith!'
+        : '2P Human Battle · Sauron vs Gondor · Press Tab to switch commander')
+  }
   if (typeof draw === 'function' && W) draw()
 }
 
@@ -1370,7 +1374,7 @@ function performUnitAttack(u, target, friends, enemies) {
   } else if (k === 38) {
     // MINAS TIRITH WALL TREBUCHET: colossal high-arc 3D tumbling limestone boulder with realistic siege scatter!
     // Accurate against huge siege engines, monsters & buildings, noticeably inaccurate against small nimble troops.
-    u.cd = 5.6
+    u.cd = 3.2
     const fy = u.y + terrainOffset(u) - 52
     const shotDist = dist(u, target)
     const dur = clamp(shotDist / 430, .58, 1.24)
@@ -1659,7 +1663,7 @@ const groundBaseCols = Math.ceil(MW / groundTilePixels), groundBaseRows = Math.c
 const groundBaseTotal = groundBaseCols * groundBaseRows
 const groundBaseD1 = new Array(groundBaseTotal)
 let groundMip05 = null, groundMip025 = null
-let groundPrebakeIdx = 0, groundPrebakeDone = false, groundPending = false, _worldLoading = true, _awaitingStartMenu = true, startSelectedMode = 'mordor'
+let groundPrebakeIdx = 0, groundPrebakeDone = false, groundPending = false, _worldLoading = true, _awaitingStartMenu = true, startSelectedMode = 'mordor', startSelectedScenario = 'standard'
 const GROUND_MASK_W = 72, GROUND_MASK_H = 40
 let groundBiomeBits = null, groundRoadCache = null
 
@@ -2194,7 +2198,24 @@ function setStartMenuReady(ready) {
   if (!btn) return
   btn.disabled = !ready
   btn.classList.toggle('ready', !!ready)
-  btn.textContent = ready ? '⚔  Begin Battle' : 'Preparing Battlefield…'
+  btn.textContent = ready
+    ? (startSelectedScenario === 'midbattle' ? '⚔  Enter the Siege' : '⚔  Begin Battle')
+    : 'Preparing Battlefield…'
+}
+
+function syncStartMenuScenario() {
+  const ldr = $('loader')
+  if (!ldr) return
+  for (const b of ldr.querySelectorAll('[data-start-scenario]')) {
+    b.classList.toggle('active', b.dataset.startScenario === startSelectedScenario)
+  }
+  const scHint = $('startScenarioHint')
+  if (scHint) {
+    scHint.textContent = startSelectedScenario === 'midbattle'
+      ? 'Pelennor Fields arrayed for war · All ramparts armed · GROND & 16 Mûmakil · Balrog disabled'
+      : 'Standard campaign start · Cross the Anduin & build up your stronghold'
+  }
+  setStartMenuReady(groundPrebakeDone)
 }
 
 function syncStartMenuMode() {
@@ -2247,6 +2268,13 @@ function initStartMenu() {
       syncStartMenuMode()
     }
   }
+  for (const b of ldr.querySelectorAll('[data-start-scenario]')) {
+    b.onclick = () => {
+      startSelectedScenario = b.dataset.startScenario || 'standard'
+      if (typeof SFX !== 'undefined') SFX.ui('click')
+      syncStartMenuScenario()
+    }
+  }
   for (const b of ldr.querySelectorAll('[data-diff]')) {
     b.onclick = () => {
       if (typeof setAIDifficulty === 'function') setAIDifficulty(b.dataset.diff, true)
@@ -2258,10 +2286,11 @@ function initStartMenu() {
     btn.onclick = () => {
       if (!groundPrebakeDone) return
       if (typeof SFX !== 'undefined') SFX.ui('click')
-      startMatch(startSelectedMode, { fade: true })
+      startMatch(startSelectedMode, { fade: true, midBattle: startSelectedScenario === 'midbattle' })
     }
   }
   syncStartMenuMode()
+  syncStartMenuScenario()
   setStartMenuReady(groundPrebakeDone)
 }
 
@@ -3855,7 +3884,7 @@ function addUpgradeAndHeroCards(btn, hq, side) {
       else train(hk, hq, side)
     }, D[hk][0] + ' · ' + info.powerName + ' (' + info.passive + ')', 'card hero' + (!unlocked ? ' locked' : ''), !unlocked || inQ)
   }
-  // Gondor Level 4 single button: Ride of the Rohirrim (Éomer, Éowyn & 6 Riders of Rohan in northern grassland!)
+  // Gondor Level 4 single button: Ride of the Rohirrim (Éomer, Éowyn & 22 Riders of Rohan in northern grassland!)
   if (side === 'gondor' && typeof summonRohirrim === 'function') {
     const rohLeader = rohirrimAlive()
     const rohUnlocked = lvl >= 4 || !!rohLeader
@@ -3865,7 +3894,7 @@ function addUpgradeAndHeroCards(btn, hq, side) {
         const riders = units.filter(v => (v.k === 42 || v.k === 43 || v.k === 20) && v.h > 0)
         cam = { x: rohLeader.x, y: rohLeader.y }; sel = riders.length ? riders : [rohLeader]; view()
       } else summonRohirrim()
-    }, 'Ride of the Rohirrim (Lv 4) · Summons Éomer, Éowyn & 6 Riders of Rohan in the Northern Pelennor Grasslands!', 'card hero' + (!rohUnlocked ? ' locked' : ''), !rohUnlocked)
+    }, 'Ride of the Rohirrim (Lv 4) · Summons Éomer, Éowyn & 22 Riders of Rohan in the Northern Pelennor Grasslands!', 'card hero' + (!rohUnlocked ? ' locked' : ''), !rohUnlocked)
     // Gondor Level 5 + 12:00 Black Ships status / locate card (Aragorn & 3 Army of the Dead clusters — not trainable!)
     const aragornAlive = units.find(v => v.k === 33 && v.h > 0)
     const shipSailing = typeof blackShip !== 'undefined' && blackShip && !blackShip.moored
@@ -3988,7 +4017,7 @@ function panel() {
     + '<div class="modeGrid">' + modes.map(([id, title, desc]) => '<button data-mode="' + id + '" class="' + (matchMode === id ? 'active' : '') + '"><strong>' + title + '</strong>' + desc + '</button>').join('') + '</div>'
     + diffHtml
     + (end ? '' : '<p><b>Controls:</b> Drag to pan · Click to select · Double-click troop for nearby group · Shift-drag box select · Right-click to move, attack, board Mûmakil, gather Iron or fortify Barges · <b>[Q]</b> Hero Power / Tower Volley · <b>[V]</b> Formation · <b>[E]/[R]</b> Mûmakil Deploy / Board · <b>[Tab]</b> 2P Switch · <b>[M]</b> Mute · <b>[Home]</b> HQ · <b>[Space]</b> Pause.</p>')
-    + (end ? '' : '<button id="resume">Resume</button>') + '<button id="reset">Restart current mode</button>'
+    + (end ? '' : '<button id="resume">Resume</button>') + '<button id="reset">Restart current mode</button><button id="startMidBattle">Start in Middle of Battle</button>'
   dlg.showModal()
   for (const b of dlg.querySelectorAll('[data-mode]')) b.onclick = () => startMatch(b.dataset.mode)
   for (const b of dlg.querySelectorAll('[data-diff]')) b.onclick = () => {
@@ -3997,6 +4026,7 @@ function panel() {
   }
   if (!end) $('resume').onclick = closePanel
   $('reset').onclick = () => startMatch(matchMode)
+  $('startMidBattle').onclick = () => startMatch(matchMode, { midBattle: true })
 }
 function closePanel() { if (!end) { $('panel').close(); paused = false } }
 $('panel').oncancel = e => { e.preventDefault(); closePanel() }
@@ -4587,6 +4617,8 @@ function activateOneRingScenario() {
   // Dramatic wide-shot Pelennor Fields panorama showing Minas Tirith ramparts, Grond corridor & rear Mûmakil!
   cam = { x: MT.x + 920, y: MT.y + 440 }
   zoom = 0.58
+  eco.mordor.cam = { ...cam }; eco.mordor.zoom = zoom
+  eco.gondor.cam = { ...cam }; eco.gondor.zoom = zoom
   sel = []
   if (typeof heroFX !== 'undefined') {
     heroFX.push({ type: 'ring', x: gateP.x, y: gateP.y, r: 320, color: '#ffe082', start: t, dur: 1.5 })

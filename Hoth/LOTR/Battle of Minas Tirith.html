@@ -151,7 +151,7 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
 #loader.versusTheme{background:radial-gradient(circle at 50% 34%,#2a2018 0%,#121319 56%,#07080c 100%)}
 #loader.done{opacity:0;pointer-events:none}
 #loader[hidden]{display:none}
-.startCard{width:min(710px,95vw);max-height:94dvh;overflow-y:auto;padding:22px 26px 20px;border-radius:6px;background:linear-gradient(155deg,#241515f5,#110a0cf8 68%,#170d0ef8);border:1px solid #a85b3b;box-shadow:0 22px 60px #000c,0 0 42px #ff5a1c1e,inset 0 1px 0 #ffbf7828;display:flex;flex-direction:column;gap:16px}
+.startCard{width:min(710px,95vw);max-height:94dvh;overflow-y:auto;padding:18px 24px 17px;border-radius:6px;background:linear-gradient(155deg,#241515f5,#110a0cf8 68%,#170d0ef8);border:1px solid #a85b3b;box-shadow:0 22px 60px #000c,0 0 42px #ff5a1c1e,inset 0 1px 0 #ffbf7828;display:flex;flex-direction:column;gap:13px}
 #loader.gondorTheme .startCard{background:linear-gradient(155deg,#182839f5,#0d1622f8 68%,#101b28f8);border-color:#9b885b;box-shadow:0 22px 60px #000c,0 0 42px #6cb8ff1c,inset 0 1px 0 #e6d0962a}
 #loader.versusTheme .startCard{background:linear-gradient(155deg,#201d22f5,#101218f8 68%,#181415f8);border-color:#9e8152;box-shadow:0 22px 60px #000c,0 0 42px #e6b86a1a,inset 0 1px 0 #f2d49624}
 .startHead{display:flex;align-items:center;gap:15px;padding-bottom:13px;border-bottom:1px solid #ffffff1c}
@@ -179,6 +179,19 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
 #loader.gondorTheme .startModeGrid button strong{color:#f5e2b0}
 .startModeGrid button span{display:block;font-size:11.3px;color:#cbbba8}
 #loader.gondorTheme .startModeGrid button span{color:#b8cbda}
+.startScenarioGrid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+.startScenarioGrid button{margin:0;padding:10px 11px 9px;text-align:left;background:#190f10d8;border:1px solid #5c3a32;border-radius:4px;color:#f4e9d6;line-height:1.34;transition:border-color .16s,background .16s,transform .12s,box-shadow .16s}
+#loader.gondorTheme .startScenarioGrid button{background:#12202ed8;border-color:#44596d}
+.startScenarioGrid button:hover{border-color:#e8ab62;background:#2e1a18;transform:translateY(-1px)}
+#loader.gondorTheme .startScenarioGrid button:hover{border-color:#e6c478;background:#1c3145}
+.startScenarioGrid button.active{border-color:#ff9b4e;background:linear-gradient(160deg,#4a2018,#261110);box-shadow:0 0 16px #ff6e2438,inset 0 0 0 1px #ffb46e44}
+#loader.gondorTheme .startScenarioGrid button.active{border-color:#e8c77b;background:linear-gradient(160deg,#213c54,#132434);box-shadow:0 0 16px #78c6ff32,inset 0 0 0 1px #f0d48a44}
+.startScenarioGrid button.active[data-start-scenario="midbattle"]{border-color:#ff6a2b;background:linear-gradient(160deg,#521b12,#260e0c);box-shadow:0 0 18px #ff541848,inset 0 0 0 1px #ffab5e48}
+.startScenarioGrid button strong{display:block;font:bold 13.5px Georgia,serif;color:#ffdca2;margin-bottom:2px;letter-spacing:.3px}
+#loader.gondorTheme .startScenarioGrid button strong{color:#f5e2b0}
+.startScenarioGrid button span.scDesc{display:block;font-size:11.2px;color:#cbbba8}
+#loader.gondorTheme .startScenarioGrid button span.scDesc{color:#b8cbda}
+.epicBadge{display:inline-block;margin-left:5px;padding:1px 5px;border-radius:2px;background:linear-gradient(90deg,#ff6a24,#ffb844);color:#1a0a06;font:bold 8.5px Arial;letter-spacing:.6px;text-transform:uppercase;vertical-align:middle}
 .startDiffGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .startDiffGrid button{margin:0;padding:9px 9px 8px;text-align:left;background:#170e10d8;border:1px solid #523834;border-radius:4px;color:#f4e9d6;line-height:1.3;position:relative;transition:border-color .16s,background .16s,transform .12s,box-shadow .16s}
 #loader.gondorTheme .startDiffGrid button{background:#111d2ad8;border-color:#3d5062}
@@ -210,7 +223,7 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
 #loader.gondorTheme #startBattleBtn.ready:hover{background:linear-gradient(180deg,#366d9b,#1f4464);border-color:#ffebb0}
 @media(max-width:1120px){#modeSwitch button{padding:4px 6px;font-size:10px}}
 @media(max-width:970px){#portrait,header small{display:none}footer{gap:10px;padding:8px}#map{width:165px}#info{width:165px}section{padding-left:10px}header{gap:6px;padding:6px}#stock{gap:12px}}
-@media(max-width:720px){body{--dock:138px}h1,#time,#info label,#details,header>svg,#modeSwitch{display:none}#stock b{font-size:14px;gap:2px}#stock svg{width:18px}#map{position:absolute;right:8px;top:-100px;width:130px;height:90px}#zoom{bottom:calc(var(--dock) + 109px);right:8px}aside{left:8px;top:69px;padding:6px 10px}aside h2,#info h2{font-size:16px}#info{width:26%}button.card{min-width:74px;width:82px;font-size:11px}.card :is(img,canvas){height:40px}#actions{overflow:auto;gap:4px}section{min-width:0}#notice{bottom:calc(var(--dock) + 105px)}.startModeGrid{grid-template-columns:1fr}.startDiffGrid,.diffGrid{grid-template-columns:repeat(2,1fr)}.startCard{padding:16px 15px}}
+@media(max-width:720px){body{--dock:138px}h1,#time,#info label,#details,header>svg,#modeSwitch{display:none}#stock b{font-size:14px;gap:2px}#stock svg{width:18px}#map{position:absolute;right:8px;top:-100px;width:130px;height:90px}#zoom{bottom:calc(var(--dock) + 109px);right:8px}aside{left:8px;top:69px;padding:6px 10px}aside h2,#info h2{font-size:16px}#info{width:26%}button.card{min-width:74px;width:82px;font-size:11px}.card :is(img,canvas){height:40px}#actions{overflow:auto;gap:4px}section{min-width:0}#notice{bottom:calc(var(--dock) + 105px)}.startModeGrid,.startScenarioGrid{grid-template-columns:1fr}.startDiffGrid,.diffGrid{grid-template-columns:repeat(2,1fr)}.startCard{padding:16px 15px}}
 @media(max-width:540px){#trade{padding:14px}#routes article{grid-template-columns:60px 1fr 74px;gap:8px;padding:9px 0}#routes h3{font-size:16px}.modeGrid,.scoreStats,.scoreVersus{grid-template-columns:1fr}}
 </style>
 <canvas id="field"></canvas>
@@ -285,6 +298,23 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
         <button type="button" data-start-mode="versus">
           <strong>2P Human Battle</strong>
           <span>Two commanders · Sauron vs Gondor (switch with Tab)</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="startSec">
+      <div class="startSecHead">
+        <small>Battle Scenario</small>
+        <span id="startScenarioHint">Standard campaign start · Cross the Anduin &amp; build up your stronghold</span>
+      </div>
+      <div class="startScenarioGrid" role="group" aria-label="Choose battle start scenario">
+        <button type="button" data-start-scenario="standard" class="active">
+          <strong>Full Siege Campaign</strong>
+          <span class="scDesc">Start from the River Anduin landings &amp; build up your base, walls &amp; army</span>
+        </button>
+        <button type="button" data-start-scenario="midbattle">
+          <strong>Middle of the Battle <span class="epicBadge">Siege</span></strong>
+          <span class="scDesc">Jump straight into Pelennor Fields · All walls &amp; trebuchets armed, GROND, 12 Siege Towers &amp; 16 Mûmakil (Balrog disabled)</span>
         </button>
       </div>
     </div>
@@ -1255,12 +1285,16 @@ function startMatch(newMode, opts) {
   if ($('panel')?.open) $('panel').close()
   if (typeof board !== 'undefined' && board?.open) board.close()
   setupBattlefield(newMode)
-  const diffLabel = typeof aiDiffCfg === 'function' ? aiDiffCfg().label + ' AI' : 'Normal AI'
-  say(newMode === 'mordor'
-    ? '1P Armies of Sauron (' + diffLabel + ') · War Barges crossing the River Anduin into Osgiliath — fortify your War Camp!'
-    : newMode === 'gondor'
-      ? '1P Gondor & Rohan (' + diffLabel + ') · Build Barracks, Archery Range & Stables across the levels of Minas Tirith!'
-      : '2P Human Battle · Sauron vs Gondor · Press Tab to switch commander')
+  if (opts?.midBattle) {
+    activateOneRingScenario()
+  } else {
+    const diffLabel = typeof aiDiffCfg === 'function' ? aiDiffCfg().label + ' AI' : 'Normal AI'
+    say(newMode === 'mordor'
+      ? '1P Armies of Sauron (' + diffLabel + ') · War Barges crossing the River Anduin into Osgiliath — fortify your War Camp!'
+      : newMode === 'gondor'
+        ? '1P Gondor & Rohan (' + diffLabel + ') · Build Barracks, Archery Range & Stables across the levels of Minas Tirith!'
+        : '2P Human Battle · Sauron vs Gondor · Press Tab to switch commander')
+  }
   if (typeof draw === 'function' && W) draw()
 }
 
@@ -2117,7 +2151,7 @@ function performUnitAttack(u, target, friends, enemies) {
   } else if (k === 38) {
     // MINAS TIRITH WALL TREBUCHET: colossal high-arc 3D tumbling limestone boulder with realistic siege scatter!
     // Accurate against huge siege engines, monsters & buildings, noticeably inaccurate against small nimble troops.
-    u.cd = 5.6
+    u.cd = 3.2
     const fy = u.y + terrainOffset(u) - 52
     const shotDist = dist(u, target)
     const dur = clamp(shotDist / 430, .58, 1.24)
@@ -2406,7 +2440,7 @@ const groundBaseCols = Math.ceil(MW / groundTilePixels), groundBaseRows = Math.c
 const groundBaseTotal = groundBaseCols * groundBaseRows
 const groundBaseD1 = new Array(groundBaseTotal)
 let groundMip05 = null, groundMip025 = null
-let groundPrebakeIdx = 0, groundPrebakeDone = false, groundPending = false, _worldLoading = true, _awaitingStartMenu = true, startSelectedMode = 'mordor'
+let groundPrebakeIdx = 0, groundPrebakeDone = false, groundPending = false, _worldLoading = true, _awaitingStartMenu = true, startSelectedMode = 'mordor', startSelectedScenario = 'standard'
 const GROUND_MASK_W = 72, GROUND_MASK_H = 40
 let groundBiomeBits = null, groundRoadCache = null
 
@@ -2941,7 +2975,24 @@ function setStartMenuReady(ready) {
   if (!btn) return
   btn.disabled = !ready
   btn.classList.toggle('ready', !!ready)
-  btn.textContent = ready ? '⚔  Begin Battle' : 'Preparing Battlefield…'
+  btn.textContent = ready
+    ? (startSelectedScenario === 'midbattle' ? '⚔  Enter the Siege' : '⚔  Begin Battle')
+    : 'Preparing Battlefield…'
+}
+
+function syncStartMenuScenario() {
+  const ldr = $('loader')
+  if (!ldr) return
+  for (const b of ldr.querySelectorAll('[data-start-scenario]')) {
+    b.classList.toggle('active', b.dataset.startScenario === startSelectedScenario)
+  }
+  const scHint = $('startScenarioHint')
+  if (scHint) {
+    scHint.textContent = startSelectedScenario === 'midbattle'
+      ? 'Pelennor Fields arrayed for war · All ramparts armed · GROND & 16 Mûmakil · Balrog disabled'
+      : 'Standard campaign start · Cross the Anduin & build up your stronghold'
+  }
+  setStartMenuReady(groundPrebakeDone)
 }
 
 function syncStartMenuMode() {
@@ -2994,6 +3045,13 @@ function initStartMenu() {
       syncStartMenuMode()
     }
   }
+  for (const b of ldr.querySelectorAll('[data-start-scenario]')) {
+    b.onclick = () => {
+      startSelectedScenario = b.dataset.startScenario || 'standard'
+      if (typeof SFX !== 'undefined') SFX.ui('click')
+      syncStartMenuScenario()
+    }
+  }
   for (const b of ldr.querySelectorAll('[data-diff]')) {
     b.onclick = () => {
       if (typeof setAIDifficulty === 'function') setAIDifficulty(b.dataset.diff, true)
@@ -3005,10 +3063,11 @@ function initStartMenu() {
     btn.onclick = () => {
       if (!groundPrebakeDone) return
       if (typeof SFX !== 'undefined') SFX.ui('click')
-      startMatch(startSelectedMode, { fade: true })
+      startMatch(startSelectedMode, { fade: true, midBattle: startSelectedScenario === 'midbattle' })
     }
   }
   syncStartMenuMode()
+  syncStartMenuScenario()
   setStartMenuReady(groundPrebakeDone)
 }
 
@@ -4602,7 +4661,7 @@ function addUpgradeAndHeroCards(btn, hq, side) {
       else train(hk, hq, side)
     }, D[hk][0] + ' · ' + info.powerName + ' (' + info.passive + ')', 'card hero' + (!unlocked ? ' locked' : ''), !unlocked || inQ)
   }
-  // Gondor Level 4 single button: Ride of the Rohirrim (Éomer, Éowyn & 6 Riders of Rohan in northern grassland!)
+  // Gondor Level 4 single button: Ride of the Rohirrim (Éomer, Éowyn & 22 Riders of Rohan in northern grassland!)
   if (side === 'gondor' && typeof summonRohirrim === 'function') {
     const rohLeader = rohirrimAlive()
     const rohUnlocked = lvl >= 4 || !!rohLeader
@@ -4612,7 +4671,7 @@ function addUpgradeAndHeroCards(btn, hq, side) {
         const riders = units.filter(v => (v.k === 42 || v.k === 43 || v.k === 20) && v.h > 0)
         cam = { x: rohLeader.x, y: rohLeader.y }; sel = riders.length ? riders : [rohLeader]; view()
       } else summonRohirrim()
-    }, 'Ride of the Rohirrim (Lv 4) · Summons Éomer, Éowyn & 6 Riders of Rohan in the Northern Pelennor Grasslands!', 'card hero' + (!rohUnlocked ? ' locked' : ''), !rohUnlocked)
+    }, 'Ride of the Rohirrim (Lv 4) · Summons Éomer, Éowyn & 22 Riders of Rohan in the Northern Pelennor Grasslands!', 'card hero' + (!rohUnlocked ? ' locked' : ''), !rohUnlocked)
     // Gondor Level 5 + 12:00 Black Ships status / locate card (Aragorn & 3 Army of the Dead clusters — not trainable!)
     const aragornAlive = units.find(v => v.k === 33 && v.h > 0)
     const shipSailing = typeof blackShip !== 'undefined' && blackShip && !blackShip.moored
@@ -4735,7 +4794,7 @@ function panel() {
     + '<div class="modeGrid">' + modes.map(([id, title, desc]) => '<button data-mode="' + id + '" class="' + (matchMode === id ? 'active' : '') + '"><strong>' + title + '</strong>' + desc + '</button>').join('') + '</div>'
     + diffHtml
     + (end ? '' : '<p><b>Controls:</b> Drag to pan · Click to select · Double-click troop for nearby group · Shift-drag box select · Right-click to move, attack, board Mûmakil, gather Iron or fortify Barges · <b>[Q]</b> Hero Power / Tower Volley · <b>[V]</b> Formation · <b>[E]/[R]</b> Mûmakil Deploy / Board · <b>[Tab]</b> 2P Switch · <b>[M]</b> Mute · <b>[Home]</b> HQ · <b>[Space]</b> Pause.</p>')
-    + (end ? '' : '<button id="resume">Resume</button>') + '<button id="reset">Restart current mode</button>'
+    + (end ? '' : '<button id="resume">Resume</button>') + '<button id="reset">Restart current mode</button><button id="startMidBattle">Start in Middle of Battle</button>'
   dlg.showModal()
   for (const b of dlg.querySelectorAll('[data-mode]')) b.onclick = () => startMatch(b.dataset.mode)
   for (const b of dlg.querySelectorAll('[data-diff]')) b.onclick = () => {
@@ -4744,6 +4803,7 @@ function panel() {
   }
   if (!end) $('resume').onclick = closePanel
   $('reset').onclick = () => startMatch(matchMode)
+  $('startMidBattle').onclick = () => startMatch(matchMode, { midBattle: true })
 }
 function closePanel() { if (!end) { $('panel').close(); paused = false } }
 $('panel').oncancel = e => { e.preventDefault(); closePanel() }
@@ -5334,6 +5394,8 @@ function activateOneRingScenario() {
   // Dramatic wide-shot Pelennor Fields panorama showing Minas Tirith ramparts, Grond corridor & rear Mûmakil!
   cam = { x: MT.x + 920, y: MT.y + 440 }
   zoom = 0.58
+  eco.mordor.cam = { ...cam }; eco.mordor.zoom = zoom
+  eco.gondor.cam = { ...cam }; eco.gondor.zoom = zoom
   sel = []
   if (typeof heroFX !== 'undefined') {
     heroFX.push({ type: 'ring', x: gateP.x, y: gateP.y, r: 320, color: '#ffe082', start: t, dur: 1.5 })
@@ -13908,35 +13970,54 @@ function summonRohirrim(silent = false) {
   // Sweep out of the Northern Pelennor Grasslands (between Mindolluin & River Anduin, above north road)
   const center = ROHIRRIM_SPAWN
   const formation = [
-    [42,    0,   15], // Éomer leading the vanguard!
-    [43,  -88,  -24], // Éowyn riding at his left flank!
-    [20, -170,  -62],
-    [20,   98,  -36],
-    [20, -242, -108],
-    [20,  182,  -84],
-    [20,  -52,  -98],
-    [20,   58,  -92]
+    // Vanguard spearhead: Éomer, Éowyn & 6 front-rank Éored captains
+    [42,    0,   24], // Éomer leading the vanguard!
+    [43,  -78,   -6], // Éowyn riding at his left flank!
+    [20,   82,   -4],
+    [20, -158,  -28],
+    [20,  164,  -26],
+    [20, -238,  -52],
+    [20,  244,  -48],
+    [20,  -38,  -56],
+    // Second sweeping cavalry rank (8 Riders of Rohan)
+    [20,   42,  -58],
+    [20, -118,  -78],
+    [20,  122,  -76],
+    [20, -200,  -98],
+    [20,  204,  -96],
+    [20, -282, -116],
+    [20,  286, -112],
+    [20, -356, -134],
+    // Third thunderous wing rank (8 Riders of Rohan)
+    [20,  -76, -128],
+    [20,    6, -124],
+    [20,   86, -128],
+    [20, -162, -148],
+    [20,  168, -146],
+    [20, -246, -166],
+    [20,  250, -162],
+    [20,  334, -148]
   ]
   const spawned = []
   const enemyTarget = nearest(center, units.filter(v => v.enemy && v.h > 0), 5000)
   const chargePt = enemyTarget ? { x: enemyTarget.x, y: enemyTarget.y } : { x: 3760, y: 1480 }
   const chargeAng = Math.atan2(chargePt.y - center.y, chargePt.x - center.x)
   for (const [uk, ox, oy] of formation) {
-    const p = accessible({ x: center.x + ox, y: center.y + oy })
+    const p = accessibleWestBank({ x: clamp(center.x + ox, 120, MW - 120), y: clamp(center.y + oy, 90, MH - 120) })
     const u = add(uk, p.x, p.y)
     u.facing = chargeAng
     u.chargeReady = true
     u.frenzyUntil = t + 8.0
-    u.goal = { x: clamp(chargePt.x + ox * .55, 80, MW - 80), y: clamp(chargePt.y + oy * .55, 80, MH - 80) }
+    u.goal = accessibleWestBank({ x: clamp(chargePt.x + ox * .48, 80, MW - 80), y: clamp(chargePt.y + oy * .48, 80, MH - 80) })
     spawned.push(u)
   }
-  heroFX.push({ type: 'ring', x: center.x, y: center.y, r: 245, color: '#ffd154', start: t, dur: 1.55 })
-  heroFX.push({ type: 'forceWave', x: center.x, y: center.y, r: 195, color: '#ffe58c', start: t, dur: 1.15 })
+  heroFX.push({ type: 'ring', x: center.x, y: center.y, r: 340, color: '#ffd154', start: t, dur: 1.65 })
+  heroFX.push({ type: 'forceWave', x: center.x, y: center.y, r: 270, color: '#ffe58c', start: t, dur: 1.25 })
   if (typeof SFX !== 'undefined') SFX.rohirrimHorn(center.x, center.y)
   if (!silent && activeSide === 'gondor') {
-    say('The Horns of Rohan! Éomer, Éowyn & the Riders of Rohan ride from the northern Pelennor!')
+    say('The Horns of Rohan! Éomer, Éowyn & 22 Riders of Rohan thunder across the Pelennor!')
     sel = spawned.slice()
-    cam = { x: center.x, y: center.y + 60 }; view()
+    cam = { x: center.x, y: center.y + 40 }; view()
   }
   cache = ''
   return true

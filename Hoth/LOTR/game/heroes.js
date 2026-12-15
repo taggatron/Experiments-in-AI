@@ -191,35 +191,54 @@ function summonRohirrim(silent = false) {
   // Sweep out of the Northern Pelennor Grasslands (between Mindolluin & River Anduin, above north road)
   const center = ROHIRRIM_SPAWN
   const formation = [
-    [42,    0,   15], // Éomer leading the vanguard!
-    [43,  -88,  -24], // Éowyn riding at his left flank!
-    [20, -170,  -62],
-    [20,   98,  -36],
-    [20, -242, -108],
-    [20,  182,  -84],
-    [20,  -52,  -98],
-    [20,   58,  -92]
+    // Vanguard spearhead: Éomer, Éowyn & 6 front-rank Éored captains
+    [42,    0,   24], // Éomer leading the vanguard!
+    [43,  -78,   -6], // Éowyn riding at his left flank!
+    [20,   82,   -4],
+    [20, -158,  -28],
+    [20,  164,  -26],
+    [20, -238,  -52],
+    [20,  244,  -48],
+    [20,  -38,  -56],
+    // Second sweeping cavalry rank (8 Riders of Rohan)
+    [20,   42,  -58],
+    [20, -118,  -78],
+    [20,  122,  -76],
+    [20, -200,  -98],
+    [20,  204,  -96],
+    [20, -282, -116],
+    [20,  286, -112],
+    [20, -356, -134],
+    // Third thunderous wing rank (8 Riders of Rohan)
+    [20,  -76, -128],
+    [20,    6, -124],
+    [20,   86, -128],
+    [20, -162, -148],
+    [20,  168, -146],
+    [20, -246, -166],
+    [20,  250, -162],
+    [20,  334, -148]
   ]
   const spawned = []
   const enemyTarget = nearest(center, units.filter(v => v.enemy && v.h > 0), 5000)
   const chargePt = enemyTarget ? { x: enemyTarget.x, y: enemyTarget.y } : { x: 3760, y: 1480 }
   const chargeAng = Math.atan2(chargePt.y - center.y, chargePt.x - center.x)
   for (const [uk, ox, oy] of formation) {
-    const p = accessible({ x: center.x + ox, y: center.y + oy })
+    const p = accessibleWestBank({ x: clamp(center.x + ox, 120, MW - 120), y: clamp(center.y + oy, 90, MH - 120) })
     const u = add(uk, p.x, p.y)
     u.facing = chargeAng
     u.chargeReady = true
     u.frenzyUntil = t + 8.0
-    u.goal = { x: clamp(chargePt.x + ox * .55, 80, MW - 80), y: clamp(chargePt.y + oy * .55, 80, MH - 80) }
+    u.goal = accessibleWestBank({ x: clamp(chargePt.x + ox * .48, 80, MW - 80), y: clamp(chargePt.y + oy * .48, 80, MH - 80) })
     spawned.push(u)
   }
-  heroFX.push({ type: 'ring', x: center.x, y: center.y, r: 245, color: '#ffd154', start: t, dur: 1.55 })
-  heroFX.push({ type: 'forceWave', x: center.x, y: center.y, r: 195, color: '#ffe58c', start: t, dur: 1.15 })
+  heroFX.push({ type: 'ring', x: center.x, y: center.y, r: 340, color: '#ffd154', start: t, dur: 1.65 })
+  heroFX.push({ type: 'forceWave', x: center.x, y: center.y, r: 270, color: '#ffe58c', start: t, dur: 1.25 })
   if (typeof SFX !== 'undefined') SFX.rohirrimHorn(center.x, center.y)
   if (!silent && activeSide === 'gondor') {
-    say('The Horns of Rohan! Éomer, Éowyn & the Riders of Rohan ride from the northern Pelennor!')
+    say('The Horns of Rohan! Éomer, Éowyn & 22 Riders of Rohan thunder across the Pelennor!')
     sel = spawned.slice()
-    cam = { x: center.x, y: center.y + 60 }; view()
+    cam = { x: center.x, y: center.y + 40 }; view()
   }
   cache = ''
   return true
