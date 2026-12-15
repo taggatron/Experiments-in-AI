@@ -581,7 +581,7 @@ function cap(side = activeSide) {
     const bar = units.filter(u => u.k === 3 && !u.build && u.h > 0).length
     const arc = units.filter(u => u.k === 4 && !u.build && u.h > 0).length
     const stb = units.filter(u => u.k === 5 && !u.build && u.h > 0).length
-    const rohBonus = eco.gondor.rohirrimSummoned ? 150 : 0
+    const rohBonus = eco.gondor.rohirrimSummoned ? 200 : 0
     return 54 + gates * 10 + bar * 16 + arc * 12 + stb * 14 + lvlBonus + rohBonus
   }
   const hasCamp = units.some(u => u.k === 10 && !u.build && u.h > 0)
@@ -3362,7 +3362,7 @@ function hud() {
   const owned = u && isOwned(u, side)
   const chainSig = BARGE_CHAIN.map(ck => units.some(v => v.k === ck && !v.build && v.h > 0) ? 1 : 0).join('') + (mordorChasm() ? '1' : '0')
   const goodSig = [3, 4, 5, 6, 7].map(gk => hasGoodBuilding(gk) ? 1 : 0).join('')
-  const heroSig = [31, 32, 33, 34, 35, 36, 41, 42, 43, 44].map(hk => units.some(v => v.k === hk && v.h > 0) ? 1 : 0).join('') + (eco.gondor.blackShipsTriggered ? 'B' : eco.gondor.baseLevel >= 5 ? String(Math.floor(t)) : '0') + (typeof blackShip !== 'undefined' && blackShip ? (blackShip.moored ? 'M' : blackShip.revealed ? 'R' : 'S') : '')
+  const heroSig = [31, 32, 33, 34, 35, 36, 41, 42, 43, 44].map(hk => units.some(v => v.k === hk && v.h > 0) ? 1 : 0).join('') + (eco.gondor.rohirrimSummoned ? 'R' : '0') + (eco.gondor.blackShipsTriggered ? 'B' : eco.gondor.baseLevel >= 5 ? String(Math.floor(t)) : '0') + (typeof blackShip !== 'undefined' && blackShip ? (blackShip.moored ? 'M' : blackShip.revealed ? 'R' : 'S') : '')
   const pCd = u && isHero(u) ? heroReady(u) : 0
   const cargoSig = u?.k === 28 ? ((u.cargo?.length || 0) * 100 + (u.mumakCharge ? 99 : (typeof mumakChargeReady === 'function' ? mumakChargeReady(u) : 0))) : u?.k === 45 ? ((u.siegeCrew?.length || 0) * 10 + (u.dockedWallId ? 1 : 0)) : u?.k === 35 ? (u.mountedFellbeast ? 2 : 1) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0) + (typeof adjacentOpenArchSlot === 'function' && adjacentOpenArchSlot(u.wallSlotId) ? 1000 : 0)) : u?.mountedWallId ? 99 : 0
   const twSig = (u?.k === 2 || u?.k === 14) ? (u.rapidUntil > t ? 'A' : (u.rapidCd || 0) > t ? Math.ceil(u.rapidCd - t) : 'R') : ''
@@ -3886,17 +3886,22 @@ function addUpgradeAndHeroCards(btn, hq, side) {
       else train(hk, hq, side)
     }, D[hk][0] + ' · ' + info.powerName + ' (' + info.passive + ')', 'card hero' + (!unlocked ? ' locked' : ''), !unlocked || inQ)
   }
-  // Gondor Level 4 single button: Ride of the Rohirrim (Éomer, Éowyn & 22 Riders of Rohan in northern grassland!)
+  // Gondor Level 4 single button: One-time 200-Rider Ride of the Rohirrim (subsequent respawns summon Éomer & Éowyn at the Citadel!)
   if (side === 'gondor' && typeof summonRohirrim === 'function') {
     const rohLeader = rohirrimAlive()
+    const rohUsed = !!eco.gondor.rohirrimSummoned
     const rohUnlocked = lvl >= 4 || !!rohLeader
+    const rohLabel = rohUsed && !rohLeader ? 'Éomer & Éowyn' : 'Rohirrim'
     const rohStatus = rohLeader ? 'Active · Locate' : lvl < 4 ? 'Needs Lv 4' : '◉ ' + ROHIRRIM_COST.gold + ' &nbsp; ◈ ' + ROHIRRIM_COST.iron
-    btn('<span class="badge">Lv 4</span><img alt="" data-unit="42" src="' + art[42].src + '">Rohirrim<span>' + rohStatus + '</span>', () => {
+    const rohTitle = rohUsed
+      ? 'Respawn Éomer & Éowyn at the Citadel of Minas Tirith (the 200-Rider host only spawns once per match)'
+      : 'Ride of the Rohirrim (Lv 4 · Once per match) · Summons Éomer, Éowyn & 200 Riders of Rohan in the Northern Pelennor Grasslands!'
+    btn('<span class="badge">Lv 4</span><img alt="" data-unit="42" src="' + art[42].src + '">' + rohLabel + '<span>' + rohStatus + '</span>', () => {
       if (rohLeader) {
         const riders = units.filter(v => (v.k === 42 || v.k === 43 || v.k === 20) && v.h > 0)
         cam = { x: rohLeader.x, y: rohLeader.y }; sel = riders.length ? riders : [rohLeader]; view()
       } else summonRohirrim()
-    }, 'Ride of the Rohirrim (Lv 4) · Summons Éomer, Éowyn & 150 Riders of Rohan in the Northern Pelennor Grasslands!', 'card hero' + (!rohUnlocked ? ' locked' : ''), !rohUnlocked)
+    }, rohTitle, 'card hero' + (!rohUnlocked ? ' locked' : ''), !rohUnlocked)
     // Gondor Level 5 + 12:00 Black Ships status / locate card (Aragorn & 3 Army of the Dead clusters — not trainable!)
     const aragornAlive = units.find(v => v.k === 33 && v.h > 0)
     const shipSailing = typeof blackShip !== 'undefined' && blackShip && !blackShip.moored
@@ -4637,7 +4642,7 @@ function activateOneRingScenario() {
   if (typeof SFX !== 'undefined') { SFX.mumakil('charge', cam.x, cam.y); SFX.ui('upgrade', { side: activeSide }) }
   if (typeof view === 'function' && W) view()
   cache = ''
-  say('One Ring to Rule Them All! 150 Riders of Rohan & all Lv 1–4 Heroes ride · ' + (gondorFortressBoost > 1 ? 'Fortified White Walls · ' : '') + '12 Siege Towers · 16 Mûmakil · Balrog disabled!')
+  say('One Ring to Rule Them All! 200 Riders of Rohan & all Lv 1–4 Heroes ride · ' + (gondorFortressBoost > 1 ? 'Fortified White Walls · ' : '') + '12 Siege Towers · 16 Mûmakil · Balrog disabled!')
 }
 onkeydown = e => {
   if (_awaitingStartMenu) {

@@ -187,22 +187,45 @@ function summonRohirrim(silent = false, opts = null) {
   const lock = canSummonRohirrim('gondor')
   if (lock) { if (!silent && activeSide === 'gondor') say(lock); return false }
   if (!opts?.free && !paySide('gondor', ROHIRRIM_COST.gold, ROHIRRIM_COST.iron, silent)) return false
+
+  // Subsequent respawns after the one-time 200-Rider charge: ONLY Éomer & Éowyn emerge from the Citadel!
+  if (eco.gondor.rohirrimSummoned) {
+    const ct = typeof citadel === 'function' ? citadel() : base
+    const basePt = ct ? { x: ct.x + 56, y: ct.y + 42 } : { x: MT.x + 120, y: MT.y + 60 }
+    const pEomer = accessible({ x: basePt.x, y: basePt.y })
+    const pEowyn = accessible({ x: basePt.x + 34, y: basePt.y + 22 })
+    const eomer = add(42, pEomer.x, pEomer.y)
+    const eowyn = add(43, pEowyn.x, pEowyn.y)
+    eomer.facing = 0.56; eowyn.facing = 0.56
+    eomer.chargeReady = true; eowyn.chargeReady = true
+    heroFX.push({ type: 'ring', x: pEomer.x, y: pEomer.y, r: 140, color: '#ffd154', start: t, dur: 1.15 })
+    if (typeof SFX !== 'undefined') SFX.ui('hero_spawn', { side: 'gondor' })
+    if (!silent && activeSide === 'gondor') {
+      say('Éomer & Éowyn ride forth from the Citadel of Minas Tirith!')
+      sel = [eomer, eowyn]
+    }
+    cache = ''
+    return true
+  }
+
   eco.gondor.rohirrimSummoned = true
-  // Sweep out of the Northern Pelennor Grasslands (between Mindolluin & River Anduin, above north road)
-  // Colossal 6-rank golden cavalry host: Éomer, Éowyn & 150 Riders of Rohan (152 mounted warriors)!
-  const center = { x: 4280, y: 460 }
+  // ONE-TIME Ride of the Rohirrim sweeping out of the Northern Pelennor Grasslands!
+  // Colossal 8-rank golden cavalry host: Éomer, Éowyn & 200 Riders of Rohan (202 mounted warriors)!
+  const center = { x: 4280, y: 500 }
   const formation = [
     [42,    0,   42], // Éomer leading the spearhead!
     [43,  -56,   20]  // Éowyn riding right beside him!
   ]
-  // Build 6 sweeping cavalry ranks of 25 Riders of Rohan each (6 x 25 = 150!)
+  // Build 8 sweeping cavalry ranks of 25 Riders of Rohan each (8 x 25 = 200!)
   const ranks = [
-    { count: 25, yBase:  -12, xStep: 48, curve: 32 },
-    { count: 25, yBase:  -60, xStep: 48, curve: 36 },
-    { count: 25, yBase: -108, xStep: 48, curve: 40 },
-    { count: 25, yBase: -156, xStep: 48, curve: 44 },
-    { count: 25, yBase: -204, xStep: 48, curve: 48 },
-    { count: 25, yBase: -252, xStep: 48, curve: 52 }
+    { count: 25, yBase:  -10, xStep: 48, curve: 28 },
+    { count: 25, yBase:  -54, xStep: 48, curve: 32 },
+    { count: 25, yBase:  -98, xStep: 48, curve: 36 },
+    { count: 25, yBase: -142, xStep: 48, curve: 40 },
+    { count: 25, yBase: -186, xStep: 48, curve: 44 },
+    { count: 25, yBase: -230, xStep: 48, curve: 48 },
+    { count: 25, yBase: -274, xStep: 48, curve: 52 },
+    { count: 25, yBase: -318, xStep: 48, curve: 56 }
   ]
   for (const rk of ranks) {
     const half = (rk.count - 1) * 0.5
@@ -223,14 +246,14 @@ function summonRohirrim(silent = false, opts = null) {
     u.facing = chargeAng
     u.chargeReady = true
     u.frenzyUntil = t + 8.0
-    u.goal = accessibleWestBank({ x: clamp(chargePt.x + ox * .34, 80, MW - 80), y: clamp(chargePt.y + oy * .34, 80, MH - 80) })
+    u.goal = accessibleWestBank({ x: clamp(chargePt.x + ox * .32, 80, MW - 80), y: clamp(chargePt.y + oy * .32, 80, MH - 80) })
     spawned.push(u)
   }
-  heroFX.push({ type: 'ring', x: center.x, y: center.y, r: 540, color: '#ffd154', start: t, dur: 1.85 })
-  heroFX.push({ type: 'forceWave', x: center.x, y: center.y, r: 440, color: '#ffe58c', start: t, dur: 1.45 })
+  heroFX.push({ type: 'ring', x: center.x, y: center.y, r: 580, color: '#ffd154', start: t, dur: 1.85 })
+  heroFX.push({ type: 'forceWave', x: center.x, y: center.y, r: 470, color: '#ffe58c', start: t, dur: 1.45 })
   if (typeof SFX !== 'undefined') SFX.rohirrimHorn(center.x, center.y)
   if (!silent && activeSide === 'gondor') {
-    say('The Horns of Rohan! Éomer, Éowyn & 150 Riders of Rohan thunder across the Pelennor!')
+    say('The Horns of Rohan! Éomer, Éowyn & 200 Riders of Rohan thunder across the Pelennor!')
     sel = spawned.slice()
     cam = { x: center.x, y: center.y }; view()
   }
