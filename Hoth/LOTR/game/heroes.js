@@ -189,24 +189,26 @@ function summonRohirrim(silent = false, opts = null) {
   if (!opts?.free && !paySide('gondor', ROHIRRIM_COST.gold, ROHIRRIM_COST.iron, silent)) return false
   eco.gondor.rohirrimSummoned = true
   // Sweep out of the Northern Pelennor Grasslands (between Mindolluin & River Anduin, above north road)
-  // Colossal 4-rank golden wedge: Éomer, Éowyn & 50 Riders of Rohan (52 mounted warriors)!
-  const center = { x: 4380, y: 400 }
+  // Colossal 6-rank golden cavalry host: Éomer, Éowyn & 150 Riders of Rohan (152 mounted warriors)!
+  const center = { x: 4280, y: 460 }
   const formation = [
-    [42,    0,   32], // Éomer leading the spearhead!
-    [43,  -72,    8]  // Éowyn riding right beside him!
+    [42,    0,   42], // Éomer leading the spearhead!
+    [43,  -56,   20]  // Éowyn riding right beside him!
   ]
-  // Build 4 sweeping cavalry ranks totaling 50 Riders of Rohan (10 + 12 + 14 + 14 = 50!)
+  // Build 6 sweeping cavalry ranks of 25 Riders of Rohan each (6 x 25 = 150!)
   const ranks = [
-    { count: 10, yBase: -16, xStep: 72, curve: 18 },
-    { count: 12, yBase: -76, xStep: 72, curve: 22 },
-    { count: 14, yBase: -136, xStep: 70, curve: 26 },
-    { count: 14, yBase: -198, xStep: 70, curve: 30 }
+    { count: 25, yBase:  -12, xStep: 48, curve: 32 },
+    { count: 25, yBase:  -60, xStep: 48, curve: 36 },
+    { count: 25, yBase: -108, xStep: 48, curve: 40 },
+    { count: 25, yBase: -156, xStep: 48, curve: 44 },
+    { count: 25, yBase: -204, xStep: 48, curve: 48 },
+    { count: 25, yBase: -252, xStep: 48, curve: 52 }
   ]
   for (const rk of ranks) {
     const half = (rk.count - 1) * 0.5
     for (let i = 0; i < rk.count; i++) {
       const f = i - half
-      const ox = Math.round(f * rk.xStep + (rk.count % 2 === 0 ? 12 : 0))
+      const ox = Math.round(f * rk.xStep + ((i % 2) ? 6 : -6))
       const oy = Math.round(rk.yBase - Math.abs(f / Math.max(1, half)) * rk.curve)
       formation.push([20, ox, oy])
     }
@@ -221,16 +223,16 @@ function summonRohirrim(silent = false, opts = null) {
     u.facing = chargeAng
     u.chargeReady = true
     u.frenzyUntil = t + 8.0
-    u.goal = accessibleWestBank({ x: clamp(chargePt.x + ox * .38, 80, MW - 80), y: clamp(chargePt.y + oy * .38, 80, MH - 80) })
+    u.goal = accessibleWestBank({ x: clamp(chargePt.x + ox * .34, 80, MW - 80), y: clamp(chargePt.y + oy * .34, 80, MH - 80) })
     spawned.push(u)
   }
-  heroFX.push({ type: 'ring', x: center.x, y: center.y, r: 420, color: '#ffd154', start: t, dur: 1.75 })
-  heroFX.push({ type: 'forceWave', x: center.x, y: center.y, r: 340, color: '#ffe58c', start: t, dur: 1.35 })
+  heroFX.push({ type: 'ring', x: center.x, y: center.y, r: 540, color: '#ffd154', start: t, dur: 1.85 })
+  heroFX.push({ type: 'forceWave', x: center.x, y: center.y, r: 440, color: '#ffe58c', start: t, dur: 1.45 })
   if (typeof SFX !== 'undefined') SFX.rohirrimHorn(center.x, center.y)
   if (!silent && activeSide === 'gondor') {
-    say('The Horns of Rohan! Éomer, Éowyn & 50 Riders of Rohan thunder across the Pelennor!')
+    say('The Horns of Rohan! Éomer, Éowyn & 150 Riders of Rohan thunder across the Pelennor!')
     sel = spawned.slice()
-    cam = { x: center.x, y: center.y + 40 }; view()
+    cam = { x: center.x, y: center.y }; view()
   }
   cache = ''
   return true

@@ -115,7 +115,7 @@ Object.defineProperties(window, {
 })
 
 let units = [], sel = [], shots = [], tracks = [], t = 0, wave = 0, next = 0, started = true, end = '', endScore = null
-let balrogDisabled = false
+let balrogDisabled = false, gondorFortressBoost = 1
 const _unitMap = new Map()
 function getUnitById(id) { return _unitMap.get(id) || null }
 let _tickHeroes = null
@@ -142,16 +142,17 @@ function maxHp(u) {
     const lvl = eco[unitSide(u)].baseLevel || 1
     return D[u.k][2] + (lvl >= 2 ? 550 : 0) + (lvl >= 3 ? 800 : 0) + (lvl >= 4 ? (u.k === 10 ? 1100 : 1000) : 0) + (lvl >= 5 ? 1250 : 0)
   }
-  if (u.k === 37) return u.wallLvl === 1 ? 1350 : 1100
-  if (u.k === 2 && u.wallTowerSlotId) return 700
-  if (u.k === 1 && u.archSlotId) return 1200
+  if (u.k === 37) return Math.round((u.wallLvl === 1 ? 1350 : 1100) * gondorFortressBoost)
+  if (u.k === 2 && u.wallTowerSlotId) return Math.round(700 * (1 + (gondorFortressBoost - 1) * 0.8))
+  if (u.k === 1 && u.archSlotId) return Math.round(1200 * gondorFortressBoost)
+  if (u.k === 1) return Math.round(D[1][2] * gondorFortressBoost)
   return D[u.k][2]
 }
 
 function add(k, x, y) {
   const enemy = MORDOR_TYPES.has(k)
   const u = { id: ++uid, k, x, y, h: D[k][2], enemy, cd: 0, facing: enemy ? 2.75 : .42, stride: 0, flash: 0 }
-  if (k === 0 || k === 10) u.h = maxHp(u)
+  if (k === 0 || k === 10 || k === 1) u.h = maxHp(u)
   if ([0, 3, 4, 5, 6, 10, 11, 12, 13, 40].includes(k)) u.queue = []
   if (k === 28) u.cargo = []
   if (k === 35) u.mountedFellbeast = true
@@ -410,7 +411,7 @@ function setupBattlefield(newMode = 'mordor') {
   activeSide = newMode === 'gondor' ? 'gondor' : 'mordor'
   eco = makeEco()
   units = []; _unitMap.clear(); sel = []; shots = []; tracks = []; uid = 0; t = 0; wave = 0; next = 0
-  end = ''; endScore = null; paused = false; mode = ''; mark = null; formationMarks = null; selectPulse = null; balrogDisabled = false
+  end = ''; endScore = null; paused = false; mode = ''; mark = null; formationMarks = null; selectPulse = null; balrogDisabled = false; gondorFortressBoost = 1
   lastClick = { time: 0, id: 0, k: -1, x: 0, y: 0, side: '' }; cache = ''
   if (typeof landings !== 'undefined') { landings.length = 0; tour = null }
   if (typeof blackShip !== 'undefined') blackShip = null
@@ -580,7 +581,8 @@ function cap(side = activeSide) {
     const bar = units.filter(u => u.k === 3 && !u.build && u.h > 0).length
     const arc = units.filter(u => u.k === 4 && !u.build && u.h > 0).length
     const stb = units.filter(u => u.k === 5 && !u.build && u.h > 0).length
-    return 54 + gates * 10 + bar * 16 + arc * 12 + stb * 14 + lvlBonus
+    const rohBonus = eco.gondor.rohirrimSummoned ? 150 : 0
+    return 54 + gates * 10 + bar * 16 + arc * 12 + stb * 14 + lvlBonus + rohBonus
   }
   const hasCamp = units.some(u => u.k === 10 && !u.build && u.h > 0)
   const hasBarge = units.some(u => u.k === 9 && u.h > 0)
@@ -2553,7 +2555,7 @@ function shadow(u) {
     c.beginPath(); c.ellipse(u.x - 10, u.y + terrainOffset(u) + 12, w * .44, w * .27, 0, 0, Math.PI * 2); c.fill()
     c.restore(); return
   }
-  if (!isFlying(u) && D[k][3] && s < 0.85 && units.length > 110 && k !== 28 && k !== 29 && k !== 45) {
+  if (!isFlying(u) && D[k][3] && units.length > 110 && (s < 0.85 || (units.length > 260 && s < 1.35 && !isHero(u))) && k !== 28 && k !== 29 && k !== 45) {
     // Fast crisp ground shadow disc when zoomed out over massive 200+ unit battles (saves ~4ms/frame!)
     const elOff = terrainOffset(u)
     c.fillStyle = 'rgba(20, 24, 16, 0.25)'
@@ -3346,8 +3348,8 @@ function hud() {
       const nA = wallArchersOn(u).length
       det = (sl ? sl.label : 'Minas Tirith Wall') + ' · ' + nA + '/' + (sl?.maxArchers || 4) + ' Archers Mounted' + (sl?.trebA !== null ? (trebUnitOnSlot('treb_' + sl.id) ? ' · Trebuchet Armed' : ' · Open Trebuchet Pad') : '')
     } else if (u.k === 38) det = 'Level ' + (u.trebLvl || 1) + ' Wall Artillery · Range ' + (D[38][4] + mtRangeBonus(u)) + ' · ' + UNIT_DESC[38]
-    else if (u.k === 2 && u.wallTowerSlotId) det = 'Built into Level ' + (u.wallTowerLvl || 1) + ' Wall · 700 HP · +' + mtRangeBonus(u) + ' range · Flaming Volley [Q]'
-    else if (u.k === 1 && u.archSlotId) det = 'Level ' + (u.archLvl || 2) + ' Archway Gate · 1200 HP · Blocks enemy ascent · Auto-opens for Gondor'
+    else if (u.k === 2 && u.wallTowerSlotId) det = 'Built into Level ' + (u.wallTowerLvl || 1) + ' Wall · ' + maxHp(u) + ' HP · +' + mtRangeBonus(u) + ' range · Flaming Volley [Q]'
+    else if (u.k === 1 && u.archSlotId) det = 'Level ' + (u.archLvl || 2) + ' Archway Gate · ' + maxHp(u) + ' HP · Blocks enemy ascent · Auto-opens for Gondor'
     else if (u.mountedWallId) det = 'On Level ' + mtLevelAt(u) + (u.mountedArchId ? ' Archway Bridge' : ' Wall') + (mtRangeBonus(u) ? ' · +' + mtRangeBonus(u) + ' range' : '') + ' · 45% cover · Right-click wall/arch to walk · [G] Dismount'
     else det = unitDescription(k) + (inTrench(u) ? ' · In Cover' : '') + (u.stun > 0 ? ' · Stunned' : '')
   }
@@ -3894,7 +3896,7 @@ function addUpgradeAndHeroCards(btn, hq, side) {
         const riders = units.filter(v => (v.k === 42 || v.k === 43 || v.k === 20) && v.h > 0)
         cam = { x: rohLeader.x, y: rohLeader.y }; sel = riders.length ? riders : [rohLeader]; view()
       } else summonRohirrim()
-    }, 'Ride of the Rohirrim (Lv 4) · Summons Éomer, Éowyn & 50 Riders of Rohan in the Northern Pelennor Grasslands!', 'card hero' + (!rohUnlocked ? ' locked' : ''), !rohUnlocked)
+    }, 'Ride of the Rohirrim (Lv 4) · Summons Éomer, Éowyn & 150 Riders of Rohan in the Northern Pelennor Grasslands!', 'card hero' + (!rohUnlocked ? ' locked' : ''), !rohUnlocked)
     // Gondor Level 5 + 12:00 Black Ships status / locate card (Aragorn & 3 Army of the Dead clusters — not trainable!)
     const aragornAlive = units.find(v => v.k === 33 && v.h > 0)
     const shipSailing = typeof blackShip !== 'undefined' && blackShip && !blackShip.moored
@@ -4381,6 +4383,8 @@ let cheatPrefix = ''
 // and permanently disables the Balrog for the rest of this match.
 function activateOneRingScenario() {
   balrogDisabled = true
+  // When commanding Gondor in Middle of the Battle, heavily fortify Minas Tirith walls, gates & wall towers (3.5x HP)!
+  gondorFortressBoost = matchMode === 'gondor' ? 3.5 : 1
   started = true
   wave = Math.max(wave, 1); next = t + 120
   tour = null; tracking = null; mode = ''
@@ -4633,7 +4637,7 @@ function activateOneRingScenario() {
   if (typeof SFX !== 'undefined') { SFX.mumakil('charge', cam.x, cam.y); SFX.ui('upgrade', { side: activeSide }) }
   if (typeof view === 'function' && W) view()
   cache = ''
-  say('One Ring to Rule Them All! 50 Riders of Rohan & all Lv 1–4 Heroes ride · 12 Siege Towers · 16 Mûmakil · Balrog disabled!')
+  say('One Ring to Rule Them All! 150 Riders of Rohan & all Lv 1–4 Heroes ride · ' + (gondorFortressBoost > 1 ? 'Fortified White Walls · ' : '') + '12 Siege Towers · 16 Mûmakil · Balrog disabled!')
 }
 onkeydown = e => {
   if (_awaitingStartMenu) {
