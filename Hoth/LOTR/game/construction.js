@@ -21,6 +21,29 @@ function workPoint(site, worker) {
     const sl = archSlotById(site.archSlotId)
     if (sl) return accessible({ x: sl.workX, y: sl.workY })
   }
+  if (site.k === 0) {
+    // Minas Tirith Citadel HQ sits on Level 4 Summit — always anchor Masons cleanly onto the Summit Court!
+    const spots = [
+      { x: site.x + 58, y: site.y + 44 },
+      { x: site.x + 86, y: site.y + 18 },
+      { x: site.x + 28, y: site.y + 72 },
+      { x: site.x - 42, y: site.y + 56 },
+      typeof mtPt === 'function' ? mtPt(132, 2.18) : { x: site.x - 74, y: site.y + 94 }
+    ]
+    let best = null, bd = Infinity
+    for (const sp of spots) {
+      const p = accessible(sp)
+      const d = dist(worker, p)
+      if (d < bd) { bd = d; best = p }
+    }
+    return best || accessible({ x: site.x + 58, y: site.y + 44 })
+  }
+  if (site.k === 1 && !site.archSlotId) {
+    // The Great Gate: allow Masons to safely repair & extinguish from the inner gate apron (or outer road if outside)!
+    const inner = accessible(mtPt(666, 0.56))
+    const outer = accessible(mtPt(830, 0.56))
+    return (dist(worker, inner) <= dist(worker, outer) + 80) ? inner : outer
+  }
   const w = D[site.k][1], h = w * (art[site.k]?.naturalHeight || 1) / (art[site.k]?.naturalWidth || 1)
   const occupied = units.flatMap(v => v !== worker && v.h > 0 ? (v.jobs || []).filter(j => j.site === site).map(j => j.point) : [])
   let best = null, score = Infinity
@@ -35,7 +58,149 @@ function workPoint(site, worker) {
   return best || accessible({ x: site.x, y: site.y + 42 })
 }
 
-function clearWork(u) { u.jobs = []; u.workSite = null; u.salvage = null }
+function clearWork(u) { u.jobs = []; u.workSite = null; u.salvage = null; u._repairPt = null; u.repairing = null }
+
+function isRepairableStructure(site, worker) {
+  return !!site && site.h > 0 && !site.build && !D[site.k][3] && site.k !== 8
+    && site.enemy === worker.enemy && (site.h < maxHp(site) || !!site.fireBurn)
+}
+
+function repairWorkPoint(site, worker) {
+  if (worker._repairPt && worker._repairPt.id === site.id) return worker._repairPt.pt
+  const pt = workPoint(site, worker)
+  worker._repairPt = { id: site.id, pt }
+  return pt
+}
+
+function canEngineerReachSite(worker, site, wp) {
+  if (site.k === 0 && typeof mtLevelAt === 'function' && mtLevelAt(worker) < 4) return false
+  if (wp && dist(worker, wp) <= 36) return true
+  const reach = (site.k === 0 || site.k === 10 || site.k === 1 || site.k === 37 || site.k === 38 || site.k === 40 || site.wallTowerSlotId)
+    ? 178
+    : 70 + D[site.k][1] * .36
+  return dist(worker, site) <= reach
+}
+
+function findNearestRepairTarget(worker, maxDist = 480) {
+  let best = null, bestScore = Infinity
+  for (let i = 0; i < units.length; i++) {
+    const v = units[i]
+    if (!isRepairableStructure(v, worker)) continue
+    const d = dist(worker, v)
+    if (d > maxDist) continue
+    // Strongly prioritize burning structures & HQs/Gates first!
+    const prio = (v.fireBurn ? -1200 : 0) + ((v.k === 0 || v.k === 10 || v.k === 1) ? -220 : 0)
+    const sc = d + prio
+    if (sc < bestScore) { bestScore = sc; best = v }
+  }
+  return best
+}
+
+function dispatchEngineersToRepair(workers, site = null) {
+  const engs = workers.filter(u => isEngineer(u) && u.h > 0)
+  if (!engs.length) return false
+  let sent = 0, lastTgt = null
+  for (const w of engs) {
+    const tgt = (site && isRepairableStructure(site, w)) ? site : findNearestRepairTarget(w, 2600)
+    if (!tgt) continue
+    clearWork(w)
+    w.target = tgt
+    w.goal = null
+    w._repairPt = { id: tgt.id, pt: workPoint(tgt, w) }
+    sent++
+    lastTgt = tgt
+  }
+  if (sent && lastTgt && unitSide(engs[0]) === activeSide) {
+    const nm = lastTgt.k === 1 && lastTgt.archSlotId ? 'Level ' + (lastTgt.archLvl || 2) + ' Archway Gate' : D[lastTgt.k][0]
+    say((engs[0].k === 16 ? 'Mason' : 'Pioneer') + (sent > 1 ? 's' : '') + ' dispatched to ' + (lastTgt.fireBurn ? 'extinguish fire & repair ' : 'repair ') + nm + '!')
+  }
+  return sent > 0
+}
+
+function performEngineerRepair(u, target, side, dt) {
+  const mh = maxHp(target)
+  const hadFire = !!target.fireBurn
+  const damaged = target.h < mh - 0.1
+  if (!hadFire && !damaged) {
+    u.repairing = null; u._repairPt = null; u.target = null
+    return false
+  }
+  const ty = target.y + (typeof terrainOffset === 'function' ? terrainOffset(target) : 0)
+  u._repFxAcc = (u._repFxAcc || 0) + dt
+  if (hadFire) {
+    // 1. Extinguish fire immediately suppresses 85% of burn DPS and puts flames out in ~2.0s per Mason (free, no iron)!
+    target._dousingUntil = t + 0.35
+    target.fireBurn.douse = (target.fireBurn.douse || 0) + dt / 2.0
+    u.repairing = 'douse'
+    if (u._repFxAcc >= 0.18) {
+      u._repFxAcc = 0
+      if (typeof spawnSmokePuff === 'function') {
+        for (let i = 0; i < 2; i++) {
+          spawnSmokePuff(
+            target.x + (Math.random() - .5) * D[target.k][1] * .45,
+            ty - 14 - Math.random() * 26,
+            (Math.random() - .5) * 26, -32 - Math.random() * 28,
+            9, 28, 0.72, 'grey', 0.54
+          )
+        }
+      }
+      if (typeof heroFX !== 'undefined') {
+        heroFX.push({ type: 'ring', x: target.x, y: ty - 8, r: Math.min(72, D[target.k][1] * .42), color: '#8ee8ff', start: t, dur: .34 })
+      }
+    }
+    if (target.fireBurn.douse >= 1) {
+      target.fireBurn = null
+      target.catapultFireHits = 0
+      if (typeof spawnSmokePuff === 'function') {
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * 6.283
+          spawnSmokePuff(
+            target.x + Math.cos(a) * 18, ty - 16,
+            Math.cos(a) * 34, -36 - Math.random() * 30,
+            12, 36, 0.95, 'grey', 0.62
+          )
+        }
+      }
+      if (unitSide(u) === activeSide) {
+        const nm = target.k === 1 && target.archSlotId ? 'Level ' + (target.archLvl || 2) + ' Archway Gate' : D[target.k][0]
+        say(nm + ' fire extinguished!')
+      }
+    }
+  }
+  if (damaged) {
+    // 2. Brisk, scaling structural & HQ repair (68+ HP/s; 3.4% maxHp/s for huge HQs/fortified gates; 55% fallback if out of Iron!)
+    const baseRate = Math.max(68, mh * 0.034)
+    const ironNeed = dt * 0.65
+    let effRate = baseRate
+    if (eco[side].metal >= ironNeed) {
+      eco[side].metal -= ironNeed
+    } else {
+      effRate *= 0.55
+    }
+    target.h = Math.min(mh, target.h + effRate * dt)
+    if (!hadFire) {
+      u.repairing = 'repair'
+      if (u._repFxAcc >= 0.34) {
+        u._repFxAcc = 0
+        if (typeof spawnSpark === 'function') {
+          for (let i = 0; i < 3; i++) {
+            spawnSpark(
+              u.x + Math.cos(u.facing) * 14 + (Math.random() - .5) * 10,
+              u.y + (typeof terrainOffset === 'function' ? terrainOffset(u) : 0) - 16,
+              (Math.random() - .5) * 44, -34 - Math.random() * 44, 0.28, 1.5
+            )
+          }
+        }
+      }
+    }
+  }
+  if (!target.fireBurn && target.h >= mh - 0.1) {
+    target.h = mh
+    u.repairing = null; u._repairPt = null; u.target = null
+    if (typeof SFX !== 'undefined' && unitSide(u) === activeSide) SFX.ui('complete', { side })
+  }
+  return true
+}
 function assignBuild(u, site, append) {
   if (!append) clearWork(u)
   u.goal = null; u.target = null; u.boardTarget = null

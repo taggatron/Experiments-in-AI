@@ -794,7 +794,8 @@ function tickBurningUnits(dt) {
     }
     const age = t - fb.start
     const mh = maxHp(u)
-    u.h = Math.max(0, u.h - fb.dps * dt)
+    const douseFactor = (u._dousingUntil && u._dousingUntil > t) ? 0.15 : 1.0
+    u.h = Math.max(0, u.h - fb.dps * douseFactor * dt)
     if (fb.lethal === false) {
       fb.char = clamp(Math.min(0.36, age / Math.max(1, fb.dur) * 0.36), 0, 0.36)
     } else {
@@ -1299,8 +1300,8 @@ function drawFireOverlay(ctx, cx, baseY, w, h, fb, seed) {
   const vfx = getVfxSprites()
   const isBld = fb.isBuilding
   const ch = fb.char || 0
-  // Smooth natural guttering fade-out during the last ~0.85s before a catapult troop fire extinguishes!
-  const fadeOut = fb.extinguishAt ? clamp((fb.extinguishAt - t) / 0.85, 0.08, 1) : 1
+  // Smooth natural guttering fade-out during the last ~0.85s (and visibly shrinking as Masons douse the fire!)
+  const fadeOut = (fb.extinguishAt ? clamp((fb.extinguishAt - t) / 0.85, 0.08, 1) : 1) * (1 - clamp(fb.douse || 0, 0, 0.88))
   const pulse = (0.84 + 0.16 * Math.sin(t * 17 + seed)) * fadeOut
   ctx.save()
 

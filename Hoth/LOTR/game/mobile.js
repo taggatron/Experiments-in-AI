@@ -345,7 +345,7 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
   if (footStride.has(k)) {
     const walk = movementWeight(u, simT)
     const gait = (u.stride || 0) / footStride.get(k) + u.id * .137
-    const working = isEngineer(u) && !moving && (u.workSite || collecting(u))
+    const working = isEngineer(u) && !moving && (u.workSite || collecting(u) || !!u.repairing)
     const hammer = (simT * 1.25 + u.id * .137) % 1
     const duration = k === 26 ? .65 : .42
     const weapon = weaponCycles.get(k)

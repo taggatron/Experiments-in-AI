@@ -958,6 +958,7 @@ function tick(dt) {
       if (u.fear > 0) u.fear = Math.max(0, u.fear - dt)
       u.flash = Math.max(0, u.flash - dt * 5)
       u.moving = false
+      u.repairing = null
       if (u.enemy && !started) continue
       if (u.build || u.transform) continue
       if (u.emerge) {
@@ -1085,20 +1086,39 @@ function tick(dt) {
       }
 
       let engaging = false
+      // Idle Gondor Masons & Orc Pioneers automatically rush to put out fires & repair nearby friendly buildings/HQs!
+      if (isEngineer(u) && !target && !dest && !u.jobs?.length && !u.boardTarget && typeof findNearestRepairTarget === 'function') {
+        const autoRep = findNearestRepairTarget(u, 440)
+        if (autoRep) { u.target = autoRep; target = autoRep }
+      }
       if (target) {
         turn(u, target, dt)
         const d = dist(u, target)
         const tgtRadius = !D[target.k][3] ? D[target.k][1] * .38 : D[target.k][1] * .24
         if (isEngineer(u)) {
-          if (d < 56 + D[target.k][1] * .28) {
-            if (target.k === 8) collectIron(u, target, dt)
-            else if (target.k === 9 && u.k === 22 && !target.transform) {
+          if (target.k === 8) {
+            if (d < 56 + D[target.k][1] * .28) collectIron(u, target, dt)
+            else dest = target
+          } else if (target.k === 9 && u.k === 22 && !target.transform) {
+            if (d < 56 + D[target.k][1] * .28) {
               const nextK = nextBargeTarget()
               if (nextK && startTransform(target, nextK, u)) continue
-            } else if (target.h < maxHp(target) && eco[side].metal >= dt) {
-              eco[side].metal -= dt; target.h = Math.min(maxHp(target), target.h + dt * 22)
+            } else dest = target
+          } else if (!D[target.k][3] && target.enemy === u.enemy && !target.build) {
+            if (target.h >= maxHp(target) && !target.fireBurn) {
+              u.target = null; u._repairPt = null; dest = null
+            } else {
+              const wp = typeof repairWorkPoint === 'function' ? repairWorkPoint(target, u) : target
+              if (typeof canEngineerReachSite === 'function' ? canEngineerReachSite(u, target, wp) : d < 72 + D[target.k][1] * .34) {
+                if (typeof performEngineerRepair === 'function') performEngineerRepair(u, target, side, dt)
+                dest = null
+              } else {
+                dest = wp
+              }
             }
-          } else dest = target
+          } else if (d >= 56 + D[target.k][1] * .28) {
+            dest = target
+          }
         } else if (range && (isSwordDuel(u, target) ? withinSwordReach(u, target) : d <= range + tgtRadius)) {
           engaging = started
           if (engaging) {
@@ -3206,13 +3226,13 @@ const UNIT_DESC = [
   'Siege & Harad Foundry · trains Trolls, Ballistas, Catapults, Mûmakil, GROND & Siege Towers (+14 cap)',
   'Spiked iron flame tower · Fire-Bolt Barrage [Q]',
   'Mordor War Brazier · protects War Camp (-50% dmg) & +24 cap',
-  'Builds Minas Tirith facilities, harvests Iron & repairs walls',
+  'Builds Minas Tirith facilities, harvests Iron, repairs buildings & HQs, and extinguishes fires',
   'Armored Gondor sword-and-shield infantry',
   'Silver Gondor phalanx · +120% vs Cavalry, +80% vs Mûmakil & Trolls',
   'Longbowman · arced arrows, mounts Minas Tirith Walls [G] (+range & 45% cover)',
   'Fast Rohirrim cavalry · devastating Lance Charge vs archers & siege',
   'Heavy city siege ballista · 2x damage vs beasts, Grond & buildings',
-  'Fortifies War Barges, builds Mordor structures & gathers Iron',
+  'Fortifies War Barges, builds & repairs Mordor structures/HQs, extinguishes fires & gathers Iron',
   'Fierce Mordor scimitar infantry · can board Mûmakil',
   'Black-iron pike infantry · +120% vs Riders of Rohan · can board Mûmakil',
   'Horn-bow skirmisher · fires from atop Mûmakil howdahs when boarded!',
@@ -3338,6 +3358,12 @@ function hud() {
     else if (u.build) det = siteStatus(u)
     else if (u.jobs?.length) det = engineerStatus(u)
     else if (u.target?.k === 8) det = collecting(u) ? 'Gathering +' + yieldRate(u.target, unitSide(u)) + ' iron/s' : 'Marching to Supply Stockpile'
+    else if (isEngineer(u) && u.target && !D[u.target.k][3] && u.target.enemy === u.enemy) {
+      const tNm = u.target.k === 1 && u.target.archSlotId ? 'Level ' + (u.target.archLvl || 2) + ' Archway Gate' : D[u.target.k][0]
+      if (u.repairing === 'douse') det = 'Extinguishing fire on ' + tNm + ' (' + Math.min(99, Math.round((u.target.fireBurn?.douse || 0) * 100)) + '%)'
+      else if (u.repairing === 'repair') det = 'Repairing ' + tNm + ' (' + Math.round(100 * u.target.h / maxHp(u.target)) + '%)'
+      else det = 'Heading to ' + (u.target.fireBurn ? 'extinguish fire & repair ' : 'repair ') + tNm
+    }
     else if (u.k === 28) det = cargoSummary(u)
     else if (u.k === 45 && typeof siegeTowerSummary === 'function') det = siegeTowerSummary(u)
     else if (u.k === 8) det = '+' + yieldRate(u, activeSide) + ' iron/s per worker'
@@ -3388,8 +3414,13 @@ function hud() {
       btn('<img alt="" src="' + wagonArt.src + '">Supply Caravans<span>Earn gold</span>', openTrade, 'Commission Gondor & Rohan supply caravans for recurring gold', 'card')
       addUpgradeAndHeroCards(btn, u, 'gondor')
     }
-    // ---- GONDOR MASON (k=16): MUST BUILD MINAS TIRITH CITY BUILDINGS, RING WALLS & WALL TREBUCHETS! ----
+    // ---- GONDOR MASON (k=16): BUILD, REPAIR BUILDINGS/HQs & EXTINGUISH FIRES! ----
     if (k === 16) {
+      btn('<span class="badge">Fix</span><img alt="" data-unit="16" src="' + art[16].src + '">Repair / Douse<span>Buildings &amp; Fires</span>', () => {
+        if (!dispatchEngineersToRepair(sel.filter(w => isOwned(w, 'gondor')))) {
+          say('All Gondor structures are intact and fire-free! Right-click any damaged or burning building/HQ to repair.')
+        }
+      }, 'Dispatch selected Masons to extinguish fires & repair damaged buildings, walls, gates, or Minas Tirith Citadel HQ', 'card upgrade')
       for (const i of [3, 4, 5, 6, 7, 37, 38, 2, 1]) {
         const locked = i === 38 && !hasGoodBuilding(6)
         const badge = GOOD_CITY_BUILDINGS.has(i) ? '<span class="badge">City</span>' : i === 37 ? '<span class="badge">Wall</span>' : i === 38 ? '<span class="badge">Bastion</span>' : i === 2 ? '<span class="badge">Wall/Field</span>' : i === 1 ? '<span class="badge">Shield</span>' : ''
@@ -3531,6 +3562,11 @@ function hud() {
     }
     // ---- ORC PIONEER (k=22) ----
     if (k === 22) {
+      btn('<span class="badge">Fix</span><img alt="" data-unit="22" src="' + art[22].src + '">Repair / Douse<span>Buildings &amp; Fires</span>', () => {
+        if (!dispatchEngineersToRepair(sel.filter(w => isOwned(w, 'mordor')))) {
+          say('All Mordor structures are intact and fire-free! Right-click any damaged or burning building/HQ to repair.')
+        }
+      }, 'Dispatch selected Orc Pioneers to extinguish fires & repair damaged Mordor buildings or War Camp HQ', 'card upgrade')
       const freeBarge = units.find(v => v.k === 9 && v.h > 0 && !v.transform)
       const nextK = nextBargeTarget()
       if (freeBarge && nextK) {
@@ -4221,7 +4257,9 @@ function order(p, v) {
   }
   // Special: right-clicking a standing Minas Tirith Wall (37), Archway Gate (1), or any walkable parapet/arched bridge
   // with Gondor OR Mordor foot troops/heroes walks them freely along the battlements & over gentle archways!
-  if (group.some(u => WALL_WALKABLE.has(u.k) && (activeSide === 'gondor' || u.mountedWallId || inMinasTirithCity(u)))) {
+  // (Skip if only Masons/Pioneers are selected and clicking a damaged/burning friendly wall or gate so they repair/extinguish it!)
+  const engOnlyRepair = group.every(isEngineer) && v && isOwned(v, activeSide) && !D[v.k][3] && (v.h < maxHp(v) || !!v.fireBurn || v.build)
+  if (!engOnlyRepair && group.some(u => !isEngineer(u) && WALL_WALKABLE.has(u.k) && (activeSide === 'gondor' || u.mountedWallId || inMinasTirithCity(u)))) {
     const wp = typeof hitParapetPoint === 'function' ? hitParapetPoint(p._raw || p) : null
     if (wp && wp.wallUnit && !(v && isHostile(group[0], v))) {
       orderMountWall(group, wp.wallUnit, false, wp.a, wp.lane)
@@ -4278,9 +4316,16 @@ function order(p, v) {
       clearWork(u)
     }
     u.target = isEngineer(u) ? (v && (v.k === 8 || isOwned(v, activeSide)) && v !== u ? v : null) : (isHostile(u, v) ? v : null)
+    if (isEngineer(u) && u.target && !D[u.target.k][3] && isOwned(u.target, activeSide) && typeof workPoint === 'function') {
+      u._repairPt = { id: u.target.id, pt: workPoint(u.target, u) }
+    }
     u.goal = u.target || u.mountedWallId ? null : (formSlots?.get(u) || terrainOrder(u, p, i, group.length))
   })
   if (group.length) {
+    if (v && isOwned(v, activeSide) && !D[v.k][3] && !v.build && group.some(isEngineer) && (v.h < maxHp(v) || !!v.fireBurn)) {
+      const nm = v.k === 1 && v.archSlotId ? 'Level ' + (v.archLvl || 2) + ' Archway Gate' : D[v.k][0]
+      say((activeSide === 'gondor' ? 'Mason' : 'Pioneer') + 's heading to ' + (v.fireBurn ? 'put out fire & repair ' : 'repair ') + nm + '!')
+    }
     mark = { ...p, t }
     if (typeof SFX !== 'undefined') SFX.ui(group.some(u => u.target && isHostile(u, u.target)) ? 'attack' : 'order', { side: activeSide })
   }
