@@ -448,7 +448,7 @@ function castHeroPower(u, rawTarget) {
   } else if (u.k === 33) {
     // ARAGORN: Army of the Dead (Oathbreakers' Spectral Charge)!
     u.surge = 4.5
-    heroFX.push({ type: 'oathbreakers', ax: u.x, ay: u.y, x: tx, y: ty, r: info.radius, color: '#3eff9a', start: t, dur: 1.7 })
+    heroFX.push({ type: 'oathbreakers', ax: u.x, ay: u.y, x: tx, y: ty, r: info.radius, color: '#3eff9a', start: t, dur: 2.2 })
     for (const e of foes) {
       if (dist(e, { x: tx, y: ty }) > info.radius) continue
       dealDamage(u, e, 255)
@@ -732,22 +732,80 @@ function drawHeroFX() {
         glow(fx.x + Math.cos(a) * d, fx.y + Math.sin(a) * d * .55 - 4 * pulse, 13 + 5 * pulse, i % 2 ? '#6aff52' : '#ff5824')
       }
     } else if (fx.type === 'oathbreakers') {
-      // Spectral emerald ghostly Army of the Dead surging across the target circle!
+      // Spectral Army of the Dead charge using the exact animated 5-warrior Oathbreaker sprite (k=44, motion_44.webp)!
+      c.save()
+      const baseElev = typeof terrainOffset === 'function' ? terrainOffset({ x: fx.x, y: fx.y }) : 0
       const r = fx.r * (.25 + .75 * Math.sqrt(f))
-      c.globalAlpha = fade * .32; glow(fx.x, fx.y, r * 1.2, '#34ff96')
-      for (let i = 0; i < 14; i++) {
-        const lane = ((i - 6.5) / 6.5) * fx.r * .75
-        const prog = clamp(f * 1.5 - (i % 4) * .12, 0, 1)
-        const ang = Math.atan2(fx.y - fx.ay, fx.x - fx.ax)
-        const gx = fx.x + Math.cos(ang) * ((prog - .5) * fx.r * 1.5) - Math.sin(ang) * lane
-        const gy = fx.y + Math.sin(ang) * ((prog - .5) * fx.r * 1.5) + Math.cos(ang) * lane * .65
-        c.globalAlpha = Math.sin(prog * Math.PI) * .82
-        // Spectral ghostly warrior silhouette + glowing mist trail
-        glow(gx, gy - 16, 22, '#3cff9b')
-        c.fillStyle = '#c8ffe4'
-        c.beginPath(); c.ellipse(gx, gy - 26, 5, 7, 0, 0, Math.PI * 2); c.fill()
-        c.beginPath(); c.moveTo(gx - 8, gy - 18); c.lineTo(gx + 8, gy - 18); c.lineTo(gx + 11, gy + 2); c.lineTo(gx - 11, gy + 2); c.closePath(); c.fill()
+      c.globalAlpha = fade * .34
+      glow(fx.x, fx.y + baseElev, r * 1.18, '#28f08c')
+      if (f < .55) {
+        const rf = f / .55
+        c.globalAlpha = (1 - rf) * .72
+        c.strokeStyle = '#52ffa8'
+        c.lineWidth = 3.5 * (1 - rf * .45)
+        c.beginPath(); c.ellipse(fx.x, fx.y + baseElev, fx.r * (.25 + .78 * ease(rf)), fx.r * .56 * (.25 + .78 * ease(rf)), 0, 0, Math.PI * 2); c.stroke()
       }
+      const dxC = fx.x - (fx.ax ?? fx.x - 100), dyC = fx.y - (fx.ay ?? fx.y)
+      const ang = (Math.hypot(dxC, dyC) > 8) ? Math.atan2(dyC, dxC) : 0
+      const cosA = Math.cos(ang), sinA = Math.sin(ang), flip = cosA < 0
+      const deadArt = typeof art !== 'undefined' ? art[44] : null
+      const aspect = deadArt?.naturalWidth ? (deadArt.naturalHeight / deadArt.naturalWidth) : 0.85
+      const baseW = typeof D !== 'undefined' && D[44] ? D[44][1] : 94
+      // 5 cleanly spaced Oathbreaker clusters in two surging ranks (= 25 distinct spectral warriors!)
+      // Spread in both depth & width so every warrior reads just as crisply as the ship-landed k=44 units.
+      const lanes = [
+        { lat: -0.72, fwdOff: -0.10, lag: 0.06, sc: 0.94, seed: 1.1 },
+        { lat:  0.00, fwdOff:  0.14, lag: 0.00, sc: 1.02, seed: 2.7 },
+        { lat:  0.72, fwdOff: -0.10, lag: 0.07, sc: 0.94, seed: 4.3 },
+        { lat: -0.38, fwdOff: -0.52, lag: 0.20, sc: 0.96, seed: 5.9 },
+        { lat:  0.38, fwdOff: -0.52, lag: 0.22, sc: 0.96, seed: 7.5 }
+      ]
+      const clusters = []
+      for (let i = 0; i < lanes.length; i++) {
+        const ln = lanes[i]
+        const prog = clamp((f - ln.lag) / (1 - ln.lag * 0.72), 0, 1)
+        if (prog <= 0.005 || prog >= 0.995) continue
+        const fwd = (prog - 0.44 + ln.fwdOff * 0.45) * fx.r * 1.55
+        const lat = ln.lat * fx.r * 0.92
+        const gx = fx.x + cosA * fwd - sinA * lat
+        const gy = fx.y + sinA * fwd + cosA * lat * 0.72
+        const gElev = typeof terrainOffset === 'function' ? terrainOffset({ x: gx, y: gy }) : baseElev
+        const sy = gy + gElev
+        const fadeIn = clamp(prog / 0.16, 0, 1)
+        const fadeOut = clamp((1 - prog) / 0.24, 0, 1)
+        const alpha = fadeIn * fadeOut * 0.92
+        clusters.push({ i, gx, sy, prog, sc: ln.sc, seed: ln.seed, alpha })
+      }
+      clusters.sort((a, b) => a.sy - b.sy)
+      for (const cl of clusters) {
+        const w = baseW * cl.sc
+        const h = w * aspect
+        const hoverY = Math.sin(t * 3.8 + cl.seed) * h * 0.028
+        const phaseG = t * 1.35 + cl.prog * 1.4 + cl.i * 0.193
+        const flk = 0.84 + 0.16 * Math.sin(t * 5.2 + cl.seed)
+        // Soft feathered emerald luminescence behind cluster (exact match to ship-landed k=44 in mobile.js!)
+        c.save()
+        c.globalCompositeOperation = 'lighter'
+        c.globalAlpha = cl.alpha * 0.34 * flk
+        if (typeof drawCachedGlow === 'function') {
+          drawCachedGlow(c, cl.gx, cl.sy - h * 0.42, w * 0.58 * flk, '#1de888', '#c8ffea')
+        } else {
+          glow(cl.gx, cl.sy - h * 0.40, w * 0.52, '#24f090')
+        }
+        c.restore()
+        // Actual animated 5-warrior Army of the Dead sprite cluster (motion_44.webp / 44.png)
+        c.save()
+        c.translate(cl.gx, cl.sy + 6 + hoverY)
+        if (flip) c.scale(-1, 1)
+        c.globalAlpha = cl.alpha
+        if (typeof paintMotionFrame === 'function') {
+          paintMotionFrame(c, 44, phaseG, -w / 2, -h, w, h)
+        } else if (deadArt?.naturalWidth) {
+          paintSprite(c, deadArt, -w / 2, -h, w, h)
+        }
+        c.restore()
+      }
+      c.restore()
     } else if (fx.type === 'morgulVortex') {
       // Witch-king crimson & toxic-Morgul green Black Breath storm!
       c.globalAlpha = fade * .6; c.strokeStyle = '#ff3630'; c.lineWidth = 3.6
