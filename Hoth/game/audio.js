@@ -121,6 +121,15 @@
  function unlock(){
   const ctx=ensureContext()
   if(!ctx)return
+  if(!state.unlocked){
+   try{
+    const buf=ctx.createBuffer(1,1,ctx.sampleRate)
+    const src=ctx.createBufferSource()
+    src.buffer=buf
+    src.connect(ctx.destination)
+    src.start(0)
+   }catch{}
+  }
   if(ctx.state==='suspended'){
    ctx.resume().then(()=>{state.unlocked=true}).catch(()=>{})
   }else{
@@ -129,9 +138,14 @@
  }
 
  // Automatically unlock audio on first user gesture
- for(const ev of ['pointerdown','keydown','touchstart']){
+ for(const ev of ['pointerdown','keydown','touchstart','touchend','click']){
   window.addEventListener(ev,unlock,{passive:true,capture:true})
  }
+ document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden&&state.ctx&&state.ctx.state==='suspended'&&state.unlocked&&!state.muted){
+   state.ctx.resume().catch(()=>{})
+  }
+ })
 
  function setupAmbience(){
   const ctx=state.ctx

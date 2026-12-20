@@ -1,8 +1,14 @@
-<!doctype html><html lang=en><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>Battle of Hoth | Star Wars RTS</title><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='%23ed553e'%3E%3Cpath d='M50 1 37 19 44 16 44 35 30 23Q40 41 39 63C38 85 3 62 22 15A47 47 0 1 0 78 15C97 62 62 85 61 63Q60 41 70 23L56 35V16L63 19Z'/%3E%3C/svg%3E">
+<!doctype html><html lang=en><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"><meta name="theme-color" content="#111b24"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><title>Battle of Hoth | Star Wars RTS</title><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='%23ed553e'%3E%3Cpath d='M50 1 37 19 44 16 44 35 30 23Q40 41 39 63C38 85 3 62 22 15A47 47 0 1 0 78 15C97 62 62 85 61 63Q60 41 70 23L56 35V16L63 19Z'/%3E%3C/svg%3E">
 <style>
-*{box-sizing:border-box}body{margin:0;background:#111b24;color:#f5f3e9;font:15px Arial;overflow:hidden;user-select:none;--gold:#e3bc78;--edge:#947e59;--dock:156px}
+:root{--sat:env(safe-area-inset-top,0px);--sar:env(safe-area-inset-right,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--versus-h:0px}
+*{box-sizing:border-box}html,body{height:100dvh;width:100%;margin:0;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+body{background:#111b24;color:#f5f3e9;font:15px Arial;--gold:#e3bc78;--edge:#947e59;--dock:156px}
 body.empire{--gold:#ff8976;--edge:#9c5350}
-canvas{display:block;touch-action:none}#field{width:100vw;height:100dvh;cursor:grab}
+canvas{display:block;touch-action:none}#field,#map{touch-action:none}#field{width:100vw;height:100dvh;cursor:grab}
+button,#stock [role=button]{touch-action:manipulation}
+#actions{touch-action:pan-x;-webkit-overflow-scrolling:touch}
+dialog{touch-action:pan-y}
+#portrait,.card img,.miniPower img,#routes img{-webkit-user-drag:none;pointer-events:none}
 header,footer,aside,dialog,#notice,#versusBar{background:linear-gradient(120deg,#202e39fa,#0b141efa),#142333;border:1px solid var(--edge);box-shadow:0 4px 18px #0006}
 body.empire header,body.empire footer,body.empire aside,body.empire #notice{background:linear-gradient(120deg,#291e26fa,#0f131dfa),#1a1722}
 header,footer{position:absolute;left:0;right:0;display:flex;align-items:center}
@@ -28,6 +34,8 @@ body.empire #modeSwitch button.active{background:#4d252b;color:#ffd0c8}
 #versusBar #swapPause{font-size:11px;padding:5px 8px;background:#121e29}
 #versusBar #swapPause[aria-pressed="true"]{border-color:var(--gold);color:#ffda96;background:#2f3a44}
 aside{position:absolute;top:78px;left:18px;padding:11px 15px;border-left:3px solid var(--gold);line-height:1.48;background:#101b27ed;max-width:340px;z-index:3}
+#asideHead{display:flex;justify-content:space-between;align-items:center;gap:6px}
+body.aside-collapsed #asideDetails{display:none}
 aside h2{font-size:19px;margin:2px 0 3px}#wave{color:#cfdae3;font-size:13px;margin-top:2px}
 #objPowers{display:flex;gap:6px;margin-top:7px}
 #objPowers[hidden]{display:none}
@@ -62,6 +70,8 @@ body.empire .card.power{border-color:#ff5b4d;background:linear-gradient(180deg,#
 #notice{position:absolute;bottom:calc(var(--dock) + 16px);left:50%;transform:translateX(-50%);padding:10px 18px;pointer-events:none;z-index:6;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
 #zoom{position:absolute;right:18px;bottom:calc(var(--dock) + 15px);z-index:4}
 #zoom button,header>button{min-width:39px;background:#132330;color:#fff;font-size:18px}
+#cancelMode{position:fixed;left:18px;bottom:calc(var(--dock) + 15px);z-index:5;min-height:36px;padding:0 12px;background:#4a1e24ee;border:1px solid #ff8a78;color:#ffe5e0;font:bold 12px Arial;border-radius:4px}
+#cancelMode[hidden]{display:none}
 #mute[aria-pressed="true"]{opacity:.62;border-color:#708090}
 dialog{color:white;width:min(490px,95vw);padding:26px;line-height:1.58;max-height:88dvh;overflow:auto}
 dialog::backdrop{background:#06132399}dialog button{margin:6px 6px 0 0}
@@ -121,8 +131,75 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffcf7255}
 #following:not([hidden]){display:block;font-size:13px;margin-top:6px;color:#ffe0a4}
 @media(max-width:1120px){#modeSwitch button{padding:4px 6px;font-size:10px}}
 @media(max-width:970px){#portrait,header small{display:none}footer{gap:10px;padding:8px}#map{width:155px}#info{width:155px}section{padding-left:10px}header{gap:6px;padding:6px}#stock{gap:12px}}
-@media(max-width:720px){body{--dock:136px}h1,#time,#info label,#details,header>svg,#modeSwitch{display:none}#stock b{font-size:14px;gap:2px}#stock svg{width:18px}#map{position:absolute;right:8px;top:-100px;width:125px;height:92px}#zoom{bottom:calc(var(--dock) + 109px);right:8px}aside{left:8px;top:69px;padding:6px 10px}aside h2,#info h2{font-size:16px}#info{width:25%}button.card{min-width:74px;width:82px;font-size:11px}.card img{height:40px}#actions{overflow:auto;gap:4px}section{min-width:0}#notice{bottom:calc(var(--dock) + 105px)}#shieldStatus{font-size:12px}}
-@media(max-width:540px){#trade{padding:14px}#routes article{grid-template-columns:60px 1fr 74px;gap:8px;padding:9px 0}#routes h3{font-size:16px}#routes button{font-size:13px;padding:7px 3px}#routes strong,#tradeTotal{font-size:12px}.modeGrid,.scoreStats,.scoreVersus{grid-template-columns:1fr}}
+@media(max-width:720px),(max-height:520px){
+  #objToggle,#mapToggle,#orderMode{display:inline-flex;align-items:center;justify-content:center}
+  header button,#zoom button,#cancelMode,#objToggle,#launch,#watch,#versusBar button,dialog button,#closeTrade{min-width:44px;min-height:44px}
+  #stock [role=button]{min-height:44px;display:inline-flex;align-items:center;padding:4px 6px}
+  header>svg,h1,header small,#time,#modeSwitch,#portrait,#info label,#details{display:none}
+  header{height:calc(50px + var(--sat));padding:var(--sat) calc(8px + var(--sar)) 0 calc(8px + var(--sal));gap:6px}
+  #stock{gap:8px;min-width:0}#stock b{font-size:14px;gap:2px}#stock svg{width:18px;height:18px}
+  #versusBar{top:calc(50px + var(--sat));left:var(--sal);right:var(--sar);transform:none;width:auto;flex-wrap:nowrap;justify-content:center;padding:2px 6px;gap:4px;border-radius:0;border-left:0;border-right:0}
+  #versusBar .vstats{display:none}
+  #versusBar button.pbtn,#versusBar #swapTab,#versusBar #swapPause{min-height:44px;min-width:44px;padding:2px 5px;font-size:10.5px;white-space:nowrap}
+  #versusBar button.pbtn{flex:1 1 0;justify-content:center;overflow:hidden;text-overflow:ellipsis}
+  #versusBar #swapTab,#versusBar #swapPause{flex-shrink:0}
+  #map{position:fixed;top:calc(var(--header-h,50px) + var(--versus-h,0px) + 6px);right:calc(8px + var(--sar));width:108px;height:67px;z-index:4;background:#101b27;box-shadow:0 3px 12px #0008}
+  body.mobile-map-hidden #map{display:none}
+  aside{top:calc(var(--header-h,50px) + var(--versus-h,0px) + 6px);left:calc(8px + var(--sal));max-width:min(236px,calc(100vw - 130px - var(--sal) - var(--sar)));max-height:calc(100dvh - var(--header-h,50px) - var(--versus-h,0px) - var(--dock) - 14px);overflow-y:auto;padding:4px 8px;font-size:11.5px;line-height:1.22}
+  aside h2{font-size:15px;margin:0}
+  #asideDetails{line-height:1.2}
+  #shieldStatus,#baseTierStatus{font-size:11px;margin:1px 0;line-height:1.2}
+  #wave{font-size:11.5px;margin-top:2px;line-height:1.2}
+  #landing:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:3px;font-size:11px}
+  #objPowers:not([hidden]){display:flex;flex-wrap:nowrap;gap:4px;margin-top:4px}
+  #following:not([hidden]){margin-top:3px;font-size:11.5px}
+  .miniPower{min-width:44px;min-height:44px;padding:2px 6px;font-size:11px}
+  .miniPower img{width:22px;height:22px}
+  #health,#queue{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #zoom{position:fixed;right:calc(8px + var(--sar));bottom:calc(var(--dock) + 8px);display:flex;gap:5px;z-index:4}
+  #zoom button{width:44px;min-width:44px;height:44px;padding:0;font-size:17px;display:inline-flex;align-items:center;justify-content:center}
+  #cancelMode{left:calc(8px + var(--sal));bottom:calc(var(--dock) + 58px);min-height:44px;padding:0 12px}
+  #notice{bottom:calc(var(--dock) + 58px);left:50%;transform:translateX(-50%);max-width:calc(100vw - 20px);font-size:12.5px;padding:7px 12px}
+  body.mode-active #notice{bottom:calc(var(--dock) + 108px)}
+  dialog,dialog.ended{width:min(500px,calc(100vw - 16px - var(--sal) - var(--sar)));max-height:calc(100dvh - 16px - var(--sat) - var(--sab));padding:14px 16px}
+  #trade{width:min(540px,calc(100vw - 16px - var(--sal) - var(--sar)));padding:14px}
+  #routes article{grid-template-columns:56px 1fr 78px;gap:8px;padding:8px 0}
+  #routes button,#closeTrade{min-width:44px;min-height:44px}
+}
+@media(max-width:720px){
+  body{--dock:calc(124px + var(--sab))}
+  footer{padding:6px calc(8px + var(--sar)) calc(6px + var(--sab)) calc(8px + var(--sal));gap:8px}
+  #info{width:102px;flex-shrink:0;line-height:1.28}
+  #info h2{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  section{padding-left:8px;min-width:0}
+  #actions{gap:6px;margin-top:4px}
+  button.card{width:78px;min-width:78px;height:84px;padding:3px 4px;font-size:11px;line-height:1.15}
+  .card img{height:34px;margin-bottom:2px}
+  #actions button:not(.card){min-height:44px;padding:8px 12px;font-size:12.5px}
+  aside{max-height:calc(100dvh - var(--header-h,50px) - var(--versus-h,0px) - var(--dock) - 106px)}
+  body.mode-active aside{max-height:calc(100dvh - var(--header-h,50px) - var(--versus-h,0px) - var(--dock) - 152px)}
+}
+@media(max-height:520px){
+  body{--dock:calc(98px + var(--sab))}
+  footer{padding:5px calc(8px + var(--sar)) calc(5px + var(--sab)) calc(8px + var(--sal));gap:8px}
+  #info{width:140px;flex-shrink:0;line-height:1.22}
+  #info h2{font-size:14px;margin:1px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #bar{margin:4px 0 2px}
+  #heading{display:none}
+  #actions{gap:6px;margin-top:0}
+  button.card{width:76px;min-width:76px;height:76px;padding:3px;font-size:10.5px;line-height:1.15}
+  .card img{height:30px;margin-bottom:2px}
+  #actions button:not(.card){min-height:44px;padding:6px 12px;font-size:12px}
+  aside,body.mode-active aside{max-width:min(224px,calc(100vw - 440px - var(--sal) - var(--sar)));max-height:calc(100dvh - var(--header-h,50px) - var(--versus-h,0px) - var(--dock) - 14px);padding:3px 7px;font-size:11px;line-height:1.2}
+  aside h2{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #wave{font-size:10.5px;margin-top:1px;line-height:1.15}
+  #wave:not(:has(#launch)){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #landing:not([hidden]){margin-top:2px}
+  #objPowers:not([hidden]){margin-top:3px;gap:4px}
+  #cancelMode{left:auto;right:calc(304px + var(--sar));bottom:calc(var(--dock) + 8px);max-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #notice,body.mode-active #notice{left:auto;right:calc(8px + var(--sar));transform:none;bottom:calc(var(--dock) + 58px);max-width:min(340px,calc(100vw - 246px - var(--sal) - var(--sar)))}
+}
+@media(max-width:540px){#routes h3{font-size:16px}#routes button{font-size:13px;padding:7px 3px}#routes strong,#tradeTotal{font-size:12px}.modeGrid,.scoreStats,.scoreVersus{grid-template-columns:1fr}}
 </style>
 <canvas id="field"></canvas>
 <header>
@@ -146,10 +223,15 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffcf7255}
   <button id="swapPause" aria-pressed="false" title="Automatically pause when switching players">Pause on switch</button>
 </div>
 <aside>
-  <small id="objLabel">◆ &nbsp; Mission objective</small>
-  <h2 id="objTitle">Defend Echo Base</h2>
-  <div id="shieldStatus"></div>
-  <div id="baseTierStatus"></div>
+  <div id="asideHead">
+    <h2 id="objTitle">Defend Echo Base</h2>
+    <button id="objToggle" type="button" aria-expanded="true" aria-label="Toggle mission details" hidden>▾</button>
+  </div>
+  <div id="asideDetails">
+    <small id="objLabel">◆ &nbsp; Mission objective</small>
+    <div id="shieldStatus"></div>
+    <div id="baseTierStatus"></div>
+  </div>
   <div id="wave"></div>
   <div id="landing" hidden><span id="phase"></span> &nbsp;<button id="watch"></button></div>
   <div id="objPowers" hidden>
@@ -159,11 +241,14 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffcf7255}
   <button hidden id="following" title="Stop following"></button>
 </aside>
 <div id="zoom">
+  <button id="orderMode" type="button" aria-label="Tap to command units" aria-pressed="false" title="Order mode: tap ground, enemies or caches to move, attack or harvest" hidden>⌖</button>
   <button id="boxSelect" aria-label="Select a group" aria-pressed="false" title="Drag a selection box (Shift-drag)">⬚</button>
+  <button id="mapToggle" type="button" aria-label="Toggle minimap" aria-pressed="true" title="Show or hide minimap" hidden>🗺</button>
   <button id="home" title="Return to Command Base (Home)">⌂</button>
   <button id="out" title="Zoom out">−</button>
   <button id="in" title="Zoom in">+</button>
 </div>
+<button id="cancelMode" type="button" hidden>✕ Cancel</button>
 <div id="notice" hidden></div>
 <footer>
   <canvas id="map" width="420" height="260" title="Click to centre camera"></canvas>

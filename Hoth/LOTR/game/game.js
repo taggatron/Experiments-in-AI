@@ -292,6 +292,7 @@ function startWallDescent(u, finalGoal = null, finalTarget = null) {
 
 function dismountWallArchers(wallUnit, fallDamage = 0) {
   if (!wallUnit) return
+  if (typeof MP !== 'undefined' && MP.isGuest()) { MP.sendCommand({ type: 'dismountWall', wallId: wallUnit.id }); return }
   const sl = wallSlotById(wallUnit.wallSlotId)
   const mounted = wallArchersOn(wallUnit)
   mounted.forEach((a, idx) => {
@@ -351,6 +352,11 @@ function orderMountWall(group, wallUnit, silent = false, targetAngle = null, tar
 }
 
 function mountNearestWall(group) {
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    const ids = group.filter(u => WALL_MOUNTABLE.has(u.k) && isOwned(u, MP.mySide) && u.h > 0).map(u => u.id)
+    if (ids.length) MP.sendCommand({ type: 'mountWall', ids })
+    return ids.length
+  }
   const archers = group.filter(u => WALL_MOUNTABLE.has(u.k) && !u.enemy && u.h > 0)
   if (!archers.length) return 0
   if (archers.every(a => a.mountedWallId)) {
@@ -379,6 +385,7 @@ function mountNearestWall(group) {
 
 function rallyArchersToWall(wallUnit) {
   if (!wallUnit || wallUnit.k !== 37 || wallUnit.build) return
+  if (typeof MP !== 'undefined' && MP.isGuest()) { MP.sendCommand({ type: 'rallyWall', wallId: wallUnit.id }); return }
   const sl = wallSlotById(wallUnit.wallSlotId); if (!sl) return
   const free = sl.maxArchers - wallArchersOn(wallUnit).length
   if (free <= 0) return say('This wall battlement is already full')
@@ -481,17 +488,18 @@ function setupBattlefield(newMode = 'mordor') {
   // Supply Stockpiles across the expanded 7200x4000 Pelennor Fields & Osgiliath
   for (const p of CACHE_POINTS) add(8, p[0], p[1])
 
+  const initZoom = (typeof isCompactScreen === 'function' && isCompactScreen()) ? 0.68 : 1
   if (newMode === 'gondor') {
     started = false
-    cam = { x: MT.x + 120, y: MT.y + 60 }; zoom = 1; sel = [base]
+    cam = { x: MT.x + 120, y: MT.y + 60 }; zoom = initZoom; sel = [base]
   } else {
     // 1P Sauron (DEFAULT!) or 2P Battle: Sauron crosses the distant River Anduin onto the Ruins of Osgiliath!
     started = true
     const drop1 = { x: 5115, y: 2250 } // Osgiliath Central Quay (West Bank!)
     const drop2 = { x: 4865, y: 2780 } // Osgiliath South Landing (West Bank!)
-    eco.mordor.cam = { x: 5150, y: 2380 }; eco.mordor.zoom = 1
-    eco.gondor.cam = { x: MT.x + 120, y: MT.y + 60 }; eco.gondor.zoom = 1; eco.gondor.sel = [base]
-    cam = { ...eco.mordor.cam }; zoom = 1; sel = []
+    eco.mordor.cam = { x: 5150, y: 2380 }; eco.mordor.zoom = initZoom
+    eco.gondor.cam = { x: MT.x + 120, y: MT.y + 60 }; eco.gondor.zoom = initZoom; eco.gondor.sel = [base]
+    cam = { ...eco.mordor.cam }; zoom = initZoom; sel = []
     if (typeof spawnBargeLanding === 'function') {
       spawnBargeLanding(drop1.x, drop1.y, [22, 22, 23, 23, 23, 23, 23, 24, 24, 24, 25, 25, 25], { watch: false, autoTransform: false, firstMordor: true })
       spawnBargeLanding(drop2.x, drop2.y, [22, 23, 23, 23, 23, 24, 24, 25, 25, 26, 26], { watch: false, autoTransform: false, firstMordor: false })
@@ -540,12 +548,12 @@ function applyFactionTheme() {
     const el = $('m-' + mId)
     if (el) el.classList.toggle('active', matchMode === mId)
   }
-  if ($('versusBar')) $('versusBar').hidden = matchMode !== 'versus'
+  if ($('versusBar')) $('versusBar').hidden = matchMode !== 'versus' || (typeof MP !== 'undefined' && MP.active)
   cache = ''
 }
 
 function switchCommander(targetSide) {
-  if (matchMode !== 'versus' || targetSide === activeSide) return
+  if ((typeof MP !== 'undefined' && MP.active) || matchMode !== 'versus' || targetSide === activeSide) return
   if (typeof board !== 'undefined' && board?.open) board.close()
   eco[activeSide].cam = { ...cam }; eco[activeSide].zoom = zoom; eco[activeSide].sel = [...sel]
   activeSide = targetSide
@@ -635,6 +643,10 @@ function producesUnit(bk, uk) {
 }
 
 function train(k, source = null, side = activeSide, silent = false) {
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    MP.sendCommand({ type: 'train', k, srcId: source?.id || 0 })
+    return true
+  }
   if (k === 33 || k === 42 || k === 43 || k === 44) {
     if (!silent && side === activeSide) say(k === 33 ? 'Aragorn arrives aboard the Black Ships at Citadel Lv 5 & 12:00' : 'Summoned via Ride of the Rohirrim at Citadel Level 4')
     return false
@@ -869,7 +881,8 @@ function _sepInsert(u) {
 }
 
 function tick(dt) {
-  if (paused || end) { if (typeof SFX !== 'undefined') SFX.tick(dt); return }
+  if (typeof MP !== 'undefined' && MP.isGuest()) { MP.tickGuest(dt); return }
+  if (paused || end) { if (typeof MP !== 'undefined' && MP.isHost()) MP.tickHost(dt); if (typeof SFX !== 'undefined') SFX.tick(dt); return }
   t += dt
   if (typeof resetNavTickBudget === 'function') resetNavTickBudget()
   if (typeof SFX !== 'undefined') SFX.tick(dt)
@@ -1284,8 +1297,11 @@ function tick(dt) {
       const won = matchMode === 'mordor' ? end.includes('Victory for Sauron') : matchMode === 'gondor' ? end.includes('Victory for Gondor') : true
       SFX.ui(won ? 'victory' : 'defeat')
     }
+    if (typeof MP !== 'undefined' && MP.isHost()) MP.tickHost(dt)
     panel()
+    return
   }
+  if (typeof MP !== 'undefined' && MP.isHost()) MP.tickHost(dt)
 }
 
 // The contact beat is shared by the simulation and the authored 24-pose weapon clips.
@@ -2309,6 +2325,10 @@ function initStartMenu() {
       if (!groundPrebakeDone) return
       if (typeof SFX !== 'undefined') SFX.ui('click')
       startMatch(startSelectedMode, { fade: true, midBattle: startSelectedScenario === 'midbattle' })
+      if (isCompactScreen() && !document.body.classList.contains('aside-collapsed')) {
+        document.body.classList.add('aside-collapsed')
+        if ($('objToggle')) { $('objToggle').setAttribute('aria-expanded', 'false'); $('objToggle').textContent = '▸' }
+      }
     }
   }
   syncStartMenuMode()
@@ -2538,9 +2558,22 @@ function prefetchGroundBorder(rect, scale) {
 }
 let _bgKey = '', _bgCachedKey = '', _lastCamMoveMs = -999, _lastMiniMs = -999, _lastHudMs = -999, _lastSelId = -1, _lastSelLen = -1, _lastMode = ''
 
+const isCompactScreen = () => innerWidth <= 720 || innerHeight <= 520
+function syncHeaderVars() {
+  const hdr = document.querySelector('header')
+  if (hdr) document.documentElement.style.setProperty('--header-h', Math.round(hdr.getBoundingClientRect().height || 50) + 'px')
+  const vb = $('versusBar'), ob = $('onlineBadge')
+  const vh = (vb && !vb.hidden) ? Math.round(vb.getBoundingClientRect().height || 0)
+    : (ob && !ob.hidden) ? Math.round(ob.getBoundingClientRect().height || 0) : 0
+  document.documentElement.style.setProperty('--versus-h', vh + 'px')
+}
 function resize() {
-  W = innerWidth; H = innerHeight; T = 62; B = $('info').parentElement.offsetHeight
-  // Cap Retina DPR at 1.5x (44% fewer pixels than 2x on MacBook Retina with razor-sharp detail & locked 60 FPS!)
+  W = innerWidth; H = innerHeight
+  syncHeaderVars()
+  const hdr = document.querySelector('header')
+  T = Math.round(hdr?.getBoundingClientRect().height || 62)
+  B = $('info').parentElement.offsetHeight
+  // Cap Retina DPR at 1.5x (44% fewer pixels than 2x on MacBook Retina/phones with razor-sharp detail & locked 60 FPS!)
   const d = Math.min(devicePixelRatio || 1, 1.5)
   field.width = Math.round(W * d); field.height = Math.round(H * d)
   bgCache.width = field.width; bgCache.height = field.height
@@ -3136,6 +3169,7 @@ function draw(forceUI = true) {
   }
   drawEmbers(d)
   drawUnitIcons()
+  drawLongPressRing()
   const nowMs = performance.now()
   if (forceUI || nowMs - _lastMiniMs >= (camMoved ? 75 : 110)) { _lastMiniMs = nowMs; minimap() }
   const curSelId = sel[0] ? sel[0].id : -1
@@ -3267,7 +3301,7 @@ function unitDescription(k) {
 }
 
 function hud() {
-  cursor(); landingUI(); tradeHUD()
+  syncHeaderVars(); syncModeState(); cursor(); landingUI(); tradeHUD()
   const side = activeSide, dark = side === 'mordor'
   const airBldK = dark ? 11 : 7
   const hasAirBld = units.some(u => u.k === airBldK && !u.build && u.h > 0)
@@ -3288,16 +3322,17 @@ function hud() {
   }
   if ($('objPowers')) $('objPowers').hidden = supBtn.hidden
 
-  if (matchMode === 'versus') {
+  if (matchMode === 'versus' && !(typeof MP !== 'undefined' && MP.active)) {
     $('v-mordor').classList.toggle('active', side === 'mordor')
     $('v-gondor').classList.toggle('active', side === 'gondor')
     put('vs-mordor', 'Lv' + eco.mordor.baseLevel + ' · ◉' + Math.floor(eco.mordor.cash) + ' ◈' + Math.floor(eco.mordor.metal))
     put('vs-gondor', 'Lv' + eco.gondor.baseLevel + ' · ◉' + Math.floor(eco.gondor.cash) + ' ◈' + Math.floor(eco.gondor.metal))
   }
 
+  const isOnline = typeof MP !== 'undefined' && MP.active
   const diffTag = typeof aiDiffCfg === 'function' ? ' · ' + aiDiffCfg().label + ' AI' : ''
-  put('objLabel', matchMode === 'versus' ? '◆  2-Player Human Battle' : (dark ? '◆  Eye of Sauron' : '◆  White City Defence') + diffTag)
-  put('objTitle', matchMode === 'versus' ? (dark ? 'P1 · Conquer Minas Tirith' : 'P2 · Hold Minas Tirith') : dark ? 'Conquer Minas Tirith' : 'Defend Minas Tirith')
+  put('objLabel', isOnline ? '◆  Online 2P · Room ' + MP.roomCode : matchMode === 'versus' ? '◆  2-Player Human Battle' : (dark ? '◆  Eye of Sauron' : '◆  White City Defence') + diffTag)
+  put('objTitle', isOnline ? (dark ? 'Armies of Sauron' : 'Gondor & Rohan') : matchMode === 'versus' ? (dark ? 'P1 · Conquer Minas Tirith' : 'P2 · Hold Minas Tirith') : dark ? 'Conquer Minas Tirith' : 'Defend Minas Tirith')
   if (dark) {
     const chainDone = BARGE_CHAIN.filter(k => units.some(u => u.k === k && !u.build && u.h > 0)).length
     const activeTr = units.find(u => u.k === 9 && u.transform)
@@ -3339,7 +3374,9 @@ function hud() {
     const mc = mordorCamp()
     put('wave', mc ? 'Great Gate: ' + (greatGates().length ? 'Standing — bring GROND!' : 'Shattered — storm the Citadel!') : 'Fortify a landed War Barge into Mordor War Camp!')
   } else {
-    put('wave', 'Active: ' + (dark ? 'P1 Armies of Sauron' : 'P2 Gondor & Rohan') + ' · Press Tab to switch')
+    put('wave', (typeof MP !== 'undefined' && MP.active)
+      ? ('Online 2P · ' + (MP.opponentOnline ? 'Opponent live' : 'Waiting for opponent…'))
+      : ('Active: ' + (dark ? 'P1 Armies of Sauron' : 'P2 Gondor & Rohan') + ' · Press Tab to switch'))
   }
 
   const u = sel[0], k = u?.k
@@ -3400,10 +3437,10 @@ function hud() {
   $('portrait').style.visibility = u ? 'visible' : 'hidden'
   put('heading', !u ? 'Commands' : !owned ? 'Enemy Intel' : u.transform ? 'Barge Fortification' : u.build ? 'Under Construction' : k === 0 ? 'Minas Tirith Citadel' : k === 10 ? 'Mordor War Camp' : k === 9 ? 'Fortify War Barge' : isEngineer(u) ? 'Build Structures' : k === 28 ? 'Mûmakil Transport' : k === 45 ? 'Mordor Siege Tower' : isHero(u) ? 'Hero Powers & Orders' : !D[k][3] ? D[k][0] : 'Battle Orders')
 
-  const box = $('actions'); box.replaceChildren()
+  const box = $('actions'), prevScroll = box.scrollLeft; box.replaceChildren()
   function btn(html, fn, title, cls = '', disabled = false) {
     const b = document.createElement('button'); b.innerHTML = html; b.title = title; b.className = cls; b.disabled = disabled
-    b.onclick = () => { if (!paused && !disabled) { setBox(false); fn() } }; box.append(b)
+    b.onclick = () => { if (!paused && !disabled) { setBox(false); setOrderMode(false); fn(); syncModeState() } }; box.append(b)
     bindUnitPreview(b)
   }
 
@@ -3426,8 +3463,8 @@ function hud() {
         const badge = GOOD_CITY_BUILDINGS.has(i) ? '<span class="badge">City</span>' : i === 37 ? '<span class="badge">Wall</span>' : i === 38 ? '<span class="badge">Bastion</span>' : i === 2 ? '<span class="badge">Wall/Field</span>' : i === 1 ? '<span class="badge">Shield</span>' : ''
         const shortName = i === 3 ? 'Barracks' : i === 4 ? 'Archery' : i === 5 ? 'Rohan Stables' : i === 6 ? 'Siege Works' : i === 7 ? "Eagles' Eyrie" : i === 37 ? 'City Wall' : i === 38 ? 'Trebuchet' : i === 2 ? 'Watchtower' : 'Great Gate'
         btn(badge + '<img alt="" data-unit="' + i + '" src="' + art[i].src + '">' + shortName + '<span>' + (locked ? 'Needs Siege Works' : '◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7]) + '</span>', () => {
-          mode = String(i)
-          say(i === 37 ? 'Click any highlighted Level 1–3 Minas Tirith Wall arc to fortify' : i === 38 ? 'Click any glowing Wall Trebuchet Bastion Pad' : i === 2 ? 'Snap into any glowing Wall Tower socket on Levels 1–3 or place on clear ground!' : i === 1 ? 'Snap into any glowing Stairway Archway (Lv2/3) or place along the outer Pelennor wall!' : GOOD_CITY_BUILDINGS.has(i) ? 'Place inside Levels 1–3 of Minas Tirith' : 'Place near Minas Tirith or your Mason')
+          mode = mode == i ? '' : String(i)
+          if (mode) say(i === 37 ? 'Tap any highlighted Level 1–3 Minas Tirith Wall arc to fortify' : i === 38 ? 'Tap any glowing Wall Trebuchet Bastion Pad' : i === 2 ? 'Snap into any glowing Wall Tower socket on Levels 1–3 or place on clear ground!' : i === 1 ? 'Snap into any glowing Stairway Archway (Lv2/3) or place along the outer Pelennor wall!' : GOOD_CITY_BUILDINGS.has(i) ? 'Place inside Levels 1–3 of Minas Tirith' : 'Place near Minas Tirith or your Mason')
         }, UNIT_DESC[i] + ' · ' + D[i][8] + 's', 'card' + (mode == i ? ' active' : '') + (locked ? ' locked' : ''), locked)
       }
     }
@@ -3456,6 +3493,10 @@ function hud() {
       const openTower = sl && typeof adjacentOpenTowerSlot === 'function' ? adjacentOpenTowerSlot(sl.id) : null
       if (openTower) {
         btn('<span class="badge">Wall</span><img alt="" src="' + art[2].src + '">Wall Watchtower<span>◉ ' + D[2][6] + ' &nbsp; ◈ ' + D[2][7] + '</span>', () => {
+          if (typeof MP !== 'undefined' && MP.isGuest()) {
+            MP.sendCommand({ type: 'build', k: 2, slotId: openTower.id, workerIds: [] })
+            return
+          }
           if (pay(2, 'gondor')) {
             const wt = placeWallTowerOnSlot(openTower, true)
             const mason = units.find(w => w.k === 16 && w.h > 0 && !w.workSite && !w.jobs?.length) || units.find(w => w.k === 16 && w.h > 0)
@@ -3470,6 +3511,10 @@ function hud() {
       const openArch = sl && typeof adjacentOpenArchSlot === 'function' ? adjacentOpenArchSlot(sl.id) : null
       if (openArch) {
         btn('<span class="badge">Archway</span><img alt="" src="' + art[1].src + '">Archway Gate<span>◉ ' + D[1][6] + ' &nbsp; ◈ ' + D[1][7] + '</span>', () => {
+          if (typeof MP !== 'undefined' && MP.isGuest()) {
+            MP.sendCommand({ type: 'build', k: 1, slotId: openArch.id, workerIds: [] })
+            return
+          }
           if (pay(1, 'gondor')) {
             const g = placeArchGateOnSlot(openArch, true)
             const mason = units.find(w => w.k === 16 && w.h > 0 && !w.workSite && !w.jobs?.length) || units.find(w => w.k === 16 && w.h > 0)
@@ -3487,6 +3532,10 @@ function hud() {
         const hasWs = hasGoodBuilding(6)
         const locked = !hasWs || !!hasT
         btn('<span class="badge">Bastion</span><img alt="" src="' + art[38].src + '">' + (hasT ? 'Trebuchet Armed' : 'Wall Trebuchet') + '<span>' + (hasT ? 'Built' : !hasWs ? 'Needs Siege Works' : '◉ ' + D[38][6] + ' &nbsp; ◈ ' + D[38][7]) + '</span>', () => {
+          if (typeof MP !== 'undefined' && MP.isGuest()) {
+            if (ts) MP.sendCommand({ type: 'build', k: 38, slotId: ts.id, workerIds: [] })
+            return
+          }
           if (ts && pay(38, 'gondor')) {
             const tr = placeTrebuchetOnSlot(ts, true)
             const mason = units.find(w => w.k === 16 && w.h > 0 && !w.workSite && !w.jobs?.length) || units.find(w => w.k === 16 && w.h > 0)
@@ -3579,7 +3628,8 @@ function hud() {
         const locked = (i === 40 && balrogDisabled) || (!hasCamp && [11, 12, 13, 40].includes(i))
         const bdg = i === 40 ? (balrogDisabled ? '<span class="badge">Disabled</span>' : '<span class="badge">Lv 4 Req</span>') : ''
         btn(bdg + '<img alt="" data-unit="' + i + '" src="' + art[i].src + '">' + D[i][0].replace('Mordor ', '').replace(' & Harad', '') + '<span>' + (i === 40 && balrogDisabled ? 'Balrog Disabled' : locked ? 'Needs War Camp' : '◉ ' + D[i][6] + ' &nbsp; ◈ ' + D[i][7]) + '</span>', () => {
-          mode = String(i); say(i === 40 ? 'Place Fiery Chasm on clear Pelennor ground (unlocks Level 4 & Balrog)' : 'Place Mordor structure on clear Pelennor ground')
+          mode = mode == i ? '' : String(i)
+          if (mode) say(i === 40 ? 'Place Fiery Chasm on clear Pelennor ground (unlocks Level 4 & Balrog)' : 'Place Mordor structure on clear Pelennor ground')
         }, UNIT_DESC[i], 'card' + (mode == i ? ' active' : '') + (locked ? ' locked' : ''), locked)
       }
     }
@@ -3626,8 +3676,15 @@ function hud() {
       btn('<span class="badge">[G] Wall</span><img alt="" src="' + art[37].src + '">' + (allMounted ? 'Dismount Wall' : 'Mount Wall') + '<span>' + (allMounted ? 'Leave parapet' : 'Walk walls & arches') + '</span>', () => mountNearestWall(sel), allMounted ? 'Dismount selected Archers & Heroes from Minas Tirith walls [G]' : 'Climb onto the nearest Minas Tirith wall & walk across gently arched bridges (right-click any wall or archway!) [G]', 'card' + (allMounted ? ' active' : ''))
     }
     if (D[k][3]) {
-      btn(isEngineer(u) ? 'Assign' : 'Move', () => { mode = 'go'; say('Click destination or target') }, 'Issue move/attack order')
-      btn('Stop', () => { for (const v of sel) { v.goal = v.target = v.boardTarget = v.mountTarget = v.wallGoalAngle = null; clearWork(v) } mode = '' }, 'Clear orders')
+      btn(isEngineer(u) ? 'Assign' : 'Move', () => { mode = mode === 'go' ? '' : 'go'; if (mode) say('Tap destination or target') }, 'Issue move/attack order')
+      btn('Stop', () => {
+        if (typeof MP !== 'undefined' && MP.isGuest()) {
+          MP.sendCommand({ type: 'stop', ids: sel.filter(v => isOwned(v, side)).map(v => v.id) })
+        } else {
+          for (const v of sel) { v.goal = v.target = v.boardTarget = v.mountTarget = v.wallGoalAngle = null; clearWork(v) }
+        }
+        mode = ''
+      }, 'Clear orders')
     }
     if (u.build || u.transform) {
       btn('Select Crew', () => {
@@ -3638,6 +3695,7 @@ function hud() {
   }
   const homeK = side === 'mordor' ? 10 : 0
   if (k !== homeK) btn(side === 'mordor' ? 'War Camp' : 'Minas Tirith', home, 'Return to Command Base')
+  if (prevScroll) box.scrollLeft = prevScroll
 }
 
 // ============================================================================
@@ -3845,6 +3903,12 @@ function applyFormationToSelection(formId) {
   const side = activeSide
   const troops = sel.filter(v => D[v.k][3] && !isEngineer(v) && isOwned(v, side) && v.h > 0)
   if (!troops.length) return
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    MP.sendCommand({ type: 'formation', formId, ids: troops.map(v => v.id) })
+    eco[side].formation = formId
+    cache = ''
+    return
+  }
   eco[side].formation = formId
   for (const v of troops) v.formation = formId
 
@@ -3888,6 +3952,7 @@ function cycleSelectionFormation() {
 
 function triggerTowerVolley(u) {
   if (!u || (u.rapidCd || 0) > t) return
+  if (typeof MP !== 'undefined' && MP.isGuest()) { MP.sendCommand({ type: 'towerVolley', id: u.id }); return }
   u.rapidUntil = t + 5.0; u.rapidCd = t + 18.0
   if (typeof SFX !== 'undefined') SFX.ui('power', { side: unitSide(u) })
   if (unitSide(u) === activeSide) say(D[u.k][0] + ': Flaming Volley unleashed!')
@@ -4057,10 +4122,14 @@ function panel() {
   dlg.innerHTML = '<small>The Return of the King · ' + (end ? 'Chronicle of Battle' : 'Command & Modes') + '</small><h2>' + (end || 'Battle of Minas Tirith') + '</h2>'
     + '<p>' + (end ? (end.includes('Sauron') || end.includes('fallen') ? 'Shadow falls over the White City of Gondor.' : 'The White City stands unbroken upon the Pelennor Fields!') : 'Command the <b>Armies of Sauron</b> arriving across the surrounding lakes in War Barges — load Orc Archers &amp; troops onto <b>Mûmakil transports</b>, shatter the Great Gate with <b>GROND</b>, and unleash <b>Nazgûl</b> &amp; the <b>Witch-king of Angmar</b>. Or defend Minas Tirith by building city facilities for Pikemen, Archers, <b>Riders of Rohan</b>, <b>Great Eagles</b>, <b>Gimli</b>, <b>Legolas</b> &amp; <b>Aragorn</b>!') + '</p>'
     + (end ? renderScoreCard(endScore) : '')
-    + '<div class="modeGrid">' + modes.map(([id, title, desc]) => '<button data-mode="' + id + '" class="' + (matchMode === id ? 'active' : '') + '"><strong>' + title + '</strong>' + desc + '</button>').join('') + '</div>'
-    + diffHtml
-    + (end ? '' : '<p><b>Controls:</b> Drag to pan · Click to select · Double-click troop for nearby group · Shift-drag box select · Right-click to move, attack, board Mûmakil, gather Iron or fortify Barges · <b>[Q]</b> Hero Power / Tower Volley · <b>[V]</b> Formation · <b>[E]/[R]</b> Mûmakil Deploy / Board · <b>[Tab]</b> 2P Switch · <b>[M]</b> Mute · <b>[Home]</b> HQ · <b>[Space]</b> Pause.</p>')
-    + (end ? '' : '<button id="resume">Resume</button>') + '<button id="reset">Restart current mode</button><button id="startMidBattle">Start in Middle of Battle</button>'
+    + (typeof MP !== 'undefined' && MP.active
+      ? '<p><b>Online 2P Room ' + MP.roomCode + '</b> · You command <b>' + (MP.mySide === 'gondor' ? 'Gondor &amp; Rohan' : 'Armies of Sauron') + '</b> (' + (MP.opponentOnline ? 'Opponent connected' : 'Waiting for opponent…') + ')</p>'
+      : '<div class="modeGrid">' + modes.map(([id, title, desc]) => '<button data-mode="' + id + '" class="' + (matchMode === id ? 'active' : '') + '"><strong>' + title + '</strong>' + desc + '</button>').join('') + '</div>' + diffHtml)
+    + (end ? '' : '<p><b>Controls:</b> Drag to pan (Pinch to zoom on phone) · Tap/Click to select · Long-press or <b>⌖</b> Order mode (or Right-click) to move, attack, repair or board · <b>[Q]</b> Power · <b>[V]</b> Formation · <b>[Home]</b> HQ · <b>[Space]</b> Pause.</p>')
+    + (end ? '' : '<button id="resume">Resume</button>')
+    + (typeof MP !== 'undefined' && MP.active
+      ? '<button id="leaveOnlineBtn">Leave Online Match</button>'
+      : '<button id="onlineMenuBtn">🌐 Online 2P Battle</button><button id="reset">Restart current mode</button><button id="startMidBattle">Start in Middle of Battle</button>')
   dlg.showModal()
   for (const b of dlg.querySelectorAll('[data-mode]')) b.onclick = () => startMatch(b.dataset.mode)
   for (const b of dlg.querySelectorAll('[data-diff]')) b.onclick = () => {
@@ -4068,13 +4137,19 @@ function panel() {
     if (typeof SFX !== 'undefined') SFX.ui('click')
   }
   if (!end) $('resume').onclick = closePanel
-  $('reset').onclick = () => startMatch(matchMode)
-  $('startMidBattle').onclick = () => startMatch(matchMode, { midBattle: true })
+  if ($('onlineMenuBtn')) $('onlineMenuBtn').onclick = () => { dlg.close(); if (typeof MP !== 'undefined') MP.openLobby() }
+  if ($('leaveOnlineBtn')) $('leaveOnlineBtn').onclick = () => { if (typeof MP !== 'undefined') MP.leaveRoom(); dlg.close(); startMatch('mordor') }
+  if ($('reset')) $('reset').onclick = () => startMatch(matchMode)
+  if ($('startMidBattle')) $('startMidBattle').onclick = () => startMatch(matchMode, { midBattle: true })
 }
-function closePanel() { if (!end) { $('panel').close(); paused = false } }
+function closePanel() { if (!end) { $('panel').close(); if (!(typeof MP !== 'undefined' && MP.active)) paused = false } }
 $('panel').oncancel = e => { e.preventDefault(); closePanel() }
 $('menu').onclick = panel
-$('pause').onclick = () => { paused = !paused; if (typeof SFX !== 'undefined') SFX.ui('pause') }
+$('pause').onclick = () => {
+  if (typeof MP !== 'undefined' && MP.isGuest()) { MP.sendCommand({ type: 'pauseToggle' }); return }
+  paused = !paused
+  if (typeof SFX !== 'undefined') SFX.ui('pause')
+}
 if ($('mute')) $('mute').onclick = () => { if (typeof SFX !== 'undefined') SFX.toggleMute() }
 
 function hit(p) {
@@ -4146,6 +4221,17 @@ function order(p, v) {
   }
   if (buildingMode()) {
     const k = +mode
+    if (typeof MP !== 'undefined' && MP.isGuest()) {
+      const workers = sel.filter(wr => isEngineer(wr) && isOwned(wr, MP.mySide)).map(wr => wr.id)
+      let slotId = ''
+      if (k === 37) { const sl = typeof nearestWallSlot === 'function' ? nearestWallSlot(p, 190, true) : null; if (!sl) return say('Tap any highlighted open wall arc on Level 1, 2, or 3'); slotId = sl.id }
+      else if (k === 38) { if (!hasGoodBuilding(6)) return say('Build a Siege Workshop first!'); const ts = typeof nearestTrebSlot === 'function' ? nearestTrebSlot(p, 175) : null; if (!ts || !isWallSlotBuilt(ts.wallSlotId) || trebUnitOnSlot(ts.id)) return say('Tap a glowing Wall Trebuchet Bastion Pad'); slotId = ts.id }
+      else if (k === 2 && MP.mySide === 'gondor') { const wt = typeof nearestTowerSlot === 'function' ? nearestTowerSlot(p, 128, true) : null; if (wt) slotId = wt.id }
+      else if (k === 1 && MP.mySide === 'gondor') { const ag = typeof nearestArchGateSlot === 'function' ? nearestArchGateSlot(p, 155, true) : null; if (ag) slotId = ag.id }
+      MP.sendCommand({ type: 'build', k, x: Math.round(p.x), y: Math.round(p.y), workerIds: workers, slotId })
+      mode = ''
+      return
+    }
     if (k === 37) {
       if (!isEngineer(sel[0]) || !isOwned(sel[0], 'gondor')) { mode = ''; return }
       const sl = typeof nearestWallSlot === 'function' ? nearestWallSlot(p, 190, true) : null
@@ -4221,6 +4307,11 @@ function order(p, v) {
     return
   }
   const group = sel.filter(u => isOwned(u, activeSide) && D[u.k][3])
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    if (group.length) MP.sendOrder(p, v, group.map(u => u.id))
+    mode = ''
+    return
+  }
   // Allow selected defensive structures (Nazgûl Aerie, Watchtowers, Wall Trebuchets) to focus-fire a right-clicked enemy!
   if (!group.length && v && sel.some(u => isOwned(u, activeSide) && !D[u.k][3] && D[u.k][4] > 0 && !u.build && isHostile(u, v))) {
     for (const u of sel) {
@@ -4342,29 +4433,175 @@ function boxedUnits(a, b) {
     return (u.x - a.x) * (u.x - b.x) <= 0 && Math.min(centreY, u.y) <= Math.max(a.y, b.y) && Math.max(centreY, u.y) >= Math.min(a.y, b.y)
   })
 }
-let boxMode = false
-function cursor() { field.style.cursor = drag?.moved && !drag.box ? 'grabbing' : drag?.box || boxMode || mode || keys.ShiftLeft || keys.ShiftRight ? 'crosshair' : 'grab' }
-function setBox(active) { boxMode = active; $('boxSelect').setAttribute('aria-pressed', String(active)); cursor() }
-$('boxSelect').onclick = () => { mode = ''; setBox(!boxMode) }
-function cancelDrag() { drag = null; cursor() }
+const activePointers = new Map()
+let pinch = null, suppressTap = false, longPressTimer = null, longPressVis = null
+let boxMode = false, orderMode = false, lastPointerType = 'mouse', prevMode = ''
+
+function drawLongPressRing() {
+  if (!longPressVis) return
+  const elapsed = performance.now() - longPressVis.startAt
+  if (elapsed < 90) return
+  const f = clamp((elapsed - 90) / (longPressVis.dur - 90), 0, 1)
+  const rect = field.getBoundingClientRect()
+  const x = longPressVis.clientX - rect.left, y = longPressVis.clientY - rect.top
+  const col = activeSide === 'mordor' ? '#ff9452' : '#7ae8ff'
+  c.save()
+  c.resetTransform()
+  const d = field.width / (W || 1)
+  c.scale(d, d)
+  c.globalAlpha = 0.88
+  c.lineWidth = 4
+  c.strokeStyle = 'rgba(0,0,0,0.45)'
+  c.beginPath(); c.arc(x, y, 26, 0, Math.PI * 2); c.stroke()
+  c.strokeStyle = col
+  c.beginPath(); c.arc(x, y, 26, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); c.stroke()
+  c.restore()
+}
+
+function cursor() { field.style.cursor = drag?.moved && !drag.box ? 'grabbing' : drag?.box || boxMode || mode || orderMode || keys.ShiftLeft || keys.ShiftRight ? 'crosshair' : 'grab' }
+function syncCancelUI() {
+  const active = !!(mode || boxMode || orderMode)
+  document.body.classList.toggle('mode-active', active)
+  const cancelBtn = $('cancelMode')
+  if (cancelBtn) {
+    cancelBtn.hidden = !active
+    if (active) {
+      cancelBtn.textContent = '✕ Cancel ' + (boxMode ? 'Box' : orderMode ? 'Order' : mode === 'strafe' ? 'Strike' : mode === 'barge' ? 'Barge' : mode === 'power' ? 'Power' : mode === 'mumakCharge' ? 'Charge' : mode === 'go' ? 'Order' : 'Build')
+    }
+  }
+}
+function syncModeState() {
+  if (typeof board !== 'undefined' && board?.open && orderMode) setOrderMode(false)
+  if (mode !== prevMode) {
+    if (mode) {
+      if (orderMode) setOrderMode(false)
+      if (lastPointerType === 'touch' || isCompactScreen()) { mouse = { x: cam.x, y: cam.y }; rawMouse = { x: cam.x, y: cam.y } }
+    }
+    prevMode = mode
+  }
+  syncCancelUI()
+}
+function setBox(active) {
+  boxMode = !!active
+  if ($('boxSelect')) $('boxSelect').setAttribute('aria-pressed', String(boxMode))
+  if (boxMode) { setOrderMode(false); mode = '' }
+  cursor(); syncCancelUI()
+}
+function setOrderMode(active) {
+  orderMode = !!active
+  if ($('orderMode')) $('orderMode').setAttribute('aria-pressed', String(orderMode))
+  if (orderMode) { setBox(false); mode = '' }
+  cursor(); syncCancelUI()
+}
+function clearLongPress() {
+  if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null }
+  longPressVis = null
+}
+function cancelAllModes() {
+  mode = ''; setBox(false); setOrderMode(false); cancelDrag(); hud()
+}
+$('boxSelect').onclick = () => { mode = ''; setBox(!boxMode); hud() }
+if ($('orderMode')) $('orderMode').onclick = () => { setOrderMode(!orderMode); hud() }
+if ($('cancelMode')) $('cancelMode').onclick = cancelAllModes
+if ($('mapToggle')) {
+  $('mapToggle').onclick = () => {
+    const hidden = document.body.classList.toggle('mobile-map-hidden')
+    $('mapToggle').setAttribute('aria-pressed', String(!hidden))
+  }
+}
+if ($('objToggle')) {
+  $('objToggle').onclick = () => {
+    const col = document.body.classList.toggle('aside-collapsed')
+    $('objToggle').setAttribute('aria-expanded', String(!col))
+    $('objToggle').textContent = col ? '▸' : '▾'
+  }
+}
+function cancelDrag() { clearLongPress(); drag = null; cursor() }
 
 field.onpointerdown = e => {
-  tracking = null; if (drag || !e.isPrimary) return
-  e.preventDefault(); tour = null; field.setPointerCapture(e.pointerId); rawMouse = rawWorld(e); mouse = world(e)
-  drag = { ...rawMouse, id: e.pointerId, button: e.button, box: e.button === 0 && (boxMode || e.shiftKey), lastX: e.clientX, lastY: e.clientY, threshold: e.pointerType === 'touch' ? 9 : 5, moved: false }
+  lastPointerType = e.pointerType || 'mouse'
+  tracking = null
+  if (drag && e.pointerType === 'mouse') return
+  e.preventDefault(); tour = null
+  activePointers.set(e.pointerId, { id: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, type: lastPointerType, button: e.button })
+  try { field.setPointerCapture(e.pointerId) } catch (_) {}
+  if (activePointers.size >= 2) {
+    clearLongPress(); cancelDrag(); suppressTap = true
+    const [p1, p2] = [...activePointers.values()]
+    pinch = { dist: Math.hypot(p2.x - p1.x, p2.y - p1.y), midX: (p1.x + p2.x) / 2, midY: (p1.y + p2.y) / 2 }
+    return
+  }
+  if (drag) return
+  rawMouse = rawWorld(e); mouse = world(e)
+  drag = { ...rawMouse, id: e.pointerId, button: e.button, type: lastPointerType, box: e.button === 0 && (boxMode || e.shiftKey), startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, threshold: e.pointerType === 'touch' ? 9 : 5, moved: false }
+  if (e.pointerType === 'touch' && !drag.box && !mode && !paused) {
+    longPressVis = { clientX: e.clientX, clientY: e.clientY, startAt: performance.now(), dur: 380 }
+    const lpId = e.pointerId
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null; longPressVis = null
+      if (activePointers.size !== 1 || !drag || drag.id !== lpId || drag.moved || paused) return
+      suppressTap = true
+      const rPt = rawWorld({ clientX: drag.lastX, clientY: drag.lastY })
+      const pt = typeof pickCityPoint === 'function' ? pickCityPoint(rPt) : rPt; pt._raw = rPt
+      const v = hit(pt)
+      cancelDrag(); resetClickTrack()
+      if (sel.some(u => isOwned(u, activeSide) && D[u.k][3])) {
+        order(pt, v)
+      } else if (v) {
+        sel = [v]
+        selectPulse = { x: v.x, y: v.y, r: Math.max(36, D[v.k][1] * .7), t: performance.now(), side: activeSide }
+        if (typeof SFX !== 'undefined') SFX.ui('select', { side: activeSide })
+        hud()
+      }
+    }, 380)
+  }
   cursor()
 }
 field.onpointermove = e => {
+  if (e.pointerType) lastPointerType = e.pointerType
+  const ap = activePointers.get(e.pointerId)
+  if (ap) { ap.x = e.clientX; ap.y = e.clientY }
+  if (pinch && activePointers.size >= 2) {
+    const [p1, p2] = [...activePointers.values()]
+    const d1 = Math.hypot(p2.x - p1.x, p2.y - p1.y)
+    const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2
+    cam.x -= (mx - pinch.midX) / s; cam.y -= (my - pinch.midY) / s; view()
+    if (pinch.dist > 10 && d1 > 10) scale(d1 / pinch.dist, { clientX: mx, clientY: my })
+    pinch = { dist: d1, midX: mx, midY: my }
+    rawMouse = rawWorld({ clientX: mx, clientY: my }); mouse = world({ clientX: mx, clientY: my })
+    return
+  }
   if (!drag) { rawMouse = rawWorld(e); mouse = world(e); return }
   if (e.pointerId !== drag.id) return
+  if (ap && Math.hypot(e.clientX - ap.startX, e.clientY - ap.startY) >= drag.threshold) clearLongPress()
   const dx = e.clientX - drag.lastX, dy = e.clientY - drag.lastY
   if (!drag.moved && Math.hypot(dx, dy) < drag.threshold) return
+  clearLongPress()
   if (!drag.moved && drag.button === 0 && e.shiftKey) drag.box = true
   drag.moved = true; drag.lastX = e.clientX; drag.lastY = e.clientY
   if (!drag.box && drag.button !== 2) { cam.x -= dx / s; cam.y -= dy / s; view() }
   rawMouse = rawWorld(e); mouse = world(e); cursor()
 }
-field.onpointercancel = field.onlostpointercapture = e => { if (drag?.id === e.pointerId) cancelDrag() }
+function syncPinchAfterLift() {
+  if (activePointers.size >= 2) {
+    const [p1, p2] = [...activePointers.values()]
+    pinch = { dist: Math.hypot(p2.x - p1.x, p2.y - p1.y), midX: (p1.x + p2.x) / 2, midY: (p1.y + p2.y) / 2 }
+  } else {
+    pinch = null
+    if (activePointers.size === 0) { suppressTap = false; cursor() }
+  }
+}
+field.onpointercancel = e => {
+  clearLongPress(); activePointers.delete(e.pointerId)
+  if (drag?.id === e.pointerId) cancelDrag()
+  syncPinchAfterLift()
+}
+field.onlostpointercapture = e => {
+  if (!activePointers.has(e.pointerId) && drag?.id !== e.pointerId) return
+  clearLongPress(); activePointers.delete(e.pointerId)
+  if (drag?.id === e.pointerId) cancelDrag()
+  syncPinchAfterLift()
+}
 
 const DOUBLE_CLICK_MS = 420, DOUBLE_CLICK_PX = 30
 function troopVicinity(k) { return D[k][1] >= 75 ? 860 : 660 }
@@ -4376,8 +4613,15 @@ function nearbyTroops(v) {
 function resetClickTrack() { lastClick = { time: 0, id: 0, k: -1, x: 0, y: 0, side: '' } }
 
 field.onpointerup = e => {
-  if (drag?.id !== e.pointerId) return
+  clearLongPress()
+  if (pinch || suppressTap) {
+    activePointers.delete(e.pointerId); cancelDrag(); syncPinchAfterLift(); return
+  }
+  if (drag?.id !== e.pointerId) {
+    activePointers.delete(e.pointerId); syncPinchAfterLift(); return
+  }
   field.onpointermove(e)
+  activePointers.delete(e.pointerId)
   const a = drag, rPt = rawWorld(e), p = typeof pickCityPoint === 'function' ? pickCityPoint(rPt) : rPt; p._raw = rPt; cancelDrag()
   if (a.button === 1) return
   if (a.moved && a.box) {
@@ -4388,6 +4632,21 @@ field.onpointerup = e => {
   if (paused || a.moved && a.button !== 2) { resetClickTrack(); return }
   const v = hit(p)
   if (a.button === 2 || mode) { resetClickTrack(); return order(p, v) }
+  const mobileSel = sel.some(u => isOwned(u, activeSide) && D[u.k][3])
+  if (e.pointerType === 'touch' && orderMode && mobileSel) {
+    resetClickTrack()
+    return order(p, v)
+  }
+  if (e.pointerType === 'touch' && !orderMode && mobileSel) {
+    const hostileTap = !!(v && sel.some(u => isOwned(u, activeSide) && isHostile(u, v)))
+    const hasEng = sel.some(u => isEngineer(u) && isOwned(u, activeSide))
+    const engTarget = !!(hasEng && v && (v.k === 8 || (isOwned(v, activeSide) && (v.build || v.transform || (!D[v.k][3] && (v.h < maxHp(v) || !!v.fireBurn)))) || (v.k === 9 && isOwned(v, 'mordor') && !v.transform && sel.some(u => u.k === 22))))
+    const mumakBoard = !!(v && v.k === 28 && isOwned(v, 'mordor') && activeSide === 'mordor' && sel.some(u => typeof BOARDABLE_TYPES !== 'undefined' && BOARDABLE_TYPES.has(u.k)))
+    if (hostileTap || engTarget || mumakBoard) {
+      resetClickTrack()
+      return order(p, v)
+    }
+  }
   const now = performance.now(), isTroop = !!(v && isOwned(v, activeSide) && D[v.k][3])
   const isDbl = isTroop && lastClick.side === activeSide && now - lastClick.time <= DOUBLE_CLICK_MS
     && (lastClick.id === v.id || (lastClick.k === v.k && Math.hypot(e.clientX - lastClick.x, e.clientY - lastClick.y) <= DOUBLE_CLICK_PX))
@@ -4413,7 +4672,7 @@ $('map').onpointerdown = e => { $('map').setPointerCapture(e.pointerId); mapPan(
 $('map').onpointermove = e => { if ($('map').hasPointerCapture(e.pointerId)) mapPan(e) }
 function scale(f, e) { tour = null; const p = e && world(e); zoom = clamp(zoom * f, .05, 5); view(); if (p) { const q = world(e); cam.x += p.x - q.x; cam.y += p.y - q.y; view() } }
 function home() {
-  tracking = null; cancelDrag(); setBox(false); tour = null; zoom = 1; mode = ''
+  tracking = null; cancelDrag(); setBox(false); setOrderMode(false); tour = null; zoom = isCompactScreen() ? 0.65 : 1; mode = ''
   const hq = factionBase(activeSide)
   cam = hq ? { x: hq.x, y: hq.y + 40 } : activeSide === 'mordor' ? { x: 5150, y: 2380 } : { x: 2340, y: 1320 }
   sel = hq ? [hq] : []
@@ -4699,7 +4958,7 @@ onkeydown = e => {
   }
   if ($('panel').open || (typeof board !== 'undefined' && board.open)) return
   let suppressShortcut = false
-  if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !end && !document.querySelector('dialog[open]') && !e.target?.closest?.('input, textarea, [contenteditable=true]')) {
+  if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !end && !(typeof MP !== 'undefined' && MP.active) && !document.querySelector('dialog[open]') && !e.target?.closest?.('input, textarea, [contenteditable=true]')) {
     const key = e.key.toLowerCase()
     const nextPrefix = cheatPrefix + key
     cheatPrefix = CHEAT_CODES.some(code => code.startsWith(nextPrefix))
@@ -4758,7 +5017,7 @@ onkeydown = e => {
   }
   keys[e.code] = true
   if (/^(Arrow|Key[WASD])/.test(e.code)) { tour = null; tracking = null }
-  if (e.code === 'Tab' && matchMode === 'versus') { e.preventDefault(); if (!e.repeat) switchCommander(activeSide === 'mordor' ? 'gondor' : 'mordor') }
+  if (e.code === 'Tab' && matchMode === 'versus' && !(typeof MP !== 'undefined' && MP.active)) { e.preventDefault(); if (!e.repeat) switchCommander(activeSide === 'mordor' ? 'gondor' : 'mordor') }
   if (e.code === 'KeyQ' && !e.repeat && !paused) {
     const hero = sel.find(u => isHero(u) && isOwned(u, activeSide))
     if (hero) {
@@ -4798,14 +5057,16 @@ onkeydown = e => {
     cycleSelectionFormation()
   }
   if (e.code === 'Home') home()
-  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) { paused = !paused; if (typeof SFX !== 'undefined') SFX.ui('pause') } }
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) { if (typeof MP !== 'undefined' && MP.isGuest()) MP.sendCommand({ type: 'pauseToggle' }); else { paused = !paused; if (typeof SFX !== 'undefined') SFX.ui('pause') } } }
   if (e.code === 'KeyM' && !e.repeat && !suppressShortcut && typeof SFX !== 'undefined') SFX.toggleMute()
-  if (e.code === 'Escape') { mode = ''; cancelDrag(); setBox(false) }
+  if (e.code === 'Escape') cancelAllModes()
   if (e.code === 'KeyF') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()
 }
 onkeyup = e => keys[e.code] = false
-onblur = () => { keys = {}; cancelDrag() }
+onblur = () => { keys = {}; activePointers.clear(); pinch = null; suppressTap = false; cancelDrag() }
 onresize = resize
+window.addEventListener('orientationchange', () => setTimeout(resize, 80))
+window.visualViewport?.addEventListener('resize', resize)
 
 // Start in default mode: 1P Armies of Sauron (with Start Menu + Loading Screen!)
 window.addEventListener('DOMContentLoaded', () => {

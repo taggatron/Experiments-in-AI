@@ -203,6 +203,9 @@ function spawnProjectile(p) {
     _sparkAcc: 0,
     _impacted: false
   })
+  if (typeof MP !== 'undefined' && MP.isHost()) {
+    MP.emitFx({ k: 'proj', p: { kind: p.kind, fx: Math.round(p.from.x), fy: Math.round(p.from.y), tx: Math.round(p.to.x), ty: Math.round(p.to.y), col: p.color, fl: p.flaming ? 1 : 0, dur: p.dur || .42, bv: p.boulderVariant || 0 } })
+  }
 }
 
 let _smokeCursor = 0, _sparkCursor = 0
@@ -619,6 +622,9 @@ function spawnExplosion(x, y, size = 60, fiery = true) {
     if (craters.length > 40) craters.shift()
   }
   if (typeof SFX !== 'undefined') SFX.explosion(x, y, size)
+  if (typeof MP !== 'undefined' && MP.isHost()) {
+    MP.emitFx({ k: 'exp', x: Math.round(x), y: Math.round(y), sz: Math.round(size), fi: fiery ? 1 : 0 })
+  }
 }
 function spawnAshPile(x, y, r = 46, isBuilding = false) {
   ashPiles.push({

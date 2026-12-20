@@ -25,6 +25,12 @@ function airState(side = activeSide) {
 
 function requestStrafe(p, side = activeSide, silent = false) {
   if (paused || end) return false
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    if (!Number.isFinite(p?.x) || !Number.isFinite(p?.y)) return false
+    MP.sendCommand({ type: 'strafe', x: Math.round(p.x), y: Math.round(p.y) })
+    mode = ''
+    return true
+  }
   const reason = airReady(side)
   if (reason) { if (!silent && side === activeSide) say(reason); return false }
   if (!Number.isFinite(p?.x) || !Number.isFinite(p?.y) || p.x < 0 || p.x > MW || p.y < 0 || p.y > MH) {

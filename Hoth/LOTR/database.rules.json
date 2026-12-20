@@ -1,0 +1,67 @@
+{
+  "rules": {
+    "rooms": {
+      ".read": false,
+      ".write": false,
+      "$room": {
+        ".validate": "$room.matches(/^[A-HJ-NP-Z2-9]{5}$/)",
+        "meta": {
+          ".read": "auth != null",
+          ".write": "auth != null && ((!data.exists() && newData.child('hostUid').val() == auth.uid) || (data.child('hostUid').val() == auth.uid && newData.child('hostUid').val() == auth.uid) || (data.exists() && (!data.child('guestUid').exists() || data.child('guestUid').val() == '' || data.child('guestUid').val() == auth.uid) && newData.child('hostUid').val() == data.child('hostUid').val() && newData.child('guestUid').val() == auth.uid))",
+          "hostSide": {
+            ".validate": "newData.val() == 'mordor' || newData.val() == 'gondor'"
+          },
+          "guestSide": {
+            ".validate": "newData.val() == 'mordor' || newData.val() == 'gondor'"
+          },
+          "scenario": {
+            ".validate": "newData.val() == 'standard' || newData.val() == 'midbattle'"
+          },
+          "status": {
+            ".validate": "newData.val() == 'waiting' || newData.val() == 'ready' || newData.val() == 'playing' || newData.val() == 'ended'"
+          }
+        },
+        "presence": {
+          ".read": "auth != null && (root.child('rooms/' + $room + '/meta/hostUid').val() == auth.uid || root.child('rooms/' + $room + '/meta/guestUid').val() == auth.uid)",
+          "host": {
+            ".write": "auth != null && root.child('rooms/' + $room + '/meta/hostUid').val() == auth.uid"
+          },
+          "guest": {
+            ".write": "auth != null && root.child('rooms/' + $room + '/meta/guestUid').val() == auth.uid"
+          },
+          "hostSeen": {
+            ".write": "auth != null && root.child('rooms/' + $room + '/meta/hostUid').val() == auth.uid"
+          },
+          "guestSeen": {
+            ".write": "auth != null && root.child('rooms/' + $room + '/meta/guestUid').val() == auth.uid"
+          }
+        },
+        "state": {
+          ".read": "auth != null && (root.child('rooms/' + $room + '/meta/hostUid').val() == auth.uid || root.child('rooms/' + $room + '/meta/guestUid').val() == auth.uid)",
+          ".write": "auth != null && root.child('rooms/' + $room + '/meta/hostUid').val() == auth.uid"
+        },
+        "fx": {
+          ".read": "auth != null && (root.child('rooms/' + $room + '/meta/hostUid').val() == auth.uid || root.child('rooms/' + $room + '/meta/guestUid').val() == auth.uid)",
+          ".write": "auth != null && root.child('rooms/' + $room + '/meta/hostUid').val() == auth.uid"
+        },
+        "cmds": {
+          ".read": "auth != null && (root.child('rooms/' + $room + '/meta/hostUid').val() == auth.uid || root.child('rooms/' + $room + '/meta/guestUid').val() == auth.uid)",
+          ".write": "auth != null && root.child('rooms/' + $room + '/meta/hostUid').val() == auth.uid",
+          "$cmdId": {
+            ".write": "auth != null && root.child('rooms/' + $room + '/meta/guestUid').val() == auth.uid && !data.exists()",
+            ".validate": "newData.hasChild('type') && newData.child('type').isString() && newData.child('type').val().length <= 32"
+          }
+        },
+        "rematch": {
+          ".read": "auth != null && (root.child('rooms/' + $room + '/meta/hostUid').val() == auth.uid || root.child('rooms/' + $room + '/meta/guestUid').val() == auth.uid)",
+          "host": {
+            ".write": "auth != null && root.child('rooms/' + $room + '/meta/hostUid').val() == auth.uid"
+          },
+          "guest": {
+            ".write": "auth != null && root.child('rooms/' + $room + '/meta/guestUid').val() == auth.uid"
+          }
+        }
+      }
+    }
+  }
+}

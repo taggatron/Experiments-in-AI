@@ -116,6 +116,9 @@ function baseUpgradeLockReason(side) {
 }
 
 function startBaseUpgrade(side, silent = false) {
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    MP.sendCommand({ type: 'upgradeBase' }); return true
+  }
   const lock = baseUpgradeLockReason(side)
   if (lock) { if (!silent && side === activeSide) say(lock); return false }
   const st = eco[side]
@@ -184,6 +187,9 @@ function canSummonRohirrim(side = 'gondor') {
 }
 
 function summonRohirrim(silent = false, opts = null) {
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    MP.sendCommand({ type: 'summonRohirrim' }); return true
+  }
   const lock = canSummonRohirrim('gondor')
   if (lock) { if (!silent && activeSide === 'gondor') say(lock); return false }
   if (!opts?.free && !paySide('gondor', ROHIRRIM_COST.gold, ROHIRRIM_COST.iron, silent)) return false
@@ -393,6 +399,11 @@ function heroAttack(u, target, friends, enemies) {
 
 function castHeroPower(u, rawTarget) {
   if (!u || !isHero(u) || u.h <= 0 || u.emerge) return false
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    MP.sendCommand({ type: 'heroPower', heroId: u.id, x: Math.round(rawTarget?.x ?? u.x), y: Math.round(rawTarget?.y ?? u.y), targetId: rawTarget?.id || 0 })
+    mode = ''
+    return true
+  }
   const info = HERO_INFO[u.k]
   if ((u.powerCd || 0) > 0) { if (unitSide(u) === activeSide) say(info.powerName + ' ready in ' + heroReady(u) + 's'); return false }
   let tx = rawTarget?.x ?? u.x, ty = rawTarget?.y ?? u.y

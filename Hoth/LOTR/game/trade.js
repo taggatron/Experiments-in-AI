@@ -35,6 +35,10 @@ function resetTrade() {
 
 function hireRoute(r, silent = false) {
   const side = r.side || 'mordor'
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    MP.sendCommand({ type: 'hireRoute', routeId: r.id })
+    return
+  }
   if (paused || end || r.hired || !canRun(r) || eco[side].cash < r.cost || eco[side].metal < r.iron) return
   eco[side].cash -= r.cost; eco[side].metal -= r.iron
   Object.assign(r, { hired: true, elapsed: 0, trips: 0 })

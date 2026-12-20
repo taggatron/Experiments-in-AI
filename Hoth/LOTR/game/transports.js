@@ -54,6 +54,7 @@ function orderBoardMumakil(troops, mumak) {
 
 function rallyNearbyIntoMumakil(mumak) {
   if (!isMumakil(mumak) || mumak.h <= 0) return 0
+  if (typeof MP !== 'undefined' && MP.isGuest()) { MP.sendCommand({ type: 'mumakRally', id: mumak.id }); return 1 }
   const slots = MUMAKIL_CAP - (mumak.cargo?.length || 0)
   if (slots <= 0) {
     if (activeSide === 'mordor') say('Mûmakil howdah is full (' + MUMAKIL_CAP + '/' + MUMAKIL_CAP + ')')
@@ -76,6 +77,7 @@ function deployMumakilCargo(mumak, emergency = false) {
     if (!emergency && activeSide === 'mordor') say('No troops aboard this Mûmakil')
     return 0
   }
+  if (!emergency && typeof MP !== 'undefined' && MP.isGuest()) { MP.sendCommand({ type: 'mumakDeploy', id: mumak.id }); return 1 }
   const list = mumak.cargo.splice(0)
   const spawned = []
   list.forEach((p, i) => {
@@ -190,6 +192,10 @@ function triggerMumakilChargeMode(u) {
 
 function castMumakilCharge(u, rawTarget) {
   if (!u || !isMumakil(u) || u.h <= 0) return false
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    MP.sendCommand({ type: 'mumakCharge', ids: [u.id], x: Math.round(rawTarget?.x ?? u.x), y: Math.round(rawTarget?.y ?? u.y) })
+    return true
+  }
   if ((u.chargeCd || 0) > 0) {
     if (unitSide(u) === activeSide) say('Tusk-Beam Charge ready in ' + mumakChargeReady(u) + 's')
     return false
@@ -470,6 +476,7 @@ function orderSiegeTowerAssault(tower, wallUnit, prefAngle = null, silent = fals
 
 function orderSiegeTowerNearestWall(tower, silent = false) {
   if (!isSiegeTower(tower) || tower.h <= 0) return false
+  if (typeof MP !== 'undefined' && MP.isGuest()) { MP.sendCommand({ type: 'siegeTowerNearest', id: tower.id }); return true }
   const outerWalls = units.filter(w => w.k === 37 && w.wallLvl === 1 && !w.build && w.h > 0)
   if (!outerWalls.length) {
     if (!silent && activeSide === 'mordor') say('All outer walls have fallen — march straight into Minas Tirith!')

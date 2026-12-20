@@ -62,6 +62,10 @@ function nextBargeLabel() { const k = nextBargeTarget(); return k ? 'Next: ' + D
 
 function startTransform(barge, targetK, preferredWorker = null, silent = false) {
   if (!barge || barge.k !== 9 || barge.h <= 0 || barge.transform) return false
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    MP.sendCommand({ type: 'transformBarge', bargeId: barge.id, targetK, workerId: preferredWorker?.id || 0 })
+    return true
+  }
   const opt = bargeTransformOptions().find(o => o.k === targetK)
   if (!opt || !opt.unlocked) { if (!silent && activeSide === 'mordor') say(opt?.lockReason || 'Construction locked'); return false }
   if (!paySide('mordor', opt.gold, opt.iron, silent)) return false
@@ -374,6 +378,10 @@ function validBargeSite(p) {
 
 function callBarge(side, p, silent = false) {
   if (side !== 'mordor') return false
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    MP.sendCommand({ type: 'callBarge', x: Math.round(p?.x || 0), y: Math.round(p?.y || 0) })
+    return true
+  }
   if (bargeCooldown()) { if (!silent && side === activeSide) say('Next War Barge ready in ' + bargeCooldown() + 's'); return false }
   if (!validBargeSite(p)) { if (!silent && side === activeSide) say('Choose a clear landing bank along the Osgiliath / River Anduin west shore'); return false }
   if (!paySide('mordor', 140, 65, silent)) return false

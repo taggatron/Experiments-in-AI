@@ -1,11 +1,17 @@
-<!doctype html><html lang=en><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>Battle of Minas Tirith | Lord of the Rings RTS</title><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='47' fill='%23180c0d' stroke='%23e8963c' stroke-width='4'/%3E%3Cpath d='M12 50Q50 16 88 50Q50 84 12 50Z' fill='%23ff5a1f'/%3E%3Cpath d='M25 50Q50 28 75 50Q50 72 25 50Z' fill='%23ffb838'/%3E%3Cellipse cx='50' cy='50' rx='6' ry='21' fill='%23120607'/%3E%3C/svg%3E">
+<!doctype html><html lang=en><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"><meta name="theme-color" content="#12171e"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><title>Battle of Minas Tirith | Lord of the Rings RTS</title><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='47' fill='%23180c0d' stroke='%23e8963c' stroke-width='4'/%3E%3Cpath d='M12 50Q50 16 88 50Q50 84 12 50Z' fill='%23ff5a1f'/%3E%3Cpath d='M25 50Q50 28 75 50Q50 72 25 50Z' fill='%23ffb838'/%3E%3Cellipse cx='50' cy='50' rx='6' ry='21' fill='%23120607'/%3E%3C/svg%3E">
 <style>
+:root{--sat:env(safe-area-inset-top,0px);--sar:env(safe-area-inset-right,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--header-h:62px;--versus-h:0px}
 *{box-sizing:border-box}
-body{margin:0;background:#12171e;color:#f5efe2;font:15px 'Trebuchet MS',Arial,sans-serif;overflow:hidden;user-select:none;--gold:#e6c478;--edge:#9c8656;--dock:160px}
+html,body{height:100dvh;width:100%;margin:0;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+body{background:#12171e;color:#f5efe2;font:15px 'Trebuchet MS',Arial,sans-serif;--gold:#e6c478;--edge:#9c8656;--dock:160px}
 body.mordor{--gold:#ff9852;--edge:#9c4a32}
-canvas{display:block;touch-action:none}#field{width:100vw;height:100dvh;cursor:grab}
-header,footer,aside,dialog,#notice,#versusBar{background:linear-gradient(125deg,#1d2938fa,#0d141efa),#141f2d;border:1px solid var(--edge);box-shadow:0 4px 20px #0008}
-body.mordor header,body.mordor footer,body.mordor aside,body.mordor #notice,body.mordor #versusBar,body.mordor dialog{background:linear-gradient(125deg,#281817fa,#110a0cfa),#1a0f10}
+canvas{display:block;touch-action:none}#field,#map{touch-action:none}#field{width:100vw;height:100dvh;cursor:grab}
+button,#stock [role=button]{touch-action:manipulation}
+#actions{touch-action:pan-x;-webkit-overflow-scrolling:touch}
+dialog,#loader{touch-action:pan-y}
+#portrait,.card img,.miniPower img,#routes img{-webkit-user-drag:none;pointer-events:none}
+header,footer,aside,dialog,#notice,#versusBar,#onlineBadge{background:linear-gradient(125deg,#1d2938fa,#0d141efa),#141f2d;border:1px solid var(--edge);box-shadow:0 4px 20px #0008}
+body.mordor header,body.mordor footer,body.mordor aside,body.mordor #notice,body.mordor #versusBar,body.mordor #onlineBadge,body.mordor dialog{background:linear-gradient(125deg,#281817fa,#110a0cfa),#1a0f10}
 header,footer{position:absolute;left:0;right:0;display:flex;align-items:center}
 header{top:0;height:62px;padding:0 16px;gap:12px;border-width:0 0 2px;z-index:5}
 h1,h2,h3{font-family:Georgia,'Palatino Linotype',serif;margin:0;letter-spacing:.9px}
@@ -25,16 +31,24 @@ body.mordor #modeSwitch{background:#12090a;border-color:#63362c}
 #modeSwitch button{padding:5px 9px;font:bold 11px Arial;letter-spacing:.7px;text-transform:uppercase;background:transparent;border:1px solid transparent;color:#c2ccd6;min-width:0}
 #modeSwitch button.active{background:#2d4054;border-color:var(--gold);color:#ffe4a0}
 body.mordor #modeSwitch button.active{background:#52221a;color:#ffd2a4}
-#versusBar{position:absolute;top:62px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:5px 10px;border-top:0;border-radius:0 0 6px 6px;z-index:4;font-size:12px}
-#versusBar[hidden]{display:none}
+#versusBar,#onlineBadge{position:absolute;top:var(--header-h);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:5px 10px;border-top:0;border-radius:0 0 6px 6px;z-index:4;font-size:12px}
+#versusBar[hidden],#onlineBadge[hidden]{display:none}
 #versusBar button.pbtn{padding:5px 11px;font:bold 12px Arial;display:flex;align-items:center;gap:7px;background:#16222e;border:1px solid #526474}
 #versusBar button.pbtn.p1.active{background:#4f1c18;border-color:#ff7b3b;color:#ffd7ba;box-shadow:0 0 10px #ff5c2244}
 #versusBar button.pbtn.p2.active{background:#1b3850;border-color:#82d4ff;color:#d6f2ff;box-shadow:0 0 10px #54c4ff44}
 #versusBar .vstats{font-weight:normal;color:#c9d6e2;font-size:11px}
 #versusBar #swapPause{font-size:11px;padding:5px 8px;background:#141b24}
 #versusBar #swapPause[aria-pressed="true"]{border-color:var(--gold);color:#ffda96;background:#362925}
+#onlineBadge{gap:7px;padding:4px 10px;font-size:12px;white-space:nowrap}
+#onlineBadge b{font:bold 13px monospace;letter-spacing:1.6px;color:var(--gold)}
+#onlineBadge .mpRole{color:#c9d6e2;font-size:11px;text-transform:uppercase;letter-spacing:.7px}
+#onlineBadge button{padding:3px 8px;font-size:11px;min-width:0}
+.mpDot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#c94d3b;box-shadow:0 0 6px #ff5a3a88;flex-shrink:0}
+.mpDot.on{background:#4fe08f;box-shadow:0 0 8px #4fe08faa}
 aside{position:absolute;top:76px;left:18px;padding:11px 15px;border-left:3px solid var(--gold);line-height:1.45;background:#101a24ee;max-width:356px;z-index:3}
 body.mordor aside{background:#1c1010ef}
+#asideHead{display:flex;justify-content:space-between;align-items:center;gap:6px}
+body.aside-collapsed #asideDetails{display:none}
 aside h2{font-size:19px;margin:2px 0 3px}#wave{color:#d5dce3;font-size:13px;margin-top:2px}
 #objPowers{display:flex;gap:6px;margin-top:7px}
 #objPowers[hidden]{display:none}
@@ -50,7 +64,7 @@ footer{bottom:0;height:var(--dock);border-width:2px 0 0;padding:12px 18px;gap:18
 #portrait,.card :is(img,canvas,svg.formIcon){object-fit:contain;background:radial-gradient(#5c7388,#202d3a 76%);border:1px solid var(--edge)}
 body.mordor #portrait,body.mordor .card :is(img,canvas,svg.formIcon){background:radial-gradient(#66423d,#1e1112 76%)}
 #portrait{width:130px;height:122px}#info{width:236px;line-height:1.48}#info h2{margin:3px 0;font-size:19.5px}
-#bar{background:#090d11;height:7px;margin:6px 0 3px;border-radius:1px}#hp{height:100%;background:#67ca98}
+#bar{background:#090d11;height:7px;margin:6px 0 3px}#hp{height:100%;background:#67ca98}
 #details,#health{font-size:12.5px;color:#cad4de}
 section{border-left:1px solid #59616a;padding-left:18px;flex:1;min-width:0}
 body.mordor section{border-left-color:#5a3730}
@@ -75,6 +89,8 @@ body.mordor .card.power{border-color:#ff6a33;background:linear-gradient(180deg,#
 #zoom{position:absolute;right:18px;bottom:calc(var(--dock) + 15px);z-index:4;display:flex;gap:4px}
 #zoom button,header>button{min-width:39px;background:#152230;color:#fff;font-size:18px}
 body.mordor #zoom button,body.mordor header>button{background:#281515}
+#cancelMode{position:fixed;left:18px;bottom:calc(var(--dock) + 15px);z-index:5;min-height:36px;padding:0 12px;background:#4a1e24ee;border:1px solid #ff8a78;color:#ffe5e0;font:bold 12px Arial;border-radius:4px}
+#cancelMode[hidden]{display:none}
 #mute[aria-pressed="true"]{opacity:.58;border-color:#708090}
 dialog{color:#f5efe2;width:min(540px,95vw);padding:24px;line-height:1.55;max-height:89dvh;overflow:auto}
 dialog::backdrop{background:#060c14a6}dialog button{margin:6px 6px 0 0}
@@ -137,7 +153,7 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
 #trade h2{font-size:27px;margin:4px 0}
 #trade p,#routes article div div{color:#c9d2dc;font-size:13px}
 #tradeBalance,#tradeTotal,#routes strong{color:#ffda96;font-size:14px}
-#closeTrade{float:right;margin:0;font-size:22px;padding:2px 12px}
+#closeTrade,#mpCloseBtn{float:right;margin:0;font-size:22px;padding:2px 12px}
 #routes article{display:grid;grid-template-columns:108px 1fr 102px;align-items:center;gap:14px;border-top:1px solid #53474a;padding:12px 0}
 #routes img{width:100%;height:76px;object-fit:contain;filter:drop-shadow(0 5px 4px #0008)}
 #routes canvas{width:100%;height:auto;max-height:76px;aspect-ratio:216/152;display:block;filter:drop-shadow(0 5px 4px #0008)}
@@ -146,6 +162,33 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
 #routes button:disabled{color:#a4b0ba;border-color:#475661;cursor:default;background:#1c242c}
 #tradeTotal{border-top:1px solid var(--edge);padding-top:13px}
 #following:not([hidden]){display:block;font-size:13px;margin-top:6px;color:#ffe0a4}
+/* Online Multiplayer Lobby */
+#mpDialog{width:min(620px,96vw);padding:20px 22px}
+#mpDialog h2{font-size:24px;margin:3px 0 10px}
+.mpGrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px}
+.mpCard{background:#101a25;border:1px solid #495d70;border-radius:4px;padding:13px;display:flex;flex-direction:column;gap:8px}
+body.mordor .mpCard{background:#1b1011;border-color:#683d32}
+.mpCard h3{font-size:17px;color:#f7ebd0}
+.mpLbl{font-size:10.5px;margin-top:2px;color:#b8c8d6}
+.mpToggle{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.mpToggle button{margin:0;padding:7px 6px;font-size:12px}
+#mpCodeInput{width:100%;padding:10px 12px;font:bold 20px monospace;letter-spacing:5px;text-align:center;text-transform:uppercase;background:#0a1119;color:#ffe6a8;border:1px solid var(--edge);border-radius:4px;user-select:text;-webkit-user-select:text}
+.mpPrimary{margin:4px 0 0;background:linear-gradient(180deg,#2c5b82,#18354e);border-color:#88d0ff;color:#fff7e2;font-weight:bold;padding:10px 12px}
+body.mordor .mpPrimary{background:linear-gradient(180deg,#9c3a16,#5c1b0c);border-color:#ffab58}
+.mpLaunch{padding:11px 18px;font:bold 14px Georgia,serif;letter-spacing:1px;text-transform:uppercase;background:linear-gradient(180deg,#2a784f,#15452d);border-color:#78f0ae;color:#effff5}
+.mpLaunch:disabled{opacity:.48}
+.mpRoomBox{background:#0e1722;border:1px solid var(--edge);border-radius:5px;padding:16px;text-align:center;display:flex;flex-direction:column;gap:9px}
+body.mordor .mpRoomBox{background:#1d1010}
+.mpCode{font:bold 38px monospace;letter-spacing:8px;color:var(--gold);line-height:1.1}
+.mpLink{font:11.5px monospace;color:#9fc1d9;word-break:break-all}
+.mpStatus{display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;color:#ffd8a6;padding:6px 10px;background:#ffffff0d;border-radius:4px}
+.mpStatus.ok{color:#9ff5c4;background:#1c473288}
+.mpMeta,.mpHint{font-size:12px;color:#b8c8d6;margin:0}
+.mpErr{background:#4f1b1a;border:1px solid #ff7a68;color:#ffd8d2;padding:8px 10px;border-radius:4px;font-size:12.5px;margin-bottom:8px}
+.mpActions,.mpRow{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+#openOnlineBtn{margin:0;padding:10px 18px;border:1px solid #78d8ff;background:linear-gradient(180deg,#1d3d56,#102232);color:#e4f7ff;font:bold 13px Georgia,serif;letter-spacing:1px;text-transform:uppercase;border-radius:4px}
+#loader.gondorTheme #openOnlineBtn{border-color:#88e4b6}
+.startBtnsRow{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;width:100%}
 #loader{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;padding:18px;background:radial-gradient(circle at 50% 34%,#321713 0%,#140b0d 56%,#070507 100%);color:#f6ebd6;transition:opacity .32s ease,background .35s ease;pointer-events:all}
 #loader.gondorTheme{background:radial-gradient(circle at 50% 34%,#182d42 0%,#0d1723 56%,#060a10 100%)}
 #loader.versusTheme{background:radial-gradient(circle at 50% 34%,#2a2018 0%,#121319 56%,#07080c 100%)}
@@ -216,15 +259,87 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
 #loader.gondorTheme #loadFill{background:linear-gradient(90deg,#3d7eb0,#76c4eb 65%,#f3dfa4);box-shadow:0 0 12px #78c6ff88}
 #loadStatus{font:12px 'Trebuchet MS',Arial,sans-serif;color:#d6c2ac;letter-spacing:.35px}
 #loader.gondorTheme #loadStatus{color:#bfd0de}
-#startBattleBtn{margin:2px 0 0;min-width:248px;padding:12px 30px;font:bold 15px Georgia,'Palatino Linotype',serif;letter-spacing:1.8px;text-transform:uppercase;border-radius:4px;border:1px solid #745548;background:#261a18;color:#baa999;transition:all .18s ease}
+#startBattleBtn{margin:0;min-width:220px;padding:12px 26px;font:bold 15px Georgia,'Palatino Linotype',serif;letter-spacing:1.8px;text-transform:uppercase;border-radius:4px;border:1px solid #745548;background:#261a18;color:#baa999;transition:all .18s ease}
 #startBattleBtn.ready{cursor:pointer;border-color:#ffbe68;background:linear-gradient(180deg,#b84418,#76220e);color:#fff2d6;box-shadow:0 6px 24px #ff5c1848,inset 0 1px 0 #ffd89866}
 #startBattleBtn.ready:hover{background:linear-gradient(180deg,#d2531f,#8a2910);border-color:#ffe19c;transform:translateY(-1px);box-shadow:0 8px 28px #ff6e2466}
 #loader.gondorTheme #startBattleBtn.ready{border-color:#f0d285;background:linear-gradient(180deg,#2c5b82,#18354e);color:#fff7e2;box-shadow:0 6px 24px #63b5ff40,inset 0 1px 0 #ffe6a655}
 #loader.gondorTheme #startBattleBtn.ready:hover{background:linear-gradient(180deg,#366d9b,#1f4464);border-color:#ffebb0}
 @media(max-width:1120px){#modeSwitch button{padding:4px 6px;font-size:10px}}
 @media(max-width:970px){#portrait,header small{display:none}footer{gap:10px;padding:8px}#map{width:165px}#info{width:165px}section{padding-left:10px}header{gap:6px;padding:6px}#stock{gap:12px}}
-@media(max-width:720px){body{--dock:138px}h1,#time,#info label,#details,header>svg,#modeSwitch{display:none}#stock b{font-size:14px;gap:2px}#stock svg{width:18px}#map{position:absolute;right:8px;top:-100px;width:130px;height:90px}#zoom{bottom:calc(var(--dock) + 109px);right:8px}aside{left:8px;top:69px;padding:6px 10px}aside h2,#info h2{font-size:16px}#info{width:26%}button.card{min-width:74px;width:82px;font-size:11px}.card :is(img,canvas){height:40px}#actions{overflow:auto;gap:4px}section{min-width:0}#notice{bottom:calc(var(--dock) + 105px)}.startModeGrid,.startScenarioGrid{grid-template-columns:1fr}.startDiffGrid,.diffGrid{grid-template-columns:repeat(2,1fr)}.startCard{padding:16px 15px}}
-@media(max-width:540px){#trade{padding:14px}#routes article{grid-template-columns:60px 1fr 74px;gap:8px;padding:9px 0}#routes h3{font-size:16px}.modeGrid,.scoreStats,.scoreVersus{grid-template-columns:1fr}}
+/* ---- MOBILE PHONE PORTRAIT & LANDSCAPE ---- */
+@media(max-width:720px),(max-height:520px){
+  #objToggle,#mapToggle,#orderMode{display:inline-flex;align-items:center;justify-content:center}
+  header button,#zoom button,#cancelMode,#objToggle,#launch,#watch,#versusBar button,#onlineBadge button,dialog button,#closeTrade,#mpCloseBtn{min-width:44px;min-height:44px}
+  #stock [role=button]{min-height:44px;display:inline-flex;align-items:center;padding:4px 6px}
+  header>svg,h1,header small,#time,#modeSwitch,#portrait,#info label,#details{display:none}
+  header{height:calc(50px + var(--sat));padding:var(--sat) calc(8px + var(--sar)) 0 calc(8px + var(--sal));gap:5px}
+  #stock{gap:8px;min-width:0}#stock b{font-size:14px;gap:2px}#stock svg{width:18px;height:18px}
+  #versusBar,#onlineBadge{top:calc(50px + var(--sat));left:var(--sal);right:var(--sar);transform:none;width:auto;flex-wrap:nowrap;justify-content:center;padding:2px 6px;gap:4px;border-radius:0;border-left:0;border-right:0}
+  #versusBar .vstats,#onlineBadge .mpRole{display:none}
+  #versusBar button.pbtn,#versusBar #swapTab,#versusBar #swapPause{min-height:44px;min-width:44px;padding:2px 5px;font-size:10.5px;white-space:nowrap}
+  #versusBar button.pbtn{flex:1 1 0;justify-content:center;overflow:hidden;text-overflow:ellipsis}
+  #versusBar #swapTab,#versusBar #swapPause{flex-shrink:0}
+  #map{position:fixed;top:calc(var(--header-h,50px) + var(--versus-h,0px) + 6px);right:calc(8px + var(--sar));width:108px;height:64px;z-index:4;background:#101b27;box-shadow:0 3px 12px #0008}
+  body.mobile-map-hidden #map{display:none}
+  aside{top:calc(var(--header-h,50px) + var(--versus-h,0px) + 6px);left:calc(8px + var(--sal));max-width:min(234px,calc(100vw - 128px - var(--sal) - var(--sar)));max-height:calc(100dvh - var(--header-h,50px) - var(--versus-h,0px) - var(--dock) - 14px);overflow-y:auto;padding:4px 8px;font-size:11.5px;line-height:1.22}
+  aside h2{font-size:14.5px;margin:0}
+  #asideDetails{line-height:1.2}
+  #shieldStatus,#baseTierStatus{font-size:10.5px;margin:1px 0;line-height:1.2}
+  #wave{font-size:11px;margin-top:2px;line-height:1.2}
+  #objPowers:not([hidden]){display:flex;flex-wrap:nowrap;gap:4px;margin-top:4px}
+  .miniPower{min-width:44px;min-height:44px;padding:2px 6px;font-size:10.5px}
+  .miniPower img{width:22px;height:22px}
+  #health,#queue{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #zoom{position:fixed;right:calc(8px + var(--sar));bottom:calc(var(--dock) + 8px);display:flex;gap:4px;z-index:4}
+  #zoom button{width:44px;min-width:44px;height:44px;padding:0;font-size:17px;display:inline-flex;align-items:center;justify-content:center}
+  #cancelMode{left:calc(8px + var(--sal));bottom:calc(var(--dock) + 58px);min-height:44px;padding:0 12px}
+  #notice{bottom:calc(var(--dock) + 58px);left:50%;transform:translateX(-50%);max-width:calc(100vw - 20px);font-size:12px;padding:6px 12px}
+  body.mode-active #notice{bottom:calc(var(--dock) + 108px)}
+  dialog,dialog.ended,#mpDialog{width:min(520px,calc(100vw - 16px - var(--sal) - var(--sar)));max-height:calc(100dvh - 16px - var(--sat) - var(--sab));padding:14px 16px}
+  #trade{width:min(540px,calc(100vw - 16px - var(--sal) - var(--sar)));padding:14px}
+  #routes article{grid-template-columns:56px 1fr 78px;gap:8px;padding:8px 0}
+  #routes button{min-width:44px;min-height:44px}
+  #mpDialog h2{padding-right:46px}
+  .startModeGrid,.startScenarioGrid,.mpGrid{grid-template-columns:1fr}
+  .startDiffGrid,.diffGrid{grid-template-columns:repeat(2,1fr)}
+  .startCard{padding:12px 13px 0;gap:9px}
+  .startFooter{position:sticky;bottom:0;background:linear-gradient(180deg,#180d0ee8,#12090afa);margin:0 -13px;padding:9px 13px calc(10px + var(--sab));z-index:2}
+  #loader.gondorTheme .startFooter{background:linear-gradient(180deg,#101b27e8,#0b131dfa)}
+  #loader h2{font-size:19px}
+  #startBattleBtn,#openOnlineBtn{width:100%;min-height:44px;padding:10px 16px;font-size:13.5px}
+}
+@media(max-width:720px){
+  body{--dock:calc(126px + var(--sab))}
+  footer{padding:6px calc(8px + var(--sar)) calc(6px + var(--sab)) calc(8px + var(--sal));gap:8px}
+  #info{width:98px;flex-shrink:0;line-height:1.26}
+  #info h2{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  section{padding-left:8px;min-width:0}
+  #actions{gap:6px;margin-top:4px}
+  button.card{width:76px !important;min-width:76px !important;height:84px;padding:3px 3px !important;font-size:10.5px !important;line-height:1.12}
+  .card :is(img,canvas,svg.formIcon){height:34px;margin-bottom:2px}
+  .card span{font-size:9.2px !important}
+  #actions button:not(.card){min-height:44px;padding:8px 12px;font-size:12px}
+  aside{max-height:calc(100dvh - var(--header-h,50px) - var(--versus-h,0px) - var(--dock) - 106px)}
+  body.mode-active aside{max-height:calc(100dvh - var(--header-h,50px) - var(--versus-h,0px) - var(--dock) - 152px)}
+}
+@media(max-height:520px){
+  body{--dock:calc(98px + var(--sab))}
+  footer{padding:5px calc(8px + var(--sar)) calc(5px + var(--sab)) calc(8px + var(--sal));gap:8px}
+  #info{width:136px;flex-shrink:0;line-height:1.22}
+  #info h2{font-size:13.5px;margin:1px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #bar{margin:4px 0 2px}
+  #heading{display:none}
+  #actions{gap:6px;margin-top:0}
+  button.card{width:76px !important;min-width:76px !important;height:76px;padding:3px !important;font-size:10px !important;line-height:1.12}
+  .card :is(img,canvas,svg.formIcon){height:30px;margin-bottom:2px}
+  #actions button:not(.card){min-height:44px;padding:6px 12px;font-size:12px}
+  aside,body.mode-active aside{max-width:min(220px,calc(100vw - 440px - var(--sal) - var(--sar)));max-height:calc(100dvh - var(--header-h,50px) - var(--versus-h,0px) - var(--dock) - 14px);padding:3px 7px;font-size:11px;line-height:1.2}
+  aside h2{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #wave{font-size:10.5px;margin-top:1px;line-height:1.15}
+  #cancelMode{left:auto;right:calc(304px + var(--sar));bottom:calc(var(--dock) + 8px);max-width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #notice,body.mode-active #notice{left:auto;right:calc(8px + var(--sar));transform:none;bottom:calc(var(--dock) + 58px);max-width:min(340px,calc(100vw - 246px - var(--sal) - var(--sar)))}
+}
+@media(max-width:540px){#trade{padding:14px}#routes article{grid-template-columns:56px 1fr 74px;gap:8px;padding:9px 0}#routes h3{font-size:16px}.modeGrid,.scoreStats,.scoreVersus{grid-template-columns:1fr}}
 </style>
 <canvas id="field"></canvas>
 <header>
@@ -247,11 +362,17 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
   <button id="v-gondor" class="pbtn p2" title="Switch to Player 2: Gondor & Rohan (Tab)">P2 Gondor <span id="vs-gondor" class="vstats"></span></button>
   <button id="swapPause" aria-pressed="false" title="Automatically pause when switching players">Pause on switch</button>
 </div>
+<div id="onlineBadge" hidden></div>
 <aside>
-  <small id="objLabel">◆ &nbsp; Dark Lord's Command</small>
-  <h2 id="objTitle">Conquer Minas Tirith</h2>
-  <div id="shieldStatus"></div>
-  <div id="baseTierStatus"></div>
+  <div id="asideHead">
+    <h2 id="objTitle">Conquer Minas Tirith</h2>
+    <button id="objToggle" type="button" aria-expanded="true" aria-label="Toggle objective details" hidden>▾</button>
+  </div>
+  <div id="asideDetails">
+    <small id="objLabel">◆ &nbsp; Dark Lord's Command</small>
+    <div id="shieldStatus"></div>
+    <div id="baseTierStatus"></div>
+  </div>
   <div id="wave"></div>
   <div id="landing" hidden><span id="phase"></span> &nbsp;<button id="watch"></button></div>
   <div id="objPowers" hidden>
@@ -260,11 +381,14 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
   <button hidden id="following" title="Stop following"></button>
 </aside>
 <div id="zoom">
+  <button id="orderMode" type="button" aria-label="Tap to command units" aria-pressed="false" title="Order mode: tap ground, enemies, walls or damaged buildings to move, attack or repair" hidden>⌖</button>
   <button id="boxSelect" aria-label="Select a group" aria-pressed="false" title="Drag a selection box (Shift-drag)">⬚</button>
+  <button id="mapToggle" type="button" aria-label="Toggle minimap" aria-pressed="true" title="Show or hide minimap" hidden>🗺</button>
   <button id="home" title="Return to Command Base (Home)">⌂</button>
   <button id="out" title="Zoom out">−</button>
   <button id="in" title="Zoom in">+</button>
 </div>
+<button id="cancelMode" type="button" hidden>✕ Cancel</button>
 <div id="notice" hidden></div>
 <div id="loader" role="dialog" aria-modal="true" aria-labelledby="startTitle">
   <div class="startCard">
@@ -349,7 +473,10 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
         <div id="loadBarWrap"><div id="loadFill"></div></div>
         <div id="loadStatus">Preparing battlefield terrain… 0%</div>
       </div>
-      <button type="button" id="startBattleBtn" disabled>Preparing Battlefield…</button>
+      <div class="startBtnsRow">
+        <button type="button" id="startBattleBtn" disabled>Preparing Battlefield…</button>
+        <button type="button" id="openOnlineBtn">🌐 Online 2P Battle</button>
+      </div>
     </div>
   </div>
 </div>
@@ -365,6 +492,12 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
   <div id="tradeBalance"></div>
   <p id="tradeDesc">Commission one supply route each. Pay once and collect gold on every return. Convoys use no troop slots. Naval &amp; aerial routes require a Nazgûl Aerie or Eagles' Eyrie.</p>
   <div id="routes"></div><div id="tradeTotal"></div>
+</dialog>
+<dialog id="mpDialog" aria-labelledby="mpTitle">
+  <button id="mpCloseBtn" type="button" aria-label="Close online lobby">×</button>
+  <small>Live Online Multiplayer · Firebase RTDB</small>
+  <h2 id="mpTitle">Battle of Minas Tirith Online</h2>
+  <div id="mpBody"></div>
 </dialog>
 <dialog id="panel"></dialog>
 <script src="filter.js"></script>
@@ -391,4 +524,5 @@ button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
 <script src="trade.js"></script>
 <script src="heroes.js"></script>
 <script src="ai.js"></script>
+<script src="multiplayer.js"></script>
 </html>

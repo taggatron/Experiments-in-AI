@@ -53,12 +53,14 @@ const powerMode=()=>mode==='power'
 let matchMode='rebel',activeSide='rebel',pauseOnSwitch=false
 const isHumanSide=side=>matchMode==='versus'||matchMode===side
 const isAISide=side=>!isHumanSide(side)
+let asideUserToggled=false
+function isCompactScreen(){return innerWidth<720||innerHeight<=520}
 function makeStats(){
  return {kills:0,troopsKilled:0,vehiclesKilled:0,walkersKilled:0,structuresKilled:0,heroesKilled:0,losses:0,trained:0,built:0,creditsEarned:0,alloyEarned:0,killScore:0}
 }
 function makeEco(){
  return {
-  rebel:{cash:400,metal:220,queue:[],baseLevel:1,upgrade:null,airAvailableAt:0,ionCooldownAt:0,ionBlockUntil:0,cam:{x:innerWidth<720?510:800,y:500},zoom:1,sel:[],stats:makeStats()},
+  rebel:{cash:400,metal:220,queue:[],baseLevel:1,upgrade:null,airAvailableAt:0,ionCooldownAt:0,ionBlockUntil:0,cam:{x:isCompactScreen()?510:800,y:500},zoom:1,sel:[],stats:makeStats()},
   empire:{cash:420,metal:240,queue:[],baseLevel:1,upgrade:null,airAvailableAt:0,carrierCooldownAt:0,cam:{x:3920,y:790},zoom:1,sel:[],stats:makeStats()}
  }
 }
@@ -69,7 +71,9 @@ Object.defineProperties(window,{
  queue:{get(){return eco[activeSide].queue},set(v){eco[activeSide].queue=v},configurable:true}
 })
 
-let units=[],sel=[],shots=[],tracks=[],t=0,wave=0,next=0,started=false,end='',endScore=null,paused=false,mode='',cam={x:innerWidth<720?510:800,y:500},zoom=1,W,H,T,B,s,drag,mouse={x:0,y:0},keys={},toast,mark,selectPulse=null,lastClick={time:0,id:0,k:-1,x:0,y:0,side:''},uid=0,base=null
+let units=[],sel=[],shots=[],tracks=[],t=0,wave=0,next=0,started=false,end='',endScore=null,paused=false,mode='',cam={x:isCompactScreen()?510:800,y:500},zoom=1,W,H,T,B,s,drag,mouse={x:0,y:0},keys={},toast,mark,selectPulse=null,lastClick={time:0,id:0,k:-1,x:0,y:0,side:''},uid=0,base=null
+const activePointers=new Map()
+let pinch=null,suppressTap=false,longPressTimer=null,longPressVis=null,boxMode=false,orderMode=false,lastPointerType='mouse',prevMode=''
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),clock=v=>String(Math.floor(Math.max(0,v)/60)).padStart(2,'0')+':'+String(Math.floor(Math.max(0,v)%60)).padStart(2,'0')
 const rebelBase=()=>units.find(u=>u.k===0&&u.h>0)
 const empireBase=()=>units.find(u=>u.k===15&&u.h>0&&!u.build)
@@ -96,7 +100,7 @@ function setupBattlefield(newMode='rebel'){
  matchMode=newMode
  activeSide=newMode==='empire'?'empire':'rebel'
  eco=makeEco()
- units=[];sel=[];shots=[];tracks=[];uid=0;t=0;wave=0;next=0;end='';endScore=null;paused=false;mode='';mark=null;selectPulse=null;lastClick={time:0,id:0,k:-1,x:0,y:0,side:''};cache=''
+ units=[];sel=[];shots=[];tracks=[];uid=0;t=0;wave=0;next=0;end='';endScore=null;paused=false;mode='';prevMode='';setBox(false);setOrderMode(false);mark=null;selectPulse=null;lastClick={time:0,id:0,k:-1,x:0,y:0,side:''};cache='';structCache=''
  if(typeof landings!=='undefined'){landings.length=0;tour=null}
  if(typeof airRuns!=='undefined')airRuns.length=0
  if(typeof heroFX!=='undefined')heroFX.length=0
@@ -121,13 +125,13 @@ function setupBattlefield(newMode='rebel'){
 
  if(newMode==='rebel'){
   started=false
-  cam={x:innerWidth<720?510:800,y:500};zoom=1;sel=[base]
+  cam={x:isCompactScreen()?510:800,y:500};zoom=1;sel=[base]
  }else{
   started=true
   // Land Carrier #1 in the bottom-right corner plateau for Empire player (1P Empire or 2P Battle)
   const drop={x:4020,y:840}
   eco.empire.cam={x:drop.x-100,y:drop.y-40};eco.empire.zoom=1
-  eco.rebel.cam={x:innerWidth<720?510:800,y:500};eco.rebel.zoom=1;eco.rebel.sel=[base]
+  eco.rebel.cam={x:isCompactScreen()?510:800,y:500};eco.rebel.zoom=1;eco.rebel.sel=[base]
   if(newMode==='empire'){
    cam={...eco.empire.cam};zoom=1;sel=[]
   }else{
@@ -150,6 +154,7 @@ function startMatch(newMode){
 function applyFactionTheme(){
  const emp=activeSide==='empire'
  document.body.classList.toggle('empire',emp)
+ document.body.classList.toggle('versus-active',matchMode==='versus')
  const crest=$('crest')
  if(crest){
   if(emp){
@@ -166,14 +171,16 @@ function applyFactionTheme(){
   if(el)el.classList.toggle('active',matchMode===mId)
  }
  if($('versusBar'))$('versusBar').hidden=matchMode!=='versus'
+ if($('swapPause'))$('swapPause').textContent=isCompactScreen()?'Auto-pause':'Pause on switch'
  cache=''
+ if(W)resize()
 }
 function switchCommander(targetSide){
  if(matchMode!=='versus'||targetSide===activeSide)return
  if(typeof board!=='undefined'&&board?.open)board.close()
  eco[activeSide].cam={...cam};eco[activeSide].zoom=zoom;eco[activeSide].sel=[...sel]
  activeSide=targetSide
- mode='';cancelDrag();setBox(false);tour=null;tracking=null;selectPulse=null;lastClick={time:0,id:0,k:-1,x:0,y:0,side:''}
+ mode='';cancelDrag();setBox(false);setOrderMode(false);tour=null;tracking=null;selectPulse=null;lastClick={time:0,id:0,k:-1,x:0,y:0,side:''}
  cam={...eco[activeSide].cam};zoom=eco[activeSide].zoom
  sel=eco[activeSide].sel.filter(u=>u.h>0&&units.includes(u))
  if(!sel.length){const hq=factionBase(activeSide);if(hq)sel=[hq]}
@@ -493,7 +500,32 @@ function tick(dt){
   panel()
  }
 }
-function resize(){W=innerWidth;H=innerHeight;T=62;B=$('info').parentElement.offsetHeight;let d=Math.min(devicePixelRatio,2);field.width=W*d;field.height=H*d;view()}
+function syncAsideCollapse(){
+ if(!asideUserToggled)document.body.classList.toggle('aside-collapsed',innerHeight<=520)
+ const tog=$('objToggle')
+ if(tog){
+  const col=document.body.classList.contains('aside-collapsed')
+  tog.setAttribute('aria-expanded',String(!col))
+  tog.textContent=col?'▸':'▾'
+ }
+}
+function resize(){
+ W=field.clientWidth||innerWidth;H=field.clientHeight||innerHeight
+ syncAsideCollapse()
+ const hdr=document.querySelector('header')
+ T=hdr?hdr.offsetHeight:62
+ const ftr=$('info')?.parentElement
+ B=ftr?ftr.offsetHeight:0
+ const rootStyle=document.documentElement.style
+ rootStyle.setProperty('--header-h',T+'px')
+ const vb=$('versusBar')
+ rootStyle.setProperty('--versus-h',(vb&&!vb.hidden?vb.offsetHeight:0)+'px')
+ if($('swapPause'))$('swapPause').textContent=isCompactScreen()?'Auto-pause':'Pause on switch'
+ let d=Math.min(window.devicePixelRatio||1,2)
+ field.width=Math.max(1,Math.round(W*d))
+ field.height=Math.max(1,Math.round(H*d))
+ view()
+}
 function view(){
  const vh=H-T-B,normal=Math.max(W/1600,vh/1000)
  s=Math.max(W/MW,vh/MH,normal*zoom);zoom=s/normal
@@ -579,7 +611,7 @@ function sprite(u){
  }
 }
 function draw(){
- landingCamera();followTrade();view()
+ landingCamera();followTrade();view();syncModeState()
  let d=field.width/W
  c.setTransform(d,0,0,d,0,0);c.translate(W/2,(H+T-B)/2);c.scale(s,s);c.translate(-cam.x,-cam.y)
  c.fillStyle='#d6e5ee';c.fillRect(0,N,MW,MH)
@@ -652,7 +684,28 @@ function draw(){
   c.restore()
  }
  snowfall(d)
+ drawTouchFeedback(d)
  minimap();hud()
+}
+function drawTouchFeedback(d){
+ if(!longPressVis)return
+ const elapsed=performance.now()-longPressVis.startAt
+ if(elapsed<=110)return
+ const f=clamp((elapsed-110)/(longPressVis.dur-110),0,1)
+ const rect=field.getBoundingClientRect()
+ const x=longPressVis.clientX-rect.left,y=longPressVis.clientY-rect.top
+ const r=14+22*f
+ c.save()
+ c.setTransform(d,0,0,d,0,0)
+ c.globalAlpha=.88
+ c.lineWidth=2.5
+ c.strokeStyle='#102030aa'
+ c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.stroke()
+ c.strokeStyle=activeSide==='empire'?'#ff8678':'#5eeeff'
+ c.beginPath();c.arc(x,y,r,-Math.PI/2,-Math.PI/2+Math.PI*2*f);c.stroke()
+ c.fillStyle='#ffe27a'
+ c.beginPath();c.arc(x,y,3.5,0,Math.PI*2);c.fill()
+ c.restore()
 }
 const miniLand=document.createElement('canvas')
 function minimap(){
@@ -680,14 +733,15 @@ window.addEventListener('load',()=>{
  }
  swap();ingotArt.addEventListener('load',swap,{once:true})
 })
-let cache=''
+let cache='',structCache=''
 function put(id,v){const el=$(id);if(el&&el.textContent!==String(v))el.textContent=v}
 function choosePass(){
  tracking=null
  if(paused)return
  const reason=airReady(activeSide);if(reason)return say(reason)
- tour=null;setBox(false);mode=mode==='strafe'?'':'strafe'
+ tour=null;setBox(false);setOrderMode(false);mode=mode==='strafe'?'':'strafe'
  if(mode)say(activeSide==='empire'?'Choose target zone for TIE Bomber strike':'Choose the centre of the X-wing pass')
+ syncModeState()
 }
 $('support').onclick=choosePass
 if($('ionControl'))$('ionControl').onclick=()=>{if(!paused&&typeof fireIonCannon==='function')fireIonCannon()}
@@ -701,6 +755,22 @@ if($('swapTab'))$('swapTab').onclick=()=>switchCommander(activeSide==='rebel'?'e
 if($('swapPause'))$('swapPause').onclick=()=>{
  pauseOnSwitch=!pauseOnSwitch
  $('swapPause').setAttribute('aria-pressed',String(pauseOnSwitch))
+}
+if($('objToggle'))$('objToggle').onclick=()=>{
+ asideUserToggled=true
+ document.body.classList.toggle('aside-collapsed')
+ syncAsideCollapse()
+ resize()
+}
+if($('mapToggle'))$('mapToggle').onclick=()=>{
+ const hidden=document.body.classList.toggle('mobile-map-hidden')
+ $('mapToggle').setAttribute('aria-pressed',String(!hidden))
+ resize()
+}
+if($('info'))$('info').onclick=()=>{
+ if(!(isCompactScreen()||lastPointerType==='touch'))return
+ const u=sel[0]
+ if(u&&UNIT_DESC[u.k])say(D[u.k][0]+': '+UNIT_DESC[u.k])
 }
 const UNIT_DESC=[
  'Command centre · upgrades unlock Heroes',
@@ -735,13 +805,13 @@ const UNIT_DESC=[
  'Morale aura (+25% rate, +20% dmg) & auto-repairs vehicles/buildings · Rally [Q]'
 ]
 function hud(){
- cursor();landingUI();tradeHUD()
+ cursor();landingUI();tradeHUD();syncModeState()
  const side=activeSide,emp=side==='empire'
  const hangarK=emp?16:13
  const hangar=units.some(u=>u.k===hangarK&&!u.build&&u.h>0)
  const supBtn=$('support')
  supBtn.hidden=!hangar
- if(!hangar&&mode==='strafe')mode=''
+ if(!hangar&&mode==='strafe'){mode='';syncModeState()}
  if(hangar){
   const cd=airCooldown(side),craft=emp?'TIE strike':'X-wing'
   const iconSrc=(emp?tieArt:xwingArt).src
@@ -871,15 +941,20 @@ function hud(){
  const ionSig=typeof ionCooldown==='function'?((hasIonCannonSite()?'1':'0')+':'+ionCooldown()+':'+ionBlockRemaining()+':'+(started?1:0)):''
  const turretSig=(u&&(u.k===2||u.k===20||u.k===28)&&typeof turretAbilityStatus==='function')?(turretAbilityStatus(u)+':'+(u.charging?'1':'0')):''
  const droidSig=(typeof hasWorkshop==='function'?(hasWorkshop()?'1':'0')+(hasWorkshopSite()?'1':'0'):'')+':'+(units.some(v=>v.k===29&&v.h>0)?'1':'0')+':'+(u?.k===29&&typeof droidRallyCooldown==='function'?droidRallyCooldown(u)+':'+((u.rallyUntil||0)>t?1:0):'')
- let key=[sel.map(v=>v.id).join(','),mode,!!u?.build,u?.transform?.targetK||0,side,matchMode,eco[side].baseLevel,!!eco[side].upgrade,chainSig,heroSig,pCd>0?pCd:0,airCooldown(side)>0?1:0,towSig,ionSig,turretSig,droidSig].join('-')
+ const upgSec=eco[side].upgrade?Math.ceil(eco[side].upgrade.left):0
+ const empCarCd=k===15&&typeof carrierCooldown==='function'?carrierCooldown():0
+ const hasFreeCarrierBtn=k===19&&!!(units.find(v=>v.k===14&&v.h>0&&!v.transform)&&nextCarrierTarget())
+ const qSig=(k===0||k===15||k===27)?[22,23,24,25,29].map(qk=>((side==='rebel'&&k===0?eco.rebel.queue:u?.queue||[]).some(q=>q.k===qk)?1:0)).join(''):''
+ const wsSig=k===8&&typeof hasWorkshop==='function'?(hasWorkshop()?1:0)+''+(hasWorkshopSite()?1:0)+''+(hasIonCannonSite()?1:0):''
+ let key=[sel.map(v=>v.id).join(','),mode,!!u?.build,u?.transform?.targetK||0,side,matchMode,eco[side].baseLevel,!!eco[side].upgrade,upgSec,chainSig,heroSig,pCd>0?pCd:0,airCooldown(side)>0?1:0,empCarCd,towSig,ionSig,turretSig,droidSig,hasFreeCarrierBtn?1:0,qSig,wsSig].join('-')
  if(cache===key)return;cache=key
 
  $('portrait').style.visibility=u?'visible':'hidden';if(u)$('portrait').src=art[k].src
  put('heading',!owned&&u?'Enemy intel':u?.transform?'Carrier transformation':u?.build?'Construction':k===0?'Echo Base orders':k===15?'Imperial Base orders':k===14?'Carrier transformation':isEngineer(u)?'Construction & orders':k===13||k===16?'Hangar orders':k===26?'Ion Control':k===27?'Workshop orders':k===28?'Dish Cannon':k===29?'Droid support':k===17?'Barracks orders':k===18?'Walker Factory orders':isHero(u)?'Hero abilities & orders':'Commands')
- let box=$('actions');box.replaceChildren()
+ const structKey=[sel.map(v=>v.id).join(','),!!u?.build,u?.transform?.targetK||0,side,matchMode,eco[side].baseLevel,!!eco[side].upgrade,hasFreeCarrierBtn?1:0].join('-')
+ const specs=[]
  function btn(html,fn,title,cls='',disabled=false){
-  let b=document.createElement('button');b.innerHTML=html;b.title=title;b.className=cls;b.disabled=disabled
-  b.onclick=()=>{if(!paused&&!disabled){setBox(false);fn()}};box.append(b)
+  specs.push({html,fn,title,cls,disabled})
  }
 
  if(owned){
@@ -902,7 +977,7 @@ function hud(){
     const badge=i===26?'<span class="badge">Orbital</span>':i===28?'<span class="badge">Anti-Veh</span>':i===27?'<span class="badge">Tech</span>':''
     const sub=builtIon||builtWs?'Built':needsWs?'Needs Workshop':('◉ '+D[i][6]+(D[i][7]?' &nbsp; ◈ '+D[i][7]:''))
     const tip=i===26?'v-150 Planetary Ion Cannon · fires into orbit to block Imperial drop ships for 40s (65s cooldown)':i===28?'Satellite Dish Anti-Vehicle Cannon (+75% vs walkers/vehicles, -60% vs troopers, Charged Shot [Q]) · Requires Workshop':i===27?'Rebel Workshop · unlocks Satellite Dish Cannons & builds R2-D2 & C-3PO':D[i][0]+' · '+D[i][8]+' seconds after one engineer arrives'
-    btn(badge+'<img alt="" src="'+art[i].src+'">'+(i===1?'Generator':D[i][0])+'<span>'+sub+'</span>',()=>{mode=String(i);say('Build near your engineer or Echo Base')},tip,'card'+(mode==i?' active':'')+(locked?' locked':''),locked)
+    btn(badge+'<img alt="" src="'+art[i].src+'">'+(i===1?'Generator':D[i][0])+'<span>'+sub+'</span>',()=>{mode=mode==i?'':String(i);if(mode)say('Build near your engineer or Echo Base')},tip,'card'+(mode==i?' active':'')+(locked?' locked':''),locked)
    }
   }
   // Rebel Workshop (k=27): builds R2-D2 accompanied by C-3PO!
@@ -996,7 +1071,7 @@ function hud(){
     },'Send engineers to transform landed Carrier into '+D[nextK][0],'card active')
    }
    for(let i of [20,21]){
-    btn('<img alt="" src="'+art[i].src+'">'+D[i][0].replace('Imperial ','Imp. ')+'<span>◉ '+D[i][6]+' &nbsp; ◈ '+D[i][7]+'</span>',()=>{mode=String(i);say('Build near your Imperial Engineer or Base')},D[i][0]+' · '+D[i][8]+' seconds','card'+(mode==i?' active':''))
+    btn('<img alt="" src="'+art[i].src+'">'+D[i][0].replace('Imperial ','Imp. ')+'<span>◉ '+D[i][6]+' &nbsp; ◈ '+D[i][7]+'</span>',()=>{mode=mode==i?'':String(i);if(mode)say('Build near your Imperial Engineer or Base')},D[i][0]+' · '+D[i][8]+' seconds','card'+(mode==i?' active':''))
    }
   }
   // Classic Hero Special Power card!
@@ -1025,6 +1100,43 @@ function hud(){
  }
  const homeK=side==='empire'?15:0
  if(k!==homeK)btn(side==='empire'?'Imperial HQ':'Echo Base',home,'Return to Command Base')
+ const box=$('actions'),prevScroll=box.scrollLeft
+ if(structCache===structKey&&box.children.length===specs.length){
+  for(let i=0;i<specs.length;i++)patchBtn(box.children[i],specs[i])
+ }else{
+  structCache=structKey
+  box.replaceChildren(...specs.map(sp=>{
+   const b=document.createElement('button')
+   b.onclick=()=>{if(!paused&&!b.disabled){setBox(false);setOrderMode(false);b._fn();hud()}}
+   patchBtn(b,sp)
+   return b
+  }))
+ }
+ if(prevScroll>0)box.scrollLeft=prevScroll
+}
+function patchBtn(b,sp){
+ b._fn=sp.fn
+ if(b.title!==sp.title)b.title=sp.title
+ if(b.className!==sp.cls)b.className=sp.cls
+ if(b.disabled!==sp.disabled)b.disabled=sp.disabled
+ if(b._html===sp.html)return
+ b._html=sp.html
+ const tmp=document.createElement('button')
+ tmp.innerHTML=sp.html
+ if(b.childNodes.length===tmp.childNodes.length&&[...b.childNodes].every((n,idx)=>n.nodeType===tmp.childNodes[idx].nodeType&&n.nodeName===tmp.childNodes[idx].nodeName)){
+  for(let idx=0;idx<b.childNodes.length;idx++){
+   const cur=b.childNodes[idx],nxt=tmp.childNodes[idx]
+   if(cur.nodeType===3){if(cur.nodeValue!==nxt.nodeValue)cur.nodeValue=nxt.nodeValue}
+   else if(cur.tagName==='IMG'){if(cur.getAttribute('src')!==nxt.getAttribute('src'))cur.src=nxt.getAttribute('src')}
+   else{
+    if(cur.className!==nxt.className)cur.className=nxt.className
+    if(!cur.children.length&&!nxt.children.length){if(cur.textContent!==nxt.textContent)cur.textContent=nxt.textContent}
+    else if(cur.innerHTML!==nxt.innerHTML)cur.innerHTML=nxt.innerHTML
+   }
+  }
+ }else{
+  b.innerHTML=sp.html
+ }
 }
 function addUpgradeAndHeroCards(btn,hq,side){
  const lvl=eco[side].baseLevel,upg=eco[side].upgrade
@@ -1159,6 +1271,7 @@ function renderScoreCard(sc){
 }
 function panel(){
  if(typeof board!=='undefined'&&board.open)board.close()
+ setOrderMode(false)
  paused=true
  if(end&&!endScore)endScore=buildEndScore()
  const modes=[
@@ -1172,7 +1285,7 @@ function panel(){
   +'<p>'+(end?(end.includes('Rebel')||end.includes('Evacuation')?'The Rebel Alliance holds the ice plains of Hoth.':'The Galactic Empire dominates the Hoth battlefield.'):'Choose a faction or 2-Player Human Battle below. Imperial Carrier Ships land on Hoth and are transformed by Imperial Engineers in order: <b>Imperial Base → Imperial Hangar → Troop Barracks → Walker Factory</b>. Upgrade either Command Base to Level 2 & Level 3 to summon classic Heroes (<b>Chewbacca, Luke Skywalker, Boba Fett, Darth Vader</b>) with special powers [Q]!')+'</p>'
   +(end?renderScoreCard(endScore):'')
   +'<div class="modeGrid">'+modes.map(([id,title,desc])=>'<button data-mode="'+id+'" class="'+(matchMode===id?'active':'')+'"><strong>'+title+'</strong>'+desc+'</button>').join('')+'</div>'
-  +(end?'':'<p><b>Controls:</b> Drag to pan · Click to select · Double-click a troop to select nearby same type · Shift-drag or box icon for groups · Right-click to move, attack, harvest, or transform Carriers · <b>[Q]</b> Hero Special Power · <b>[Tab]</b> Switch commander (2P) · <b>[M]</b> Mute audio · <b>[Home]</b> Base · <b>[Space]</b> Pause · <b>[Esc]</b> Cancel.</p>')
+  +(end?'':'<p><b>Desktop:</b> Drag to pan · Wheel to zoom · Click to select · Double-click troop for squad · Shift-drag or ⬚ for groups · Right-click to move, attack, harvest, or transform Carriers · <b>[Q]</b> Power · <b>[Tab]</b> Switch (2P) · <b>[M]</b> Mute · <b>[Home]</b> Base · <b>[Space]</b> Pause · <b>[Esc]</b> Cancel.<br><b>Touch:</b> Tap to select · Double-tap squad · Drag to pan · Pinch to zoom · Long-press or <b>⌖</b> Order mode to move/attack/harvest · <b>⬚</b> Box-select.</p>')
   +(end?'':'<button id="resume">Resume</button>')+'<button id="reset">Restart current mode</button>'
  dlg.showModal()
  for(const b of dlg.querySelectorAll('[data-mode]'))b.onclick=()=>startMatch(b.dataset.mode)
@@ -1259,40 +1372,153 @@ function boxedUnits(a,b){
   return (u.x-a.x)*(u.x-b.x)<=0&&Math.min(centre,u.y)<=Math.max(a.y,b.y)&&Math.max(centre,u.y)>=Math.min(a.y,b.y)
  })
 }
-let boxMode=false
 function cursor(){
  field.style.cursor=drag?.moved&&!drag.box?'grabbing':drag?.box||boxMode||mode||keys.ShiftLeft||keys.ShiftRight?'crosshair':'grab'
 }
-function setBox(active){
- boxMode=active
- $('boxSelect').setAttribute('aria-pressed',String(active))
- cursor()
+function syncCancelUI(){
+ const active=!!(mode||boxMode||orderMode)
+ document.body.classList.toggle('mode-active',active)
+ const cancelBtn=$('cancelMode')
+ if(cancelBtn){
+  cancelBtn.hidden=!active
+  if(active){
+   cancelBtn.textContent='✕ Cancel '+(boxMode?'Box':orderMode?'Order':mode==='strafe'?'Strike':mode==='carrier'?'Carrier':mode==='power'?'Power':mode==='tow'?'Tow':mode==='go'?'Order':'Build')
+  }
+ }
 }
-$('boxSelect').onclick=()=>{mode='';setBox(!boxMode)}
-function cancelDrag(){drag=null;cursor()}
+function syncModeState(){
+ if(typeof board!=='undefined'&&board?.open&&orderMode)setOrderMode(false)
+ if(mode!==prevMode){
+  if(mode){
+   if(orderMode)setOrderMode(false)
+   if(lastPointerType==='touch'||isCompactScreen())mouse={x:cam.x,y:cam.y}
+  }
+  prevMode=mode
+ }
+ syncCancelUI()
+}
+function setBox(active){
+ boxMode=!!active
+ if($('boxSelect'))$('boxSelect').setAttribute('aria-pressed',String(boxMode))
+ if(boxMode){setOrderMode(false);mode=''}
+ cursor()
+ syncCancelUI()
+}
+function setOrderMode(active){
+ orderMode=!!active
+ if($('orderMode'))$('orderMode').setAttribute('aria-pressed',String(orderMode))
+ if(orderMode){setBox(false);mode=''}
+ cursor()
+ syncCancelUI()
+}
+function clearLongPress(){
+ if(longPressTimer){clearTimeout(longPressTimer);longPressTimer=null}
+ longPressVis=null
+}
+function cancelAllModes(){
+ mode=''
+ setBox(false)
+ setOrderMode(false)
+ cancelDrag()
+ hud()
+}
+$('boxSelect').onclick=()=>{mode='';setBox(!boxMode);hud()}
+if($('orderMode'))$('orderMode').onclick=()=>{setOrderMode(!orderMode);hud()}
+if($('cancelMode'))$('cancelMode').onclick=cancelAllModes
+function cancelDrag(){clearLongPress();drag=null;cursor()}
 field.onpointerdown=e=>{
+ lastPointerType=e.pointerType||'mouse'
  tracking=null
- if(drag||!e.isPrimary)return
+ if(drag&&e.pointerType==='mouse')return
  e.preventDefault()
  tour=null
- field.setPointerCapture(e.pointerId)
+ activePointers.set(e.pointerId,{id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,type:lastPointerType,button:e.button})
+ try{field.setPointerCapture(e.pointerId)}catch(_){}
+ if(activePointers.size>=2){
+  clearLongPress()
+  cancelDrag()
+  suppressTap=true
+  const [p1,p2]=[...activePointers.values()]
+  pinch={dist:Math.hypot(p2.x-p1.x,p2.y-p1.y),midX:(p1.x+p2.x)/2,midY:(p1.y+p2.y)/2}
+  return
+ }
+ if(drag)return
  mouse=world(e)
- drag={...mouse,id:e.pointerId,button:e.button,box:e.button===0&&(boxMode||e.shiftKey),
-  lastX:e.clientX,lastY:e.clientY,threshold:e.pointerType==='touch'?9:5,moved:false}
+ drag={...mouse,id:e.pointerId,button:e.button,type:lastPointerType,box:e.button===0&&(boxMode||e.shiftKey),
+  startX:e.clientX,startY:e.clientY,lastX:e.clientX,lastY:e.clientY,threshold:e.pointerType==='touch'?9:5,moved:false}
+ if(e.pointerType==='touch'&&!drag.box&&!mode&&!paused){
+  longPressVis={clientX:e.clientX,clientY:e.clientY,startAt:performance.now(),dur:380}
+  const lpId=e.pointerId
+  longPressTimer=setTimeout(()=>{
+   longPressTimer=null
+   longPressVis=null
+   if(activePointers.size!==1||!drag||drag.id!==lpId||drag.moved||paused)return
+   suppressTap=true
+   const pt=world({clientX:drag.lastX,clientY:drag.lastY}),v=hit(pt)
+   cancelDrag();resetClickTrack()
+   if(sel.some(u=>isOwned(u,activeSide)&&D[u.k][3])){
+    order(pt,v)
+   }else if(v){
+    sel=[v]
+    selectPulse={x:v.x,y:v.y,r:Math.max(36,D[v.k][1]*.7),t:performance.now(),side:activeSide}
+    if(typeof SFX!=='undefined'){
+     if(v.k===29)SFX.r2d2('select',v.x,v.y)
+     else SFX.ui('select',{side:activeSide})
+    }
+    hud()
+   }
+  },380)
+ }
  cursor()
 }
 field.onpointermove=e=>{
+ if(e.pointerType)lastPointerType=e.pointerType
+ const ap=activePointers.get(e.pointerId)
+ if(ap){ap.x=e.clientX;ap.y=e.clientY}
+ if(pinch&&activePointers.size>=2){
+  const [p1,p2]=[...activePointers.values()]
+  const d1=Math.hypot(p2.x-p1.x,p2.y-p1.y)
+  const mx=(p1.x+p2.x)/2,my=(p1.y+p2.y)/2
+  cam.x-=(mx-pinch.midX)/s;cam.y-=(my-pinch.midY)/s;view()
+  if(pinch.dist>10&&d1>10)scale(d1/pinch.dist,{clientX:mx,clientY:my})
+  pinch={dist:d1,midX:mx,midY:my}
+  mouse=world({clientX:mx,clientY:my})
+  return
+ }
  if(!drag){mouse=world(e);return}
  if(e.pointerId!==drag.id)return
+ if(ap&&Math.hypot(e.clientX-ap.startX,e.clientY-ap.startY)>=drag.threshold)clearLongPress()
  const dx=e.clientX-drag.lastX,dy=e.clientY-drag.lastY
  if(!drag.moved&&Math.hypot(dx,dy)<drag.threshold)return
+ clearLongPress()
  if(!drag.moved&&drag.button===0&&e.shiftKey)drag.box=true
  drag.moved=true
  drag.lastX=e.clientX;drag.lastY=e.clientY
  if(!drag.box&&drag.button!==2){cam.x-=dx/s;cam.y-=dy/s;view()}
  mouse=world(e);cursor()
 }
-field.onpointercancel=field.onlostpointercapture=e=>{if(drag?.id===e.pointerId)cancelDrag()}
+function syncPinchAfterLift(){
+ if(activePointers.size>=2){
+  const [p1,p2]=[...activePointers.values()]
+  pinch={dist:Math.hypot(p2.x-p1.x,p2.y-p1.y),midX:(p1.x+p2.x)/2,midY:(p1.y+p2.y)/2}
+ }else{
+  pinch=null
+  if(activePointers.size===0){suppressTap=false;cursor()}
+ }
+}
+field.onpointercancel=e=>{
+ clearLongPress()
+ activePointers.delete(e.pointerId)
+ if(drag?.id===e.pointerId)cancelDrag()
+ syncPinchAfterLift()
+}
+field.onlostpointercapture=e=>{
+ if(!activePointers.has(e.pointerId)&&drag?.id!==e.pointerId)return
+ clearLongPress()
+ activePointers.delete(e.pointerId)
+ if(drag?.id===e.pointerId)cancelDrag()
+ syncPinchAfterLift()
+}
 const DOUBLE_CLICK_MS=420,DOUBLE_CLICK_PX=30
 function troopVicinity(k){return D[k][1]>=70?780:620}
 function nearbyTroops(v){
@@ -1304,8 +1530,20 @@ function nearbyTroops(v){
 }
 function resetClickTrack(){lastClick={time:0,id:0,k:-1,x:0,y:0,side:''}}
 field.onpointerup=e=>{
- if(drag?.id!==e.pointerId)return
+ clearLongPress()
+ if(pinch||suppressTap){
+  activePointers.delete(e.pointerId)
+  cancelDrag()
+  syncPinchAfterLift()
+  return
+ }
+ if(drag?.id!==e.pointerId){
+  activePointers.delete(e.pointerId)
+  syncPinchAfterLift()
+  return
+ }
  field.onpointermove(e)
+ activePointers.delete(e.pointerId)
  const a=drag,p=world(e)
  cancelDrag()
  if(a.button===1)return
@@ -1313,6 +1551,21 @@ field.onpointerup=e=>{
  if(paused||a.moved&&a.button!==2){resetClickTrack();return}
  const v=hit(p)
  if(a.button===2||mode){resetClickTrack();return order(p,v)}
+ const mobileSel=sel.some(u=>isOwned(u,activeSide)&&D[u.k][3])
+ if(e.pointerType==='touch'&&orderMode&&mobileSel){
+  resetClickTrack()
+  return order(p,v)
+ }
+ if(e.pointerType==='touch'&&!orderMode&&mobileSel){
+  const hostileTap=!!(v&&sel.some(u=>isOwned(u,activeSide)&&isHostile(u,v)))
+  const hasEng=sel.some(u=>isEngineer(u)&&isOwned(u,activeSide))
+  const hasImpEng=sel.some(u=>u.k===19&&isOwned(u,activeSide))
+  const engTarget=!!(hasEng&&v&&(v.k===9||(isOwned(v,activeSide)&&(v.build||v.transform||(!D[v.k][3]&&v.h<maxHp(v))))||(hasImpEng&&v.k===14&&isOwned(v,'empire')&&!v.transform)))
+  if(hostileTap||engTarget){
+   resetClickTrack()
+   return order(p,v)
+  }
+ }
  const now=performance.now()
  const isTroop=!!(v&&isOwned(v,activeSide)&&D[v.k][3])
  const isDbl=isTroop&&lastClick.side===activeSide&&now-lastClick.time<=DOUBLE_CLICK_MS
@@ -1345,13 +1598,13 @@ $('map').onpointerdown=e=>{$('map').setPointerCapture(e.pointerId);mapPan(e)}
 $('map').onpointermove=e=>{if($('map').hasPointerCapture(e.pointerId))mapPan(e)}
 function scale(f,e){tour=null;let p=e&&world(e);zoom=clamp(zoom*f,.05,5);view();if(p){let q=world(e);cam.x+=p.x-q.x;cam.y+=p.y-q.y;view()}}
 function home(){
- tracking=null;cancelDrag();setBox(false);tour=null;zoom=1;mode=''
+ tracking=null;cancelDrag();setBox(false);setOrderMode(false);tour=null;zoom=1;mode=''
  if(activeSide==='empire'){
   const hq=empireHQ()
   cam=hq?{x:hq.x-80,y:hq.y}:{x:3920,y:790}
   sel=hq?[hq]:[]
  }else{
-  cam={x:W<720?510:800,y:500}
+  cam={x:isCompactScreen()?510:800,y:500}
   sel=base&&base.h>0?[base]:[]
  }
  view()
@@ -1391,10 +1644,14 @@ onkeydown=e=>{
  if(e.code==='Home')home()
  if(e.code==='Space'){e.preventDefault();if(!e.repeat){paused=!paused;if(typeof SFX!=='undefined')SFX.ui('pause')}}
  if(e.code==='KeyM'&&!e.repeat&&typeof SFX!=='undefined')SFX.toggleMute()
- if(e.code==='Escape'){mode='';cancelDrag();setBox(false)}
+ if(e.code==='Escape')cancelAllModes()
  if(e.code==='KeyF')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.()
 }
-onkeyup=e=>keys[e.code]=false;onblur=()=>{keys={};cancelDrag()};onresize=resize
+onkeyup=e=>keys[e.code]=false;onblur=()=>{keys={};activePointers.clear();pinch=null;suppressTap=false;cancelDrag()}
+window.addEventListener('pointerdown',e=>{if(e.pointerType)lastPointerType=e.pointerType},{capture:true,passive:true})
+window.addEventListener('resize',resize)
+window.addEventListener('orientationchange',()=>setTimeout(resize,60))
+window.visualViewport?.addEventListener('resize',resize)
 
 setupBattlefield('rebel')
 resize()

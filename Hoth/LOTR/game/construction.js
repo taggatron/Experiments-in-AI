@@ -99,6 +99,10 @@ function findNearestRepairTarget(worker, maxDist = 480) {
 function dispatchEngineersToRepair(workers, site = null) {
   const engs = workers.filter(u => isEngineer(u) && u.h > 0)
   if (!engs.length) return false
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    MP.sendCommand({ type: 'repairDouse', ids: engs.map(u => u.id), siteId: site?.id || 0 })
+    return true
+  }
   let sent = 0, lastTgt = null
   for (const w of engs) {
     const tgt = (site && isRepairableStructure(site, w)) ? site : findNearestRepairTarget(w, 2600)

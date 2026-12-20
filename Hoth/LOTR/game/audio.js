@@ -38,10 +38,23 @@
   function unlock() {
     const ctx = init()
     if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {})
+    if (ctx && !S.unlocked && ctx.createBufferSource) {
+      try {
+        const silent = ctx.createBuffer(1, 1, 22050)
+        const src = ctx.createBufferSource()
+        src.buffer = silent; src.connect(ctx.destination); src.start(0)
+      } catch (_) {}
+    }
     S.unlocked = true
   }
-  window.addEventListener('pointerdown', unlock, { passive: true })
-  window.addEventListener('keydown', unlock, { passive: true })
+  for (const ev of ['pointerdown', 'keydown', 'touchstart', 'touchend', 'click']) {
+    window.addEventListener(ev, unlock, { passive: true, capture: true })
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && S.ctx && S.ctx.state === 'suspended' && !S.muted) {
+      S.ctx.resume().catch(() => {})
+    }
+  })
 
   function gate(key, ms) {
     const now = performance.now()
