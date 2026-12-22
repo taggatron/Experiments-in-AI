@@ -2,7 +2,8 @@
 const MW = 7200, MH = 4000, mx = 420 / MW, my = 240 / MH
 const $ = id => document.getElementById(id)
 const field = $('field'), c = field.getContext('2d', { alpha: false }), m = $('map').getContext('2d', { alpha: false })
-const img = src => Object.assign(new Image(), { src: typeof embeddedArt === 'undefined' ? src : embeddedArt[src] })
+const ASSET_VER = '20261222g'
+const img = src => Object.assign(new Image(), { src: typeof embeddedArt === 'undefined' ? (src + (src.includes('?') ? '&' : '?') + 'v=' + ASSET_VER) : embeddedArt[src] })
 const art = Array.from({ length: 47 }, (_, i) => img(i + '.png'))
 const siegeTowerOpenArt = img('45_open.png')
 const chasmFrontRimArt = img('chasm_front_rim.png')

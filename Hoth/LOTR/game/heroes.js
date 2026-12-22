@@ -336,6 +336,15 @@ function tickHeroPassive(u, dt, friends) {
   }
 }
 
+function gandalfStaffTip(u) {
+  const w = typeof unitDrawW === 'function' ? unitDrawW(u) : D[36][1]
+  const a = typeof unitDrawArt === 'function' ? unitDrawArt(u) : art[36]
+  const h = w * ((a?.naturalHeight || 457) / (a?.naturalWidth || 440))
+  const flip = Math.cos(u.facing || 0) < 0
+  const yBot = u.y + h * .26 + terrainOffset(u)
+  return { x: u.x + (flip ? w * .270 : -w * .270), y: yBot - h * .898 }
+}
+
 function heroAttack(u, target, friends, enemies) {
   u.flash = 1; u.swingTime = t
   const k = u.k, dmg = D[k][5]
@@ -344,8 +353,9 @@ function heroAttack(u, target, friends, enemies) {
     u.cd = .88
     const isBane = target.k === 30 || target.k === 35 || target.k === 41
     dealDamage(u, target, dmg)
-    const sy = u.y + terrainOffset(u) - 44, ty = target.y + terrainOffset(target) - (isFlying(target) ? 76 : target.k === 41 ? 52 : 18)
-    heroFX.push({ type: 'whiteBeam', ax: u.x - (Math.cos(u.facing) < 0 ? -4 : 4), ay: sy, bx: target.x, by: ty, r: isBane ? 72 : 38, color: '#fff8d6', start: t, dur: .42 })
+    const tip = gandalfStaffTip(u)
+    const ty = target.y + terrainOffset(target) - (isFlying(target) ? 76 : target.k === 41 ? 52 : 18)
+    heroFX.push({ type: 'whiteBeam', ax: tip.x, ay: tip.y, bx: target.x, by: ty, r: isBane ? 72 : 38, color: '#fff8d6', start: t, dur: .42 })
     // Radiant light splash hits nearby Orcs, Nazgûl & Balrog
     for (const e of enemies) {
       if (e !== target && e.h > 0 && dist(e, target) <= (isBane ? 84 : 52)) dealDamage(u, e, dmg * .45)
@@ -507,8 +517,8 @@ function castHeroPower(u, rawTarget) {
   } else if (u.k === 36) {
     // GANDALF THE WHITE: Word of Power — Blinding Light of Valinor!
     // Massive smiting beam that banishes & shreds Balrog (700 dmg) & Nazgûl Fellbeasts (520 dmg); Witch-king is impervious!
-    const sy = u.y + terrainOffset(u) - 44, tyOff = ty + terrainOffset({ x: tx, y: ty })
-    heroFX.push({ type: 'valinorBurst', ax: u.x - (Math.cos(u.facing) < 0 ? -4 : 4), ay: sy, x: tx, y: tyOff, r: info.radius, color: '#fff8d4', start: t, dur: 1.55 })
+    const tip = gandalfStaffTip(u), tyOff = ty + terrainOffset({ x: tx, y: ty })
+    heroFX.push({ type: 'valinorBurst', ax: tip.x, ay: tip.y, x: tx, y: tyOff, r: info.radius, color: '#fff8d4', start: t, dur: 1.55 })
     let smoteBalrog = false
     for (const e of foes) {
       const ed = dist(e, { x: tx, y: ty })
