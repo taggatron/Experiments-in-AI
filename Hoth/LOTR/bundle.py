@@ -13,7 +13,7 @@ audio_assets = {
     for p in sorted(g.iterdir())
     if p.suffix in ['.mp3', '.m4a', '.wav']
 }
-required_audio = {'troll_select.mp3'}
+required_audio = {'troll_select.mp3', 'troll_wide.mp3'}
 missing_audio = required_audio - audio_assets.keys()
 assert not missing_audio, f'Missing audio: {sorted(missing_audio)}'
 required = {'ground_macro.webp', 'ground_mini.webp', 'mt_mindolluin.webp', 'ground_props.webp', 'ground_craters.webp', 'white_tree.png', 'eagle.png', 'wagon.png', 'motion_wagon.webp', 'mordor_wagon.png', 'motion_mordor_wagon.webp', 'corsair.png', 'iron-ingot.png', 'barge_hull.png', 'barge_bridge_deck.png', 'barge_bridge_outer.png', 'barge_horn_front.png', 'osg_dome.png', 'osg_bridge.png', 'osg_tower.png', 'osg_arch.png', 'mt_base.png', 'mt_prow.png', 'mt_walls.png', 'mt_archways.webp', 'mt_stone_white.jpg', 'mt_stone_black.jpg', 'mt_pave.jpg', 'gate_bastion.png', 'gate_returns.png', 'gate_open.png', 'gate_door_l.png', 'gate_door_r.png', 'wt_wall_black.png', 'wt_wall_white.png', 'boulder_sheet.png', 'chasm_front_rim.png', '45_open.png', '45_w.png', '45_w_open.png', '45_nw.png', '45_nw_open.png', '45_n.png', '45_n_open.png'}

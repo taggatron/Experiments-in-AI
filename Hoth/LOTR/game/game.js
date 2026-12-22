@@ -4441,8 +4441,8 @@ function triggerTrollWideSwing(trolls) {
     fired++
   }
   if (fired && typeof SFX !== 'undefined') {
-    SFX.melee('heavy', list[0].x, list[0].y, list[0])
     if (SFX.voice) SFX.voice(list[0], 'wide', fired)
+    else SFX.melee('heavy', list[0].x, list[0].y, list[0])
   }
   if (fired && list[0] && unitSide(list[0]) === activeSide) say('Battle Troll unleashes WIDE SWING!')
   cache = ''

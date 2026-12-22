@@ -144,6 +144,7 @@
 
       S.ambNodes = { windFlt, windGain, riverFlt, riverGain, fireFlt, fireGain, battleFlt, battleGain }
       decodeSample(ctx, 'troll_select.mp3')
+      decodeSample(ctx, 'troll_wide.mp3')
       return ctx
     } catch { return null }
   }
@@ -645,12 +646,16 @@
       const cls = voiceClass(u)
       if (!cls || cls === 'siege') return
       const isTrollSelSample = cls === 'troll' && kind === 'select'
-      const cdMs = isTrollSelSample ? 420 : kind === 'hurt' ? 320 : kind === 'attack' ? 280 : kind === 'death' ? 140 : kind === 'select' ? 120 : kind === 'order' ? 150 : 220
+      const isTrollWideSample = cls === 'troll' && kind === 'wide'
+      const cdMs = isTrollSelSample ? 420 : isTrollWideSample ? 350 : kind === 'hurt' ? 320 : kind === 'attack' ? 280 : kind === 'death' ? 140 : kind === 'select' ? 120 : kind === 'order' ? 150 : 220
       if (!gate('v_' + cls + '_' + kind, cdMs)) return
       const sp = spatial(u.x, u.y)
       if (sp.a < 0.08 && kind !== 'select' && kind !== 'order') return
-      const boost = (kind === 'select' || kind === 'order') ? Math.max(0.62, sp.a) : sp.a
+      const boost = (kind === 'select' || kind === 'order' || isTrollWideSample) ? Math.max(0.68, sp.a) : sp.a
       if (isTrollSelSample && playSample('troll_select.mp3', 0.92 * boost, sp.pan, rnd(0.95, 1.05), S.voice)) {
+        return
+      }
+      if (isTrollWideSample && playSample('troll_wide.mp3', 0.98 * boost, sp.pan, rnd(0.96, 1.04), S.voice)) {
         return
       }
       speak(cls, kind, boost, sp.pan, 0)
