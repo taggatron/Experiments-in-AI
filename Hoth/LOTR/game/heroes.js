@@ -67,8 +67,8 @@ const HERO_INFO = {
   35: {
     side: 'mordor', reqLevel: 3, reqBuilding: 0,
     powerName: 'Morgul Doom',
-    powerDesc: 'Teal-grey ring of ground flame · 260 AoE dmg, 4s terror stun & cold spectral burning ring · [E] Call the Nine summons 8 Nazgûl to destroy Trebuchets & Watchtowers!',
-    cooldown: 16, range: 320, radius: 175, color: '#6ee7d8',
+    powerDesc: 'Minas Morgul ring of green ground flame · 260 AoE dmg, 4s terror stun & burning emerald ring · [E] Call the Nine summons 8 Nazgûl to destroy Trebuchets & Watchtowers!',
+    cooldown: 16, range: 320, radius: 175, color: '#42f08a',
     passive: 'Lord of the Nazgûl · [E] Call the Nine lands his Fellbeast & brings Éowyn forth; if defeated, the Nine scatter!'
   },
   36: {
@@ -487,15 +487,15 @@ function castHeroPower(u, rawTarget) {
     }
     if (unitSide(u) === activeSide) say('Gothmog: Age of the Orc — Warhorn Barrage!')
   } else if (u.k === 35) {
-    // WITCH-KING OF ANGMAR: Morgul Doom — dramatic Teal-Grey Ring of Ground Flame!
-    heroFX.push({ type: 'morgulVortex', x: tx, y: ty, r: info.radius, ax: u.x, ay: u.y - 26, color: '#6ee7d8', start: t, dur: 1.9 })
-    heroFX.push({ type: 'burnZone', x: tx, y: ty, r: info.radius * .92, caster: u, color: '#5fd4c6', start: t, dur: 4.5, tickAt: t + .45 })
+    // WITCH-KING OF ANGMAR: Morgul Doom — dramatic Minas Morgul Green Ring of Ground Flame!
+    heroFX.push({ type: 'morgulVortex', x: tx, y: ty, r: info.radius, ax: u.x, ay: u.y - 26, color: '#38f07e', start: t, dur: 1.9 })
+    heroFX.push({ type: 'burnZone', x: tx, y: ty, r: info.radius * .92, caster: u, color: '#2ee672', start: t, dur: 4.5, tickAt: t + .45 })
     if (typeof SFX !== 'undefined' && SFX.morgulFlame) SFX.morgulFlame(tx, ty)
     if (typeof spawnSmokePuff === 'function') {
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * 6.283
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * 6.283 + 0.25
         spawnSmokePuff(tx + Math.cos(a) * info.radius * 0.72, ty + Math.sin(a) * info.radius * 0.38,
-          Math.cos(a) * 18, -28 - Math.random() * 26, 12, 34, 1.05 + Math.random() * .45, 'dark', 0.52)
+          Math.cos(a) * 14, -26 - Math.random() * 22, 10, 26, 0.85 + Math.random() * .4, 'dark', 0.32)
       }
     }
     for (const e of foes) {
@@ -503,7 +503,7 @@ function castHeroPower(u, rawTarget) {
       dealDamage(u, e, 260)
       if (D[e.k][3]) e.stun = Math.max(e.stun || 0, 4.0)
     }
-    if (unitSide(u) === activeSide) say('Witch-king of Angmar: Teal-grey Morgul Flame erupts across the ground!')
+    if (unitSide(u) === activeSide) say('Witch-king of Angmar: Green Morgul Doom fire erupts across the ground!')
   } else if (u.k === 36) {
     // GANDALF THE WHITE: Word of Power — Blinding Light of Valinor!
     // Massive smiting beam that banishes & shreds Balrog (700 dmg), Nazgûl Fellbeasts (520 dmg) & Witch-king (420 dmg)!
@@ -677,9 +677,9 @@ function callTheNine(wk) {
     wk.x = land.x; wk.y = land.y; wk.goal = null
     wk.dismountAnim = { start: t, dur: 0.65, fromLift: 68 }
   }
-  // 2. Dramatic teal-grey summoning ring under the Witch-king
-  heroFX.push({ type: 'morgulVortex', x: wk.x, y: wk.y, r: 220, ax: wk.x, ay: wk.y - 80, color: '#6ee7d8', start: t, dur: 2.2 })
-  heroFX.push({ type: 'burnZone', x: wk.x, y: wk.y, r: 175, caster: wk, color: '#5fd4c6', start: t, dur: 4.5, tickAt: t + .6 })
+  // 2. Dramatic Minas Morgul green summoning ring under the Witch-king
+  heroFX.push({ type: 'morgulVortex', x: wk.x, y: wk.y, r: 220, ax: wk.x, ay: wk.y - 80, color: '#38f07e', start: t, dur: 2.2 })
+  heroFX.push({ type: 'burnZone', x: wk.x, y: wk.y, r: 175, caster: wk, color: '#2ee672', start: t, dur: 4.5, tickAt: t + .6 })
 
   // 3. Summon 8 hooded Ringwraith Fellbeasts (together with WK = THE NINE!) in a wide menacing arc hunting Trebuchets & Watchtowers!
   const activeNine = units.filter(v => v.k === 30 && v.isNineNazgul && v.h > 0).length
@@ -1008,73 +1008,104 @@ function drawHeroFX() {
       c.beginPath(); c.ellipse(fx.x, fx.y + 8, rNow * 0.72, rNow * 0.38, 0, 0, Math.PI * 2); c.stroke()
       c.restore()
     } else if (fx.type === 'burnZone') {
-      // PAINTERLY, SMOKY, ORGANIC TEAL-GREY RING OF GROUND FLAME!
+      // HIGH-DETAIL PHOTOREALISTIC MINAS MORGUL GREEN RING OF GROUND FLAME!
       c.save()
-      const env = clamp(fade * 2.4, 0, 1) * clamp((t - fx.start) / 0.25, 0, 1)
-      const ry = fx.r * 0.54
-      // 1. Charred cold-slate scorch floor band
-      c.globalAlpha = env * 0.52
-      c.strokeStyle = '#182426'; c.lineWidth = 30
-      c.beginPath(); c.ellipse(fx.x, fx.y, fx.r * 0.94, ry * 0.94, 0, 0, Math.PI * 2); c.stroke()
-      // 2. Soft diffused teal-grey ground ember wash (NOT additive white!)
-      c.globalAlpha = env * 0.38
-      c.strokeStyle = '#4e8a88'; c.lineWidth = 18
-      c.beginPath(); c.ellipse(fx.x, fx.y, fx.r * 0.94, ry * 0.94, 0, 0, Math.PI * 2); c.stroke()
-      c.globalAlpha = env * 0.45
-      c.strokeStyle = '#6ec2b8'; c.lineWidth = 5.5
-      c.beginPath(); c.ellipse(fx.x, fx.y, fx.r * 0.94, ry * 0.94, 0, 0, Math.PI * 2); c.stroke()
-      // 3. Organic curved swirling teal-grey ground flame wisps (back-to-front sorted by y!)
-      const flames = 36
-      const pts = []
-      for (let i = 0; i < flames; i++) {
-        const a = (i / flames) * 6.283 + Math.sin(t * 1.4 + i * 0.7) * 0.03
-        const radJit = 0.91 + 0.07 * Math.sin(i * 3.7 + t * 1.8)
-        pts.push({ i, a, px: fx.x + Math.cos(a) * fx.r * radJit, py: fx.y + Math.sin(a) * ry * radJit })
+      const envIn = clamp((t - fx.start) / 0.24, 0, 1)
+      const env = clamp(fade * 2.1, 0, 1) * envIn
+      const ry = fx.r * 0.56
+      const pulse = 1 + 0.032 * Math.sin(t * 5.2 + fx.start)
+      const ringImg = typeof morgulRingArt !== 'undefined' && morgulRingArt?.naturalWidth ? morgulRingArt : null
+      const plumeImg = typeof morgulPlumesArt !== 'undefined' && morgulPlumesArt?.naturalWidth ? morgulPlumesArt : null
+
+      // 1. Charred mossy-slate scorch floor band + subtle emerald underglow illuminating grass
+      c.globalAlpha = env * 0.44
+      c.strokeStyle = '#0d1d12'; c.lineWidth = 34
+      c.beginPath(); c.ellipse(fx.x, fx.y + 4, fx.r * 0.94, ry * 0.94, 0, 0, Math.PI * 2); c.stroke()
+      c.save()
+      c.globalCompositeOperation = 'lighter'
+      c.globalAlpha = env * (0.20 + 0.06 * Math.sin(t * 6.5))
+      const ug = c.createRadialGradient(fx.x, fx.y, fx.r * 0.25, fx.x, fx.y, fx.r * 1.24)
+      ug.addColorStop(0, 'rgba(30, 195, 92, 0)')
+      ug.addColorStop(0.58, 'rgba(26, 195, 86, 0.28)')
+      ug.addColorStop(0.82, 'rgba(92, 255, 134, 0.42)')
+      ug.addColorStop(1, 'rgba(20, 120, 56, 0)')
+      c.fillStyle = ug
+      c.beginPath(); c.ellipse(fx.x, fx.y, fx.r * 1.24, ry * 1.24, 0, 0, Math.PI * 2); c.fill()
+      c.restore()
+
+      // 2. Layered counter-pulsing photorealistic Minas Morgul fire ring sprites!
+      if (ringImg) {
+        const rw = fx.r * 2.52 * pulse
+        const rh = rw * (ringImg.height / ringImg.width)
+        // Primary boiling ring
+        c.globalAlpha = env * 0.95
+        c.drawImage(ringImg, fx.x - rw * 0.5, fx.y - rh * 0.54, rw, rh)
+        // Secondary horizontally flipped out-of-phase boiling shimmer (gives living non-static motion!)
+        const p2 = 1 + 0.045 * Math.cos(t * 4.1 + 1.3)
+        c.save()
+        c.globalCompositeOperation = 'lighter'
+        c.globalAlpha = env * (0.34 + 0.12 * Math.sin(t * 7.8))
+        c.translate(fx.x, fx.y - rh * 0.04)
+        c.scale(-p2, p2)
+        c.drawImage(ringImg, -rw * 0.5, -rh * 0.52, rw, rh)
+        c.restore()
       }
-      pts.sort((u, v) => u.py - v.py)
-      for (let idx = 0; idx < pts.length; idx++) {
-        const { i, px, py } = pts[idx]
-        const wave = Math.sin(t * 7.2 + i * 1.9)
-        const flick = 0.72 + 0.28 * Math.sin(t * 11 + i * 2.7)
-        const fh = (24 + (i % 4) * 9) * flick * env
-        const fw = (14 + (i % 3) * 4) * env
-        const lean = wave * 7 + Math.cos(i * 1.3 + t * 3.5) * 4
-        // Soft smoky charcoal-teal outer plume
-        c.globalAlpha = env * 0.56
-        const fg = c.createLinearGradient(px, py + 4, px + lean, py - fh * 1.25)
-        fg.addColorStop(0, 'rgba(34, 62, 64, 0.85)')
-        fg.addColorStop(0.38, 'rgba(72, 138, 136, 0.78)')
-        fg.addColorStop(0.75, 'rgba(116, 152, 152, 0.45)')
-        fg.addColorStop(1, 'rgba(92, 108, 110, 0)')
-        c.fillStyle = fg
-        c.beginPath()
-        c.moveTo(px - fw, py + 5)
-        c.bezierCurveTo(px - fw * 0.9, py - fh * 0.45, px + lean * 0.4 - fw * 0.2, py - fh * 0.92, px + lean, py - fh * 1.35)
-        c.bezierCurveTo(px + lean * 0.7 + fw * 0.45, py - fh * 0.72, px + fw * 0.85, py - fh * 0.35, px + fw, py + 5)
-        c.closePath(); c.fill()
-        // Delicate translucent cold seafoam-teal inner lick
-        c.globalAlpha = env * 0.62
-        const ig = c.createLinearGradient(px, py + 2, px + lean * 0.7, py - fh * 0.85)
-        ig.addColorStop(0, 'rgba(182, 238, 230, 0.82)')
-        ig.addColorStop(0.45, 'rgba(74, 194, 180, 0.72)')
-        ig.addColorStop(1, 'rgba(72, 118, 120, 0)')
-        c.fillStyle = ig
-        c.beginPath()
-        c.moveTo(px - fw * 0.56, py + 2)
-        c.bezierCurveTo(px - fw * 0.45, py - fh * 0.38, px + lean * 0.35, py - fh * 0.72, px + lean * 0.72, py - fh * 0.92)
-        c.bezierCurveTo(px + fw * 0.42, py - fh * 0.44, px + fw * 0.48, py - fh * 0.20, px + fw * 0.56, py + 2)
-        c.closePath(); c.fill()
+
+      // 3. Depth-sorted animated photorealistic vertical Minas Morgul flame plumes dancing around the rim!
+      if (plumeImg) {
+        const cw = plumeImg.width / 2, ch = plumeImg.height / 2
+        const count = 16
+        const items = []
+        for (let i = 0; i < count; i++) {
+          const a = (i / count) * 6.283 + Math.sin(t * 1.1 + i * 1.7) * 0.05
+          const rad = 0.88 + 0.08 * Math.sin(i * 4.3 + t * 1.6)
+          const px = fx.x + Math.cos(a) * fx.r * rad
+          const py = fx.y + Math.sin(a) * ry * rad
+          items.push({ i, a, px, py })
+        }
+        items.sort((u, v) => u.py - v.py)
+        for (let idx = 0; idx < items.length; idx++) {
+          const { i, px, py } = items[idx]
+          const phaseP = t * 1.4 + i * 0.83
+          const flick = 0.80 + 0.24 * Math.sin(t * 8.4 + i * 2.3)
+          const surge = 0.88 + 0.16 * Math.sin(phaseP * 2.1)
+          const pw = (46 + (i % 3) * 14) * (0.9 + 0.15 * flick) * envIn
+          const ph = (68 + (i % 4) * 22) * surge * flick * env
+          const qA = (i + Math.floor(t * 4.2 + i * 0.6)) & 3
+          const qB = (qA + 1) & 3
+          const blend = (t * 4.2 + i * 0.6) % 1
+          const lean = Math.sin(t * 3.8 + i * 1.9) * 0.085
+          const flipX = ((i * 3) & 1) ? -1 : 1
+          c.save()
+          c.translate(px, py + 8)
+          c.rotate(lean)
+          c.scale(flipX, 1)
+          c.globalAlpha = env * 0.86 * (1 - blend * 0.55)
+          c.drawImage(plumeImg, (qA % 2) * cw, Math.floor(qA / 2) * ch, cw, ch, -pw * 0.5, -ph, pw, ph)
+          c.globalAlpha = env * 0.86 * (0.45 + blend * 0.55)
+          c.drawImage(plumeImg, (qB % 2) * cw, Math.floor(qB / 2) * ch, cw, ch, -pw * 0.5, -ph, pw, ph)
+          // Subtle additive chartreuse-emerald core glow at plume base
+          c.globalCompositeOperation = 'lighter'
+          c.globalAlpha = env * 0.26 * flick
+          c.drawImage(plumeImg, (qB % 2) * cw, Math.floor(qB / 2) * ch, cw, ch, -pw * 0.38, -ph * 0.72, pw * 0.76, ph * 0.72)
+          c.restore()
+        }
       }
-      // Subtle floating pale teal-grey ash embers rising gently
-      c.fillStyle = '#a8e6dc'
-      for (let ei = 0; ei < 14; ei++) {
-        const ep = (t * 0.65 + ei * 0.23) % 1
-        const ea = ei * 1.7 + Math.sin(t * 2 + ei) * 0.15
-        const ex = fx.x + Math.cos(ea) * fx.r * 0.92
-        const ey = fx.y + Math.sin(ea) * ry * 0.92 - ep * 64
-        c.globalAlpha = env * (1 - ep) * 0.68
-        c.beginPath(); c.arc(ex, ey, 1.8 * (1 - ep * 0.4), 0, Math.PI * 2); c.fill()
+
+      // 4. Crisp swirling lime-emerald ash embers & glowing sparks lifting from the ring!
+      c.save()
+      c.globalCompositeOperation = 'lighter'
+      for (let ei = 0; ei < 26; ei++) {
+        const ep = (t * (0.48 + (ei % 4) * 0.11) + ei * 0.17) % 1
+        const ea = ei * 1.618 + Math.sin(t * 2.2 + ei) * 0.20 + ep * 0.35
+        const ex = fx.x + Math.cos(ea) * fx.r * (0.86 + (ei % 3) * 0.06)
+        const ey = fx.y + Math.sin(ea) * ry * (0.86 + (ei % 3) * 0.06) - ep * (85 + (ei % 3) * 28)
+        c.globalAlpha = env * Math.sin(ep * Math.PI) * 0.88
+        c.fillStyle = ei % 3 === 0 ? '#dcffe6' : ei % 2 === 0 ? '#74ff9a' : '#26d96c'
+        const er = (1.6 + (ei % 3) * 0.9) * (1 - ep * 0.35)
+        c.beginPath(); c.arc(ex, ey, er, 0, Math.PI * 2); c.fill()
       }
+      c.restore()
       c.restore()
     } else if (fx.type === 'oathbreakers') {
       // Spectral Army of the Dead charge using the exact animated 5-warrior Oathbreaker sprite (k=44, motion_44.webp)!
@@ -1152,38 +1183,79 @@ function drawHeroFX() {
       }
       c.restore()
     } else if (fx.type === 'morgulVortex') {
-      // Morgul Doom eruption wave: deep cold-ash radial wash, rotating etched teal-grey rings & billowing spectral bolt (flames rendered cleanly by burnZone!)
+      // High-detail Minas Morgul Doom eruption wave (respects custom orange color e.g. Balrog/Sauron bursts!)
       c.save()
+      const isWarm = fx.color === '#ff5218'
       const spread = ease(Math.min(1, f * 1.6))
-      const rNow = fx.r * (0.20 + 0.80 * spread)
-      // 1. Deep dark-slate & teal-grey ground shadow mist
-      c.globalAlpha = fade * 0.62
-      const rg = c.createRadialGradient(fx.x, fx.y, rNow * 0.14, fx.x, fx.y, rNow * 1.12)
-      rg.addColorStop(0, 'rgba(18, 30, 32, 0.72)')
-      rg.addColorStop(0.62, 'rgba(46, 98, 96, 0.42)')
-      rg.addColorStop(0.88, 'rgba(104, 134, 134, 0.24)')
-      rg.addColorStop(1, 'rgba(18, 28, 30, 0)')
+      const rNow = fx.r * (0.22 + 0.78 * spread)
+      // 1. Deep ground scorch & spectral mist wash
+      c.globalAlpha = fade * 0.68
+      const rg = c.createRadialGradient(fx.x, fx.y, rNow * 0.10, fx.x, fx.y, rNow * 1.15)
+      if (isWarm) {
+        rg.addColorStop(0, 'rgba(38, 18, 10, 0.74)')
+        rg.addColorStop(0.62, 'rgba(180, 62, 18, 0.42)')
+        rg.addColorStop(0.88, 'rgba(255, 132, 42, 0.22)')
+        rg.addColorStop(1, 'rgba(28, 12, 8, 0)')
+      } else {
+        rg.addColorStop(0, 'rgba(10, 26, 15, 0.76)')
+        rg.addColorStop(0.55, 'rgba(26, 122, 62, 0.44)')
+        rg.addColorStop(0.84, 'rgba(92, 240, 128, 0.28)')
+        rg.addColorStop(1, 'rgba(12, 34, 18, 0)')
+      }
       c.fillStyle = rg
-      c.beginPath(); c.ellipse(fx.x, fx.y, rNow * 1.12, rNow * 0.60, 0, 0, Math.PI * 2); c.fill()
-      // 2. Spectral teal strike beam from Witch-king
-      if (f < 0.42 && fx.ax !== undefined) {
-        const bf = 1 - f / 0.42
-        c.globalAlpha = bf * 0.72; c.strokeStyle = '#5eb8ae'; c.lineWidth = 5 * bf
-        c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.x, fx.y - 12); c.stroke()
-        c.globalAlpha = bf * 0.85; c.strokeStyle = '#c8f0ea'; c.lineWidth = 2 * bf
-        c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.x, fx.y - 12); c.stroke()
+      c.beginPath(); c.ellipse(fx.x, fx.y, rNow * 1.15, rNow * 0.60, 0, 0, Math.PI * 2); c.fill()
+
+      // 2. Expanding photorealistic green Minas Morgul shockwave ring + opening plume surge
+      if (!isWarm && typeof morgulRingArt !== 'undefined' && morgulRingArt?.naturalWidth) {
+        const rw = rNow * 2.48, rh = rw * (morgulRingArt.height / morgulRingArt.width)
+        c.save()
+        c.globalCompositeOperation = 'lighter'
+        c.globalAlpha = fade * 0.78
+        c.drawImage(morgulRingArt, fx.x - rw * 0.5, fx.y - rh * 0.52, rw, rh)
+        c.restore()
       }
-      // 3. Expanding etched cold teal-grey shockwave rings
-      for (let ring = 0; ring < 3; ring++) {
-        const rf = clamp(f * 1.35 - ring * 0.16, 0, 1)
-        const rr = fx.r * (0.16 + 0.86 * ease(rf))
-        c.globalAlpha = (1 - rf) * fade * 0.72
-        c.strokeStyle = ring === 0 ? '#a8dcd6' : ring === 1 ? '#4d9c96' : '#586d70'
-        c.lineWidth = (4.5 - ring * 1.2) * (1 - rf * 0.3)
-        c.setLineDash(ring === 1 ? [10, 6] : [])
-        c.beginPath(); c.ellipse(fx.x, fx.y, rr, rr * 0.54, 0, 0, Math.PI * 2); c.stroke()
+      if (!isWarm && f < 0.72 && typeof morgulPlumesArt !== 'undefined' && morgulPlumesArt?.naturalWidth) {
+        const pEnv = Math.sin((f / 0.72) * Math.PI)
+        const cw = morgulPlumesArt.width / 2, ch = morgulPlumesArt.height / 2
+        c.save()
+        c.globalCompositeOperation = 'lighter'
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * 6.283 + f * 0.7
+          const px = fx.x + Math.cos(a) * rNow * 0.66
+          const py = fx.y + Math.sin(a) * rNow * 0.34
+          const pw = 66 * (0.7 + 0.5 * pEnv), ph = 135 * pEnv
+          c.globalAlpha = pEnv * fade * 0.68
+          c.drawImage(morgulPlumesArt, (i % 2) * cw, Math.floor((i % 4) / 2) * ch, cw, ch, px - pw * 0.5, py - ph + 10, pw, ph)
+        }
+        c.restore()
       }
-      c.setLineDash([])
+
+      // 3. Spectral emerald strike beam from Witch-king (or fiery beam for warm bursts)
+      if (f < 0.44 && fx.ax !== undefined) {
+        const bf = 1 - f / 0.44
+        c.save()
+        c.globalCompositeOperation = 'lighter'
+        c.globalAlpha = bf * 0.48; c.strokeStyle = isWarm ? '#ff7222' : '#28e672'; c.lineWidth = 14 * bf
+        c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.x, fx.y - 10); c.stroke()
+        c.globalAlpha = bf * 0.85; c.strokeStyle = isWarm ? '#ffcf86' : '#80ffab'; c.lineWidth = 5 * bf
+        c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.x, fx.y - 10); c.stroke()
+        c.globalAlpha = bf * 0.95; c.strokeStyle = '#eefff2'; c.lineWidth = 2 * bf
+        c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.x, fx.y - 10); c.stroke()
+        c.restore()
+      }
+
+      // 4. Clean smooth luminous shockwave rings (no crude dashed UI strokes!)
+      c.save()
+      c.globalCompositeOperation = 'lighter'
+      for (let ring = 0; ring < 2; ring++) {
+        const rf = clamp(f * 1.32 - ring * 0.18, 0, 1)
+        const rr = fx.r * (0.18 + 0.84 * ease(rf))
+        c.globalAlpha = (1 - rf) * fade * 0.65
+        c.strokeStyle = isWarm ? (ring === 0 ? '#ffbc74' : '#ff5e1c') : (ring === 0 ? '#b2ffc8' : '#32dc74')
+        c.lineWidth = (4.2 - ring * 1.4) * (1 - rf * 0.35)
+        c.beginPath(); c.ellipse(fx.x, fx.y, rr, rr * 0.56, 0, 0, Math.PI * 2); c.stroke()
+      }
+      c.restore()
       c.restore()
     } else if (fx.type === 'decapSeq') {
       // ÉOWYN DECAPITATING THE FELLBEAST: razor silver slash + tumbling severed Fellbeast head!
@@ -1231,9 +1303,9 @@ function drawHeroFX() {
       c.fillStyle = vg
       c.beginPath(); c.arc(cx, cy - 20, 320, 0, Math.PI * 2); c.fill()
 
-      // Subtle teal-grey burning ground circle beneath the pair
+      // Subtle Minas Morgul green burning ground circle beneath the pair
       c.globalAlpha = vigA * 0.62
-      c.strokeStyle = '#6ee7d8'; c.lineWidth = 3.5
+      c.strokeStyle = '#42f08a'; c.lineWidth = 3.5
       c.beginPath(); c.ellipse(cx, fx.groundY, 155, 76, 0, 0, Math.PI * 2); c.stroke()
 
       // Phase timing: 0..0.24 standoff, 0.24..0.48 sword thrust into mouth, 0.48..0.66 crown cracking/suction, 0.66..1.0 IMPLOSION!

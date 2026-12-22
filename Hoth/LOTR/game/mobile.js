@@ -52,7 +52,7 @@ function paintMotionFrame(ctx, k, phase, x, y, w, h, action = false, silhouette 
   const frame = action ? 24 + Math.round(clamp(phase, 0, 1) * (combat ? 23 : 11)) : Math.floor((phase - Math.floor(phase)) * 24)
   if (silhouette) sheet = flightShadowSheet(k, sheet)
   const sw = sheet.width / 6, sh = sheet.height / (combat ? 8 : footStride.has(k) ? 6 : 4)
-  const pad = k === 30 || k === 'orc_fellbeast' || k === 'crow' || k === '35_fly' || k === 'eagle' || footStride.has(k) ? .30 : .125
+  const pad = k === 30 || k === 'orc_fellbeast' || k === 'crow' || k === '35_fly' || k === 'eagle' || footStride.has(k) ? .30 : (k === '35_grounded' || k === '35_grounded_headless') ? .14 : .125
   const padX = combat ? .65 : pad
   ctx.drawImage(sheet, frame % 6 * sw, Math.floor(frame / 6) * sh, sw, sh,
     x - w * padX, y - h * pad, w * (1 + 2 * padX), h * (1 + 2 * pad))
@@ -503,19 +503,47 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
 
   // 2. Specialized Beast, Siege, Cavalry, Flying & Ringwraith Animations
   if (typeof isMountedWitchKing === 'function' && isMountedWitchKing(u) && u.fellbeastGrounded) {
-    // GROUNDED WITCH-KING ATOP HIS PERCHED FELLBEAST (vulnerable to Éowyn's Decapitate!)
-    const gArt = (u.decapitating && typeof witchKingHeadlessArt !== 'undefined' && witchKingHeadlessArt.naturalWidth) ? witchKingHeadlessArt : (typeof witchKingGroundArt !== 'undefined' && witchKingGroundArt.naturalWidth) ? witchKingGroundArt : witchKingFlyArt
-    const breath = 1 + 0.015 * Math.sin(simT * 2.8 + u.id)
+    // GROUNDED WITCH-KING ATOP HIS PERCHED FELLBEAST (full 24-frame articulated quadruped walk + idle menace!)
+    const headless = !!(u.decapitating && typeof witchKingHeadlessArt !== 'undefined' && witchKingHeadlessArt.naturalWidth)
+    const gArt = headless ? witchKingHeadlessArt : (typeof witchKingGroundArt !== 'undefined' && witchKingGroundArt.naturalWidth) ? witchKingGroundArt : witchKingFlyArt
+    const mkG = headless ? '35_grounded_headless' : '35_grounded'
+    const walk = movementWeight(u, simT)
+    const gait = (u.stride || 0) / 56 + u.id * .137
+    const idleCycle = (simT * 0.24 + u.id * .137) % 1
+    const breath = 1 + 0.012 * (1 - walk) * Math.sin(simT * 2.6 + u.id)
+    const rock = walk * Math.sin(gait * Math.PI * 2) * 0.018
     ctx.translate(0, -h * .12)
+    ctx.rotate(rock)
     ctx.scale(1, breath)
-    paintSprite(ctx, gArt, -w / 2, -h * .88, w, h)
-    if (u.flash > .45) drawHitFlashSprite(ctx, gArt, -w / 2, -h * .88, w, h, u.flash)
-    // Eerie teal-grey Morgul halo around the grounded mount + live flaming sword tip!
+    if (motionArt(mkG)?.naturalWidth) {
+      if (walk > .999) {
+        paintMotionFrame(ctx, mkG, gait, -w / 2, -h * .88, w, h)
+      } else if (walk < .001) {
+        // Gentle idle breathing / tail / cloak sway directly from the articulated rig!
+        paintMotionFrame(ctx, mkG, idleCycle, -w / 2, -h * .88, w, h)
+      } else {
+        const a0 = ctx.globalAlpha
+        ctx.globalAlpha = a0 * (1 - walk)
+        paintMotionFrame(ctx, mkG, idleCycle, -w / 2, -h * .88, w, h)
+        ctx.globalAlpha = a0 * walk
+        paintMotionFrame(ctx, mkG, gait, -w / 2, -h * .88, w, h)
+        ctx.globalAlpha = a0
+      }
+      if (u.flash > .45) {
+        ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= .34 * u.flash
+        paintMotionFrame(ctx, mkG, walk > .15 ? gait : idleCycle, -w / 2, -h * .88, w, h)
+        ctx.restore()
+      }
+    } else {
+      paintSprite(ctx, gArt, -w / 2, -h * .88, w, h)
+      if (u.flash > .45) drawHitFlashSprite(ctx, gArt, -w / 2, -h * .88, w, h, u.flash)
+    }
+    // Eerie Minas Morgul green halo around the grounded mount + live flaming sword tip!
     const fp = .82 + .18 * Math.sin(simT * 10 + u.id)
-    ctx.globalAlpha = .42 * fp
-    drawCachedGlow(ctx, 0, -h * .28, w * .38, '#5dd8ca', '#c8fff5')
+    ctx.globalAlpha = .40 * fp
+    drawCachedGlow(ctx, 0, -h * .28, w * .38, '#3de282', '#d2ffe4')
     ctx.globalAlpha = .62 * fp
-    drawCachedGlow(ctx, -w * .27, -h * .46, 17 * fp, '#ff6818', '#fff6cc')
+    drawCachedGlow(ctx, -w * .27, -h * .46 + Math.sin(gait * Math.PI * 2) * 1.4 * walk, 17 * fp, '#ff6818', '#fff6cc')
     ctx.restore(); return
   }
   if (k === 30 || (typeof isMountedWitchKing === 'function' && isMountedWitchKing(u))) {

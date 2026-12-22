@@ -106,6 +106,8 @@ function computeRagdollImpulse(u, cfg, prof, lethal) {
 // Launch a troop (either lethal death ragdoll OR surviving live airborne knockback with get-up recovery!)
 function launchUnitRagdoll(u, cfg) {
   if (!u || (typeof isFlying === 'function' && isFlying(u))) return false
+  // Heroes stand firm against trebuchet & catapult boulder blasts (never flung across the field!)
+  if (cfg?.kind === 'boulder' && typeof HERO_TYPES !== 'undefined' && HERO_TYPES.has(u.k)) return false
   const prof = ragdollProfile(u.k)
   if (!prof) return false
   const lethal = u.h <= 0

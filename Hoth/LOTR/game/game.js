@@ -13,6 +13,8 @@ const fellbeastHeadArt = img('fellbeast_head.png')
 const orcFellbeastArt = img('orc_fellbeast.png')
 const crowArt = img('crow.png')
 const eowynFootArt = img('eowyn_foot.png')
+const morgulRingArt = img('morgul_ring.webp')
+const morgulPlumesArt = img('morgul_plumes.webp')
 const eagleArt = img('eagle.png'), wagonArt = img('wagon.png'), gondorWagonMotion = img('motion_wagon.webp'), mordorWagonArt = img('mordor_wagon.png'), mordorWagonMotion = img('motion_mordor_wagon.webp'), corsairArt = img('corsair.png'), ironIconArt = img('iron-ingot.png')
 
 // Unit & Building Database D[k]:
