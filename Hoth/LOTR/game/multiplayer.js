@@ -773,6 +773,12 @@
           if (eo && eo.h > 0 && isOwned(eo, gs) && eo.k === 43 && typeof triggerEowynDecapitate === 'function') triggerEowynDecapitate(eo)
           break
         }
+        case 'orcFrenzy': {
+          if (gs === 'mordor' && typeof triggerOrcFrenzy === 'function') {
+            triggerOrcFrenzy(resolveIds(cmd.ids).filter(u => isOwned(u, 'mordor')))
+          }
+          break
+        }
         case 'towerVolley': {
           const tw = _unitMap.get(cmd.id)
           if (tw && tw.h > 0 && isOwned(tw, gs)) triggerTowerVolley(tw)

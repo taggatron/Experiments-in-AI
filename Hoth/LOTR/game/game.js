@@ -80,6 +80,7 @@ const D = [
 
 const MORDOR_TYPES = new Set([9, 10, 11, 12, 13, 14, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 39, 40, 41, 45, 46])
 const HERO_TYPES = new Set([31, 32, 33, 34, 35, 36, 41, 42, 43])
+const ORC_FRENZY_TYPES = new Set([23, 24, 25]) // Mordor Orc Warriors, Pikemen & Archers
 const GOOD_CITY_BUILDINGS = new Set([3, 4, 5, 6, 7])
 const RANGED_TYPES = new Set([1, 2, 11, 14, 19, 21, 25, 27, 32, 36, 38, 46])
 const CAVALRY_TYPES = new Set([20, 42, 43])
@@ -1042,6 +1043,8 @@ function dealDamage(attacker, target, rawAmt, options) {
   // Pelennor earthwork cover (-35% incoming damage) & Minas Tirith Wall parapet cover (-45% dmg!)
   if (inTrench(target)) amt *= trenchDefence(target)
   if (target.mountedWallId && !attacker?.mountedWallId) amt *= .55
+  // Orc Frenzy battle rage: +35% attack strength on enraged Orc Warriors, Pikemen & Archers!
+  if (attacker && attacker.frenzyUntil > t && ORC_FRENZY_TYPES.has(ak)) amt *= 1.35
   // Aragorn passive royal shield aura (-18% dmg to nearby Good troops)
   if (!target.enemy && target.k !== 33) {
     const ar = _tickHeroes ? _tickHeroes.aragorn : units.find(h => h.k === 33 && h.h > 0)
@@ -3049,6 +3052,10 @@ function sprite(u) {
     ellipse(u.x, u.y + h * .20 + terrainOffset(u), w * .48, w * .20, 'rgba(116,220,255,0.22)', '#8ce8ff')
   }
   if (isHero(u) && !hideGroundDisc && typeof drawHeroUnderlay === 'function') drawHeroUnderlay(u, w, h)
+  if (ORC_FRENZY_TYPES.has(k) && (u.frenzyUntil || 0) > t && !hideGroundDisc) {
+    const fp = 0.72 + 0.28 * Math.sin(t * 14 + u.id)
+    ellipse(u.x, u.y + h * .19 + terrainOffset(u), w * (.54 + .06 * fp), w * (.22 + .03 * fp), 'rgba(255,56,24,' + (0.20 * fp).toFixed(2) + ')', 'rgba(255,96,36,' + (0.78 * fp).toFixed(2) + ')')
+  }
   if (sel.includes(u)) {
     ellipse(u.x, u.y + h * .16 + terrainOffset(u), w * .56, w * .25, u.enemy ? '#ff6a2818' : '#70d8ff18', u.enemy ? '#ff7c3a' : '#7ae2ff')
   }
@@ -3797,8 +3804,10 @@ function hud() {
   const cargoSig = u?.k === 28 ? ((u.cargo?.length || 0) * 100 + (u.drummerAlive === false ? 5 : 0) + (u.mumakRampage ? 3 : 0) + (u.mumakCharge ? 99 : (typeof mumakChargeReady === 'function' ? mumakChargeReady(u) : 0))) : (u?.k === 19 || u?.k === 32) ? (typeof snipeDrummerReady === 'function' ? snipeDrummerReady(u) : 0) : u?.k === 26 ? ((u.grondId ? 1000 : 0) + (trollWideSwingReady(u) * 10) + (u.wideSwingPose ? 9 : 0)) : u?.k === 29 ? (grondAttachedCount(u) * 10) : u?.k === 45 ? ((u.siegeCrew?.length || 0) * 10 + (u.dockedWallId ? 1 : 0)) : u?.k === 35 ? ((u.mountedFellbeast ? (u.fellbeastGrounded ? 3 : 2) : 1) + ((typeof callNineReady === 'function' ? callNineReady(u) : 0) * 10)) : u?.k === 43 ? (wkStateRef ? (wkStateRef.mountedFellbeast ? (wkStateRef.fellbeastGrounded ? 3 : 2) : 4) : 1) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0) + (typeof adjacentOpenArchSlot === 'function' && adjacentOpenArchSlot(u.wallSlotId) ? 1000 : 0)) : u?.mountedWallId ? 99 : 0
   const twSig = (u?.k === 2 || u?.k === 14) ? (u.rapidUntil > t ? 'A' : (u.rapidCd || 0) > t ? Math.ceil(u.rapidCd - t) : 'R') : ''
   const rallySig = (u && isProducer(u) && u.rally) ? (u.rally.x + ',' + u.rally.y + ',' + (u.rally.targetId || 0)) : ''
+  const selOrcFrenzy = side === 'mordor' ? sel.filter(v => ORC_FRENZY_TYPES.has(v.k) && isOwned(v, 'mordor') && v.h > 0) : []
+  const orcFrenzySig = selOrcFrenzy.length ? ((mordorHeroAlive() ? 1 : 0) + ':' + Math.min(...selOrcFrenzy.map(orcFrenzyReady)) + ':' + (selOrcFrenzy.some(v => (v.frenzyUntil || 0) > t) ? 1 : 0)) : ''
   const formSig = (eco[side].formation || 'line') + ':' + (sel.some(v => D[v.k][3] && !isEngineer(v) && !isHero(v) && isOwned(v, side)) ? 1 : 0) + ':' + (sel.find(v => isHero(v) && isOwned(v, side))?.id || 0)
-  const key = [sel.map(v => v.id).join(','), mode, !!u?.build, u?.transform?.targetK || 0, side, matchMode, eco[side].baseLevel, !!eco[side].upgrade, chainSig, goodSig, heroSig, pCd, airCooldown(side) > 0 ? 1 : 0, cargoSig, twSig, rallySig, formSig].join('-')
+  const key = [sel.map(v => v.id).join(','), mode, !!u?.build, u?.transform?.targetK || 0, side, matchMode, eco[side].baseLevel, !!eco[side].upgrade, chainSig, goodSig, heroSig, pCd, airCooldown(side) > 0 ? 1 : 0, cargoSig, twSig, rallySig, orcFrenzySig, formSig].join('-')
   if (cache === key) return
   cache = key
 
@@ -4086,6 +4095,20 @@ function hud() {
           'Aim high at the Haradrim War-Drummer atop the nearest enemy Mûmakil (' + chancePct + '% chance per shot). Killing him sends the Mûmakil veering blindly, trampling nearby troops on both sides!',
           'card power' + (minCd > 0 ? ' locked' : ''), minCd > 0)
       }
+    }
+    // ---- MORDOR ORC BASE UNITS (WARRIORS, PIKEMEN & ARCHERS): [Q] FRENZY (when any Mordor Hero is alive!) ----
+    if (side === 'mordor' && selOrcFrenzy.length) {
+      const heroUp = mordorHeroAlive()
+      const fCd = Math.min(...selOrcFrenzy.map(orcFrenzyReady))
+      const fAct = selOrcFrenzy.some(v => (v.frenzyUntil || 0) > t)
+      const fLeft = fAct ? Math.ceil(Math.max(...selOrcFrenzy.map(v => (v.frenzyUntil || 0) - t))) : 0
+      const fSub = !heroUp ? 'Needs Hero' : fAct ? ('FRENZIED! ' + fLeft + 's') : fCd ? ('Ready ' + fCd + 's') : 'READY · Q'
+      btn('<span class="badge">[Q] Rage</span><img alt="" src="' + art[selOrcFrenzy[0].k].src + '">Orc Frenzy<span>' + fSub + '</span>',
+        () => triggerOrcFrenzy(selOrcFrenzy),
+        heroUp
+          ? 'Enrage selected Orc Warriors, Pikemen & Archers for 8s: +28% movement speed, +35% attack speed & +35% strength (20s cooldown).'
+          : 'Requires a living Mordor Hero on the battlefield (Gothmog, Witch-king, Balrog, or Sauron) to unleash Orc Frenzy!',
+        'card power' + (fAct ? ' active' : (!heroUp || fCd > 0 ? ' locked' : '')), !heroUp || (fCd > 0 && !fAct))
     }
     // ---- TACTICAL TROOP FORMATIONS (Hero Power slot when 1 normal troop type OR mixed troop types are selected!) ----
     const hasNormalTroops = sel.some(v => D[v.k][3] && !isEngineer(v) && !isHero(v) && isOwned(v, side))
@@ -4544,6 +4567,46 @@ function triggerTrollWideSwing(trolls) {
   if (fired && list[0] && unitSide(list[0]) === activeSide) say('Battle Troll unleashes WIDE SWING!')
   cache = ''
   return fired > 0
+}
+function mordorHeroAlive() {
+  return units.some(v => v.h > 0 && isOwned(v, 'mordor') && (isHero(v) || v.k === 39))
+}
+function orcFrenzyReady(u) {
+  return u ? Math.ceil(Math.max(0, (u.frenzyCd || 0) - t)) : 0
+}
+function triggerOrcFrenzy(orcs) {
+  const list = (Array.isArray(orcs) ? orcs : [orcs]).filter(u => u && u.h > 0 && ORC_FRENZY_TYPES.has(u.k) && isOwned(u, 'mordor'))
+  if (!list.length) return false
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    MP.sendCommand({ type: 'orcFrenzy', ids: list.map(v => v.id) })
+    return true
+  }
+  if (!mordorHeroAlive()) {
+    if (activeSide === 'mordor') say('Orc Frenzy requires a Mordor Hero on the battlefield (Gothmog, Witch-king, Balrog, or Sauron)!')
+    return false
+  }
+  let fired = 0
+  for (const o of list) {
+    if (orcFrenzyReady(o) > 0) continue
+    o.frenzyUntil = Math.max(o.frenzyUntil || 0, t + 8.0)
+    o.frenzyCd = t + 20.0
+    if (fired < 10 && typeof heroFX !== 'undefined') {
+      heroFX.push({ type: 'ring', x: o.x, y: o.y + terrainOffset(o), r: 44, color: '#ff4218', start: t, dur: 0.65 })
+    }
+    fired++
+  }
+  if (!fired) {
+    const cd = Math.min(...list.map(orcFrenzyReady))
+    if (activeSide === 'mordor') say('Orc Frenzy ready in ' + cd + 's')
+    return false
+  }
+  if (typeof SFX !== 'undefined') {
+    if (SFX.voice) SFX.voice(list[0], 'attack', Math.min(6, fired))
+    else SFX.ui('hero_spawn', { side: 'mordor' })
+  }
+  if (activeSide === 'mordor') say('ORC FRENZY! ' + fired + ' Orc' + (fired > 1 ? 's' : '') + ' surge forward (+28% speed, +35% attack rate & +35% strength)!')
+  cache = ''
+  return true
 }
 function tickTrollWideSwings(dt) {
   for (let i = 0; i < units.length; i++) {
@@ -5708,6 +5771,7 @@ onkeydown = e => {
       const tw = sel.find(u => (u.k === 2 || u.k === 14) && isOwned(u, activeSide) && !u.build)
       const mm = sel.find(u => u.k === 28 && isOwned(u, activeSide) && u.h > 0)
       const trolls = sel.filter(u => u.k === 26 && isOwned(u, activeSide) && u.h > 0)
+      const orcBase = sel.filter(u => ORC_FRENZY_TYPES.has(u.k) && isOwned(u, 'mordor') && activeSide === 'mordor' && u.h > 0)
       const gArchers = sel.filter(u => u.k === 19 && isOwned(u, 'gondor') && u.h > 0)
       if (tw) triggerTowerVolley(tw)
       else if (mm) {
@@ -5719,6 +5783,8 @@ onkeydown = e => {
         } else triggerMumakilChargeMode(mm)
       } else if (trolls.length && typeof triggerTrollWideSwing === 'function') {
         triggerTrollWideSwing(trolls)
+      } else if (orcBase.length && typeof triggerOrcFrenzy === 'function') {
+        triggerOrcFrenzy(orcBase)
       } else if (gArchers.length && typeof shootMumakilDrummer === 'function') {
         shootMumakilDrummer(gArchers)
       }
