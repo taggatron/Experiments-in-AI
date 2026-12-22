@@ -52,7 +52,7 @@ function paintMotionFrame(ctx, k, phase, x, y, w, h, action = false, silhouette 
   const frame = action ? 24 + Math.round(clamp(phase, 0, 1) * (combat ? 23 : 11)) : Math.floor((phase - Math.floor(phase)) * 24)
   if (silhouette) sheet = flightShadowSheet(k, sheet)
   const sw = sheet.width / 6, sh = sheet.height / (combat ? 8 : footStride.has(k) ? 6 : 4)
-  const pad = k === 30 || k === 'orc_fellbeast' || k === 'crow' || k === '35_fly' || k === 'eagle' || footStride.has(k) ? .30 : (k === '35_grounded' || k === '35_grounded_headless') ? .14 : .125
+  const pad = k === 30 || k === 'orc_fellbeast' || k === 'crow' || k === '35_fly' || k === 'eagle' || footStride.has(k) ? .30 : (k === '35_grounded' || k === '35_grounded_headless' || k === 36) ? .14 : .125
   const padX = combat ? .65 : pad
   ctx.drawImage(sheet, frame % 6 * sw, Math.floor(frame / 6) * sh, sw, sh,
     x - w * padX, y - h * pad, w * (1 + 2 * padX), h * (1 + 2 * pad))
@@ -699,14 +699,15 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
         ctx.restore(); return
       }
     }
-    const strideLength = horse ? 54 : elephant ? 76 : 34
+    const strideLength = horse ? 54 : elephant ? 76 : k === 36 ? 44 : 34
     const gait = (u.stride || 0) / strideLength + u.id * .137
     const walk = movementWeight(u, simT)
     const radians = gait * Math.PI * 2
-    const lift = horse ? (1 - Math.cos(radians)) * .022 : (1 - Math.cos(2 * radians)) * .006
+    const hasBakedGait = k === 36
+    const lift = hasBakedGait ? 0 : horse ? (1 - Math.cos(radians)) * .022 : (1 - Math.cos(2 * radians)) * .006
     const dir = u.enemy ? -1 : 1
     ctx.translate(dir * swingF * w * .035, -walk * h * lift)
-    ctx.rotate(walk * Math.sin(radians) * (horse ? .024 : .009) - dir * swingF * .035)
+    ctx.rotate((hasBakedGait ? 0 : walk * Math.sin(radians) * (horse ? .024 : .009)) - dir * swingF * .035)
     const paintPose = () => paintGroundGait(ctx, k, a, walk, gait, w, h)
     paintPose()
     if (u.flash > .45) {
@@ -718,7 +719,15 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
       const gy = k === 42 ? -h * .88 : k === 43 ? -h * .68 : -h * .42
       drawCachedGlow(ctx, gx, gy, 11, k === 43 ? '#d8f4ff' : '#ffce52', '#fff7cc')
     }
-    if (k === 36) drawCachedGlow(ctx, -w * .082, -h * .909, 17 + 3 * Math.sin(simT * 4 + u.id), '#fff0b2', '#ffffff')
+    if (k === 36) {
+      // Crisp, subtle white-gold crystal shimmer pinned cleanly to Gandalf's carved white-ash staff crown (face unobstructed!)
+      const gp = .84 + .16 * Math.sin(simT * 3.8 + u.id)
+      const sgX = -w * .270 - walk * Math.sin(radians) * w * .022
+      const sgY = -h * .898 + walk * Math.cos(2 * radians) * h * .008
+      ctx.save(); ctx.globalAlpha *= .72 * gp
+      drawCachedGlow(ctx, sgX, sgY, 9.5 + 1.8 * gp, '#fff2c2', '#ffffff')
+      ctx.restore()
+    }
     if (k === 35) drawCachedGlow(ctx, -w * .36, -h * .68, 17 + 3 * Math.sin(simT * 7 + u.id), '#ff731e', '#fff9d6')
     ctx.restore(); return
   }

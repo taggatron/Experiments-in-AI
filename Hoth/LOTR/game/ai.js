@@ -253,7 +253,7 @@ function tickHeroAI(side) {
         score += (h.k === 36 && e.k === 41) ? 7
           : (h.k === 43 && e.k === 35) ? 8
           : (h.k === 43 && e.k === 30) ? 5
-          : (h.k === 36 && (e.k === 30 || e.k === 35)) ? 5
+          : (h.k === 36 && e.k === 30) ? 5
           : (h.k === 41 && !D[e.k][3]) ? 4
           : isHero(e) ? 3 : (e.k === 28 || e.k === 29 || e.k === 45 || e.k === 46) ? 3 : 1
       }
@@ -281,7 +281,8 @@ function pickSmartCombatTarget(u, foes, maxRange) {
     if (d > maxRange) continue
     let score = 1000 - d
     if (smart) {
-      if (k === 36 && (f.k === 41 || f.k === 30 || f.k === 35)) score += 650
+      if (k === 36 && (f.k === 41 || f.k === 30)) score += 650
+      if (k === 36 && f.k === 35) score -= 900 // Witch-king is impervious to Gandalf!
       if (k === 43 && (f.k === 35 || f.k === 30)) score += 650
       if (k === 31 && (f.k === 26 || f.k === 28 || f.k === 29)) score += 350
       if (k === 32 && (f.k === 28 || f.k === 30 || f.k === 26)) score += 350

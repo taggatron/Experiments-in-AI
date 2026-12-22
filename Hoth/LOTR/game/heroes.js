@@ -74,9 +74,9 @@ const HERO_INFO = {
   36: {
     side: 'gondor', reqLevel: 3, reqBuilding: 0,
     powerName: 'Light of Valinor',
-    powerDesc: 'Blinding sun-white staff beam · 235 AoE dmg (700 vs Balrog, 520 vs Nazgûl Fellbeasts, 420 vs Witch-king!) & 4.5s blind stun',
+    powerDesc: 'Blinding sun-white staff beam · 235 AoE dmg (700 vs Balrog, 520 vs Nazgûl Fellbeasts; Witch-king impervious!) & 4.5s blind stun',
     cooldown: 16, range: 400, radius: 175, color: '#fff4c2',
-    passive: 'Bane of Shadow & Flame (2.8x vs Balrog, 2.5x vs Nazgûl, 2.0x vs Witch-king) · negates Black Breath dread & +15% ally rate'
+    passive: 'Bane of Shadow & Flame (2.8x vs Balrog, 2.5x vs Nazgûl; Witch-king impervious!) · negates Black Breath dread & +15% ally rate'
   },
   41: {
     side: 'mordor', reqLevel: 4, reqBuilding: 40,
@@ -340,7 +340,7 @@ function heroAttack(u, target, friends, enemies) {
   u.flash = 1; u.swingTime = t
   const k = u.k, dmg = D[k][5]
   if (k === 36) {
-    // GANDALF THE WHITE: blinding radiant staff beam of white-gold light (2.8x vs Balrog, 2.5x vs Nazgûl Fellbeasts, 2.0x vs Witch-king!)
+    // GANDALF THE WHITE: blinding radiant staff beam of white-gold light (2.8x vs Balrog, 2.5x vs Nazgûl Fellbeasts; Witch-king impervious!)
     u.cd = .88
     const isBane = target.k === 30 || target.k === 35 || target.k === 41
     dealDamage(u, target, dmg)
@@ -506,20 +506,22 @@ function castHeroPower(u, rawTarget) {
     if (unitSide(u) === activeSide) say('Witch-king of Angmar: Green Morgul Doom fire erupts across the ground!')
   } else if (u.k === 36) {
     // GANDALF THE WHITE: Word of Power — Blinding Light of Valinor!
-    // Massive smiting beam that banishes & shreds Balrog (700 dmg), Nazgûl Fellbeasts (520 dmg) & Witch-king (420 dmg)!
+    // Massive smiting beam that banishes & shreds Balrog (700 dmg) & Nazgûl Fellbeasts (520 dmg); Witch-king is impervious!
     const sy = u.y + terrainOffset(u) - 44, tyOff = ty + terrainOffset({ x: tx, y: ty })
     heroFX.push({ type: 'valinorBurst', ax: u.x - (Math.cos(u.facing) < 0 ? -4 : 4), ay: sy, x: tx, y: tyOff, r: info.radius, color: '#fff8d4', start: t, dur: 1.55 })
     let smoteBalrog = false
     for (const e of foes) {
       const ed = dist(e, { x: tx, y: ty })
       if (ed > info.radius) continue
-      // Apply flat devastating anti-Shadow smite directly (accounting for dealDamage's multipliers: 2.8x Balrog, 2.5x Fellbeast, 2.0x Witch-king)
-      const isFell = e.k === 30, isWK = e.k === 35, isBalrog = e.k === 41
+      // Witch-king of Angmar is completely impervious to Gandalf's Light of Valinor (no dmg, stun, or knockback)!
+      if (e.k === 35) { e.flash = .28; continue }
+      // Apply flat devastating anti-Shadow smite directly (accounting for dealDamage's multipliers: 2.8x Balrog, 2.5x Fellbeast)
+      const isFell = e.k === 30, isBalrog = e.k === 41
       if (isBalrog) smoteBalrog = true
-      const raw = isBalrog ? 250 : isFell ? 208 : isWK ? 210 : 235 // 250*2.8 = 700 vs Balrog, 208*2.5 = 520 vs Fellbeast, 210*2.0 = 420 vs Witch-king!
+      const raw = isBalrog ? 250 : isFell ? 208 : 235 // 250*2.8 = 700 vs Balrog, 208*2.5 = 520 vs Fellbeast!
       dealDamage(u, e, raw)
       if (D[e.k][3]) {
-        e.stun = Math.max(e.stun || 0, isBalrog || isFell || isWK ? 4.5 : 3.2)
+        e.stun = Math.max(e.stun || 0, isBalrog || isFell ? 4.5 : 3.2)
         if (e.k !== 28 && e.k !== 29 && e.k !== 45 && e.k !== 46) {
           const push = (isFell ? 135 : isBalrog ? 95 : 85) * (1 - ed / (info.radius * 1.3)), ang = Math.atan2(e.y - ty, e.x - tx)
           const q = { x: clamp(e.x + Math.cos(ang) * push, 30, MW - 30), y: clamp(e.y + Math.sin(ang) * push, 30, MH - 30) }
@@ -730,10 +732,20 @@ function tickNineNazgul() {
   for (let i = 0; i < units.length; i++) {
     const nz = units[i]
     if (nz.k !== 30 || !nz.isNineNazgul || nz.h <= 0) continue
-    if (nz.target && nz.target.h > 0 && (nz.target.k === 38 || nz.target.k === 2)) continue
     if (!trebs) trebs = units.filter(v => !v.enemy && v.h > 0 && v.k === 38)
+    // Shatter any Wall Trebuchet directly beneath a Ringwraith's flight path in one pass!
+    for (let ti = 0; ti < trebs.length; ti++) {
+      const tr = trebs[ti]
+      if (tr.h > 0 && dist(nz, tr) <= 135) {
+        dealDamage(nz, tr, maxHp(tr) + 10)
+        if (typeof spawnExplosion === 'function') spawnExplosion(tr.x, tr.y + terrainOffset(tr) - 18, 48, true)
+        if (typeof heroFX !== 'undefined') heroFX.push({ type: 'slash', x: tr.x, y: tr.y + terrainOffset(tr) - 24, angle: nz.facing, color: '#42f08a', start: t, dur: 0.36, r: 58 })
+      }
+    }
+    if (nz.target && nz.target.h > 0 && (nz.target.k === 38 || nz.target.k === 2)) continue
+    const liveTrebs = trebs.filter(v => v.h > 0)
     if (!towers) towers = units.filter(v => !v.enemy && v.h > 0 && v.k === 2)
-    const pool = trebs.length ? trebs : towers
+    const pool = liveTrebs.length ? liveTrebs : towers
     if (pool.length) {
       const tgt = nearest(nz, pool, 6500)
       if (tgt) { nz.target = tgt; nz.goal = null }

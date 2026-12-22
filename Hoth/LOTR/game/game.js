@@ -1003,14 +1003,16 @@ function dismountWitchKing(u, srcX, srcY) {
 function dealDamage(attacker, target, rawAmt, options) {
   if (!target || target.h <= 0 || target.k === 8) return 0
   if (isInvulnerable(target)) { target.flash = .45; return 0 } // Spectral Army of the Dead — infinite health!
+  // Witch-king of Angmar is completely impervious to Gandalf's attacks!
+  if (attacker?.k === 36 && target.k === 35) { target.flash = .28; return 0 }
   let amt = rawAmt
   const ak = attacker?.k ?? -1, tk = target.k
   // Grond (29) deals 4.5x siege damage to The Great Gate & all structures!
   if (ak === 29 && !D[tk][3]) amt *= 4.5
   // Ballistas (21, 27) deal 2.0x vs structures, Mûmakil, Trolls, Grond
   if ((ak === 21 || ak === 27) && (!D[tk][3] || BEAST_TYPES.has(tk) || tk === 29)) amt *= 2.0
-  // Wall Trebuchet (38) deals 1.8x siege boulder damage vs Siege/Beasts/Structures!
-  if (ak === 38 && (!D[tk][3] || BEAST_TYPES.has(tk) || SIEGE_TYPES.has(tk))) amt *= 1.8
+  // Wall Trebuchet (38) deals 1.8x siege boulder damage vs Siege/Beasts/Structures (except Grond's forged iron carapace!)
+  if (ak === 38 && tk !== 29 && (!D[tk][3] || BEAST_TYPES.has(tk) || SIEGE_TYPES.has(tk))) amt *= 1.8
   if (ak === 46 && !D[tk][3]) amt *= 1.85
   // Pikemen (18, 24) deal 2.2x vs Riders of Rohan (1.4x vs mounted Heroes) & 1.8x vs Mûmakil / Trolls
   if ((ak === 18 || ak === 24) && CAVALRY_TYPES.has(tk)) amt *= HERO_TYPES.has(tk) ? 1.4 : 2.2
@@ -1018,24 +1020,32 @@ function dealDamage(attacker, target, rawAmt, options) {
   // Riders of Rohan (20) & Éomer (42) deal 1.35x vs Archers & Siege Ballistas + Lance Charge burst!
   if ((ak === 20 || ak === 42) && (tk === 25 || tk === 27 || tk === 19 || tk === 21)) amt *= 1.35
   if (CAVALRY_TYPES.has(ak) && attacker.chargeReady) { amt *= 1.38; attacker.chargeReady = false }
-  // The Nine Nazgûl (summoned by Witch-king's Call the Nine) shatter Gondor Trebuchets & Watchtowers effortlessly!
-  if (ak === 30 && attacker?.isNineNazgul && (tk === 38 || tk === 2)) amt *= 2.4
+  // The Nine Nazgûl (summoned by Witch-king's Call the Nine) & Witch-king shatter Gondor Trebuchets in one hit/pass and shred Watchtowers!
+  const isNineAttacker = (ak === 30 && !!attacker?.isNineNazgul) || ak === 35
+  if (isNineAttacker && tk === 38) amt = Math.max(amt, maxHp(target) + 10)
+  else if (isNineAttacker && tk === 2) amt *= 2.4
   // Éowyn (43) — Bane of the Witch-king ("I am no man!"): 1.85x vs Witch-king & 1.55x vs Nazgûl Fellbeasts!
   if (ak === 43 && tk === 35) amt *= 1.85
   if (ak === 43 && tk === 30) amt *= 1.55
-  // Gandalf the White (36) deals massive smiting bonus damage vs Nazgûl Fellbeasts (2.5x), Witch-king (2.0x) & Balrog (2.8x)!
+  // Gandalf the White (36) deals massive smiting bonus damage vs Nazgûl Fellbeasts (2.5x) & Balrog (2.8x) — Witch-king is impervious!
   if (ak === 36 && tk === 30) amt *= 2.5
-  if (ak === 36 && tk === 35) amt *= 2.0
   if (ak === 36 && tk === 41) amt *= 2.8
   // Legolas (32) deals 1.65x vs Mûmakil, Trolls & Nazgûl!
   if (ak === 32 && (BEAST_TYPES.has(tk) || tk === 30)) amt *= 1.65
   // Gimli (31) deals 1.5x vs Trolls & Mûmakil, takes 40% less damage
   if (ak === 31 && BEAST_TYPES.has(tk)) amt *= 1.5
   if (tk === 31) amt *= .60
-  // Grond heavy iron roof resists arrow fire (-45%)
-  if (tk === 29 && (ak === 19 || ak === 25 || ak === 2 || ak === 14)) amt *= .55
-  // Witch-king resists non-hero arrows (-35%)
-  if (tk === 35 && (ak === 19 || ak === 2)) amt *= .65
+  // Grond massive forged iron-and-hide roof shrugs off arrows (-75%, Legolas -55%) & trebuchet boulders (-62%)!
+  if (tk === 29) {
+    if (ak === 1 || ak === 2 || ak === 14 || ak === 19 || ak === 25) amt *= .25
+    else if (ak === 32) amt *= .45
+    else if (ak === 38) amt *= .38
+  }
+  // The Nine (Witch-king + 8 summoned Ringwraiths) are very resistant to arrows (-85%, Legolas -60%)!
+  if (tk === 35 || (tk === 30 && target.isNineNazgul)) {
+    if (ak === 1 || ak === 2 || ak === 14 || ak === 19 || ak === 25) amt *= .15
+    else if (ak === 32) amt *= .40
+  }
   // Minas Tirith Citadel protected by The Great Gate (-75% dmg while any Gate stands!)
   if (tk === 0 && greatGates().length > 0) amt *= .25
   // Mordor War Camp protected by Dark Forge (-50% dmg while any Dark Forge stands!)
@@ -3652,7 +3662,7 @@ const UNIT_DESC = [
   'King Elessar · arrives aboard disguised Corsair Warship at Citadel Lv 5 & 12:00 · Royal Aura · Army of the Dead [Q]',
   'Mordor Lieutenant · Siege Rally · Warhorn Barrage [Q]',
   'Lord of the Nazgûl · 2nd full HP bar on foot · Morgul Doom [Q]',
-  'Level 3 White Wizard · 2.8x vs Balrog, 2.5x vs Nazgûl & 2x vs Witch-king · Light of Valinor [Q]',
+  'Level 3 White Wizard · 2.8x vs Balrog & 2.5x vs Nazgûl (Witch-king impervious!) · Light of Valinor [Q]',
   'Minas Tirith Ring Wall · seals breaches, holds mounted Archers & Wall Trebuchet pads',
   'Wall-Mounted Counterweight Trebuchet · hurls massive AoE boulders across Pelennor Fields!',
   'The Dark Lord in full battle armour · Mace strikes crush nearby enemies.',
