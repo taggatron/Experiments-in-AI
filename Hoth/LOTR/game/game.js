@@ -743,12 +743,12 @@ function spawnFrom(producer, k) {
   if (k === 28 && side === activeSide) say('Mûmakil deployed! Right-click Mordor infantry onto it to board its howdah!')
   if (k === 45 && side === activeSide) say('Mordor Siege Tower deployed with 15 Orcs aboard! Push against Minas Tirith outer walls to drop the drawbridge!')
   if (typeof SFX !== 'undefined') {
-    if (isHero(u)) SFX.ui('hero_spawn', { side })
+    if (isHero(u)) { SFX.ui('hero_spawn', { side }); if (SFX.voice) SFX.voice(u, 'spawn') }
     else if (k === 29 || k === 45) SFX.grond('horn', u.x, u.y)
     else if (k === 28) SFX.mumakil('trumpet', u.x, u.y)
     else if (k === 30) SFX.nazgul('screech', u.x, u.y)
-    else if (k === 20) SFX.rohan('horn', u.x, u.y)
-    else if (side === activeSide) SFX.ui('complete', { side })
+    else if (k === 20) { SFX.rohan('horn', u.x, u.y); if (SFX.voice) SFX.voice(u, 'spawn') }
+    else if (side === activeSide) { SFX.ui('complete', { side }); if (SFX.voice) SFX.voice(u, 'spawn') }
   }
   return u
 }
@@ -1041,6 +1041,9 @@ function dealDamage(attacker, target, rawAmt, options) {
   if (options?.fatal) amt = target.h
   target.h = Math.max(0, target.h - amt)
   target.flash = 1
+  if (target.h > 0 && D[tk][3] && amt > 6 && typeof SFX !== 'undefined' && SFX.voice && Math.random() < (tk === 26 ? 0.36 : 0.22)) {
+    SFX.voice(target, 'hurt')
+  }
   target._lastHit = { x: attacker?.x ?? target.x, y: attacker?.y ?? target.y, power: (ak === 29 || ak === 28 || ak === 26 || ak === 21 || ak === 27) ? 1.5 : 1.0 }
   if (target.h <= 0 && target.k === 35 && target.mountedFellbeast) {
     dismountWitchKing(target, attacker?.x, attacker?.y)
@@ -1465,6 +1468,7 @@ function tick(dt) {
         }
       }
       recordUnitDestroyed(u)
+      if (typeof SFX !== 'undefined' && SFX.death) SFX.death(u, u.x, u.y)
       if (!u._burnedToAsh) {
         if (!u._ragdolled) {
           if (u.ragdoll && typeof spawnRagdollFromUnit === 'function') {
@@ -1880,7 +1884,7 @@ function performUnitAttack(u, target, friends, enemies) {
     for (const e of enemies) {
       if (e !== target && e.h > 0 && dist(e, target) <= 52) dealDamage(u, e, dmg * .45)
     }
-    if (typeof SFX !== 'undefined') SFX.melee('sword', u.x, u.y)
+    if (typeof SFX !== 'undefined') SFX.melee('sword', u.x, u.y, u)
   } else if (k === 26) {
     // Battle Troll heavy spiked iron warhammer / club cleave + lethal ragdoll smash!
     u.cd = 1.35
@@ -1896,7 +1900,7 @@ function performUnitAttack(u, target, friends, enemies) {
         if (e.h <= 0 && typeof launchUnitRagdoll === 'function') launchUnitRagdoll(e, { kind: 'mace', srcX: u.x, srcY: u.y, direct: false })
       }
     }
-    if (typeof SFX !== 'undefined') SFX.melee('heavy', u.x, u.y)
+    if (typeof SFX !== 'undefined') SFX.melee('heavy', u.x, u.y, u)
   } else if (k === 30) {
     // Nazgûl Fellbeast swoop & shriek strike!
     u.cd = 1.15
@@ -1917,7 +1921,7 @@ function performUnitAttack(u, target, friends, enemies) {
     } else if (typeof heroFX !== 'undefined') {
       heroFX.push({ type: 'slash', x: target.x, y: target.y - 14, angle: u.facing, color: u.enemy ? '#ff7440' : '#d8eeff', start: t, dur: .24, r: k === 20 ? 34 : 24 })
     }
-    if (typeof SFX !== 'undefined') SFX.melee(k === 20 ? 'lance' : 'sword', u.x, u.y)
+    if (typeof SFX !== 'undefined') SFX.melee(k === 20 ? 'lance' : 'sword', u.x, u.y, u)
   }
 }
 
@@ -3022,7 +3026,7 @@ function sprite(u) {
     const wkMounted = isMountedWitchKing(u)
     const l = clamp(w * (wkMounted ? .52 : .62), isHero(u) ? 44 : 28, 120)
     const barH = wkMounted ? 13 : (isHero(u) || k === 28 ? 9 : 6)
-    const barY = y - h - (wkMounted ? 14 : k === 28 ? 28 : 11)
+    const barY = y - h - (wkMounted ? 14 : 11)
     c.fillStyle = '#12171e'; c.fillRect(u.x - l / 2 - 1, barY - 1, l + 2, barH)
     if (isHero(u)) { c.strokeStyle = '#f5cf6e'; c.lineWidth = 1 / Math.max(1, s); c.strokeRect(u.x - l / 2 - 1, barY - 1, l + 2, barH) }
     const ratio = u.build ? 1 - u.build / D[k][8] : u.transform ? 1 - u.transform.left / u.transform.total : u.h / mh
@@ -4311,7 +4315,10 @@ function attachTrollsToGrond(trolls, gr) {
     else if (heading) say('Battle Troll' + (heading > 1 ? 's' : '') + ' rushing to haul GROND!')
     else say('GROND already has ' + GROND_MAX_TROLLS + '/' + GROND_MAX_TROLLS + ' trolls attached!')
   }
-  if (ok && typeof SFX !== 'undefined') SFX.grond('horn', gr.x, gr.y)
+  if (ok && typeof SFX !== 'undefined') {
+    SFX.grond('horn', gr.x, gr.y)
+    if (SFX.voice && trolls[0]) SFX.voice(trolls[0], 'order', Math.min(4, ok))
+  }
   cache = ''
 }
 function detachTrollFromGrond(tr) {
@@ -4358,18 +4365,18 @@ function drawGrondChains(ctx) {
     const by = tr.y + tOff - 28
     const mx = (ax + bx) * .5, my = (ay + by) * .5 + (gr.moving ? 3 : 7)
     // Heavy forged iron link shadow
-    ctx.strokeStyle = 'rgba(10, 8, 6, 0.85)'
-    ctx.lineWidth = 6.2
+    ctx.strokeStyle = 'rgba(10, 8, 6, 0.72)'
+    ctx.lineWidth = 4.2
     ctx.setLineDash([])
-    ctx.beginPath(); ctx.moveTo(ax, ay + 2); ctx.quadraticCurveTo(mx, my + 2, bx, by + 2); ctx.stroke()
-    // Taut forged steel chain links catching GROND's fiery wolf-mouth ember glow!
-    ctx.strokeStyle = '#9a938a'
-    ctx.lineWidth = 3.8
-    ctx.setLineDash([6, 3])
+    ctx.beginPath(); ctx.moveTo(ax, ay + 1.5); ctx.quadraticCurveTo(mx, my + 1.5, bx, by + 1.5); ctx.stroke()
+    // Tight realistic dark iron chain links
+    ctx.strokeStyle = '#5c544e'
+    ctx.lineWidth = 2.8
+    ctx.setLineDash([4, 2.5])
     ctx.beginPath(); ctx.moveTo(ax, ay); ctx.quadraticCurveTo(mx, my, bx, by); ctx.stroke()
-    ctx.strokeStyle = gr.moving ? 'rgba(255, 168, 74, 0.80)' : 'rgba(224, 218, 208, 0.58)'
-    ctx.lineWidth = 1.6
-    ctx.setLineDash([2, 7])
+    ctx.strokeStyle = gr.moving ? 'rgba(220, 148, 78, 0.52)' : 'rgba(168, 158, 146, 0.36)'
+    ctx.lineWidth = 1.1
+    ctx.setLineDash([2, 4.5])
     ctx.beginPath(); ctx.moveTo(ax, ay - 0.5); ctx.quadraticCurveTo(mx, my - 0.5, bx, by - 0.5); ctx.stroke()
   }
   ctx.setLineDash([])
@@ -4393,7 +4400,10 @@ function triggerTrollWideSwing(trolls) {
     tr.weaponPose = null
     fired++
   }
-  if (fired && typeof SFX !== 'undefined') SFX.melee('heavy', list[0].x, list[0].y)
+  if (fired && typeof SFX !== 'undefined') {
+    SFX.melee('heavy', list[0].x, list[0].y, list[0])
+    if (SFX.voice) SFX.voice(list[0], 'wide', fired)
+  }
   if (fired && list[0] && unitSide(list[0]) === activeSide) say('Battle Troll unleashes WIDE SWING!')
   cache = ''
   return fired > 0
@@ -4928,7 +4938,12 @@ function order(p, v) {
       say((activeSide === 'gondor' ? 'Mason' : 'Pioneer') + 's heading to ' + (v.fireBurn ? 'put out fire & repair ' : 'repair ') + nm + '!')
     }
     mark = { ...p, t }
-    if (typeof SFX !== 'undefined') SFX.ui(group.some(u => u.target && isHostile(u, u.target)) ? 'attack' : 'order', { side: activeSide })
+    if (typeof SFX !== 'undefined') {
+      const hostile = group.some(u => u.target && isHostile(u, u.target))
+      SFX.ui(hostile ? 'attack' : 'order', { side: activeSide })
+      const lead = group.find(u => u.k === 26 || u.k === 41 || u.k === 39 || isHero(u)) || group[0]
+      if (lead && SFX.voice) SFX.voice(lead, hostile ? 'charge' : 'order', group.length)
+    }
   }
   mode = ''
 }
@@ -5060,7 +5075,10 @@ field.onpointerdown = e => {
       } else if (v) {
         sel = [v]
         selectPulse = { x: v.x, y: v.y, r: Math.max(36, D[v.k][1] * .7), t: performance.now(), side: activeSide }
-        if (typeof SFX !== 'undefined') SFX.ui('select', { side: activeSide })
+        if (typeof SFX !== 'undefined') {
+          SFX.ui('select', { side: activeSide })
+          if (SFX.voice && isOwned(v, activeSide)) SFX.voice(v, 'select', 1)
+        }
         hud()
       }
     }, 380)
@@ -5136,7 +5154,11 @@ field.onpointerup = e => {
   if (a.button === 1) return
   if (a.moved && a.box) {
     resetClickTrack(); sel = boxedUnits(a, rPt); mode = ''; setBox(false)
-    if (sel.length && typeof SFX !== 'undefined') SFX.ui('select_group', { side: activeSide })
+    if (sel.length && typeof SFX !== 'undefined') {
+      SFX.ui('select_group', { side: activeSide })
+      const lead = sel.find(u => u.k === 26 || isHero(u)) || sel[0]
+      if (lead && SFX.voice) SFX.voice(lead, 'select', sel.length)
+    }
     hud(); return
   }
   if (paused || a.moved && a.button !== 2) { resetClickTrack(); return }
@@ -5166,14 +5188,20 @@ field.onpointerup = e => {
     sel = e.shiftKey ? [...sel.filter(q => isOwned(q, activeSide) && D[q.k][3]), ...group.filter(u => !sel.includes(u))] : group
     selectPulse = { x: v.x, y: v.y, r: troopVicinity(v.k), t: now, side: activeSide }
     say(group.length > 1 ? group.length + ' ' + D[v.k][0] + 's selected nearby' : 'No other ' + D[v.k][0] + 's nearby')
-    if (typeof SFX !== 'undefined') SFX.ui('select_group', { side: activeSide })
+    if (typeof SFX !== 'undefined') {
+      SFX.ui('select_group', { side: activeSide })
+      if (SFX.voice) SFX.voice(v, 'select', group.length)
+    }
     hud(); return
   }
   if (isTroop) lastClick = { time: now, id: v.id, k: v.k, x: e.clientX, y: e.clientY, side: activeSide }
   else resetClickTrack()
   if (e.shiftKey && isTroop) sel = sel.includes(v) ? sel.filter(u => u !== v) : [...sel.filter(q => isOwned(q, activeSide) && D[q.k][3]), v]
   else sel = v ? [v] : []
-  if (v && typeof SFX !== 'undefined') SFX.ui('select', { side: activeSide })
+  if (v && typeof SFX !== 'undefined') {
+    SFX.ui('select', { side: activeSide })
+    if (SFX.voice && isOwned(v, activeSide)) SFX.voice(v, 'select', sel.length)
+  }
   hud()
 }
 

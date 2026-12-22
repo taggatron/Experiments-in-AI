@@ -91,7 +91,10 @@ function deployMumakilCargo(mumak, emergency = false) {
     u.facing = mumak.facing
     spawned.push(u)
   })
-  if (typeof SFX !== 'undefined') SFX.mumakil('trumpet', mumak.x, mumak.y)
+  if (typeof SFX !== 'undefined') {
+    SFX.mumakil('trumpet', mumak.x, mumak.y)
+    if (SFX.voice && spawned.length) SFX.voice(spawned[0], 'charge', spawned.length)
+  }
   if (!emergency && activeSide === 'mordor') {
     say('Mûmakil deployed ' + spawned.length + ' Mordor warriors!')
   }
@@ -158,7 +161,8 @@ function mumakDrummerAnchor(u) {
   const flip = Math.cos(u.facing ?? Math.PI) > 0
   const fDir = flip ? -1 : 1
   const topY = u.y + h * .26 + terrainOffset(u) - h
-  return { x: u.x + fDir * w * .095, y: topY + h * .102, topY, w, h, flip, fDir }
+  // Top side of the Mûmakil's neck saddle right behind the painted brow & in front of the howdah!
+  return { x: u.x - fDir * w * .085, y: topY + h * .365, topY, w, h, flip, fDir }
 }
 
 function drawMumakilCargoVisuals(u, cx, topY, w, h) {
@@ -167,14 +171,14 @@ function drawMumakilCargoVisuals(u, cx, topY, w, h) {
   const flip = Math.cos(u.facing ?? Math.PI) > 0
   const fDir = flip ? -1 : 1
 
-  // 1. Haradrim War-Drummer / Oliphaunt Mahout riding the upper watchtower crow's nest!
+  // 1. Haradrim War-Drummer / Oliphaunt Mahout riding atop the Mûmakil's neck saddle!
   if (u.drummerAlive !== false && haradDrummerArt?.naturalWidth) {
-    const dw = w * .195
+    const dw = w * .21
     const dh = dw * haradDrummerArt.height / haradDrummerArt.width
     const beat = Math.sin(t * (u.mumakCharge ? 13.5 : 7.8) + u.id)
     const beatPop = Math.max(0, beat)
-    const dx = cx + fDir * w * .095
-    const dy = topY + h * .148
+    const dx = cx - fDir * w * .085
+    const dy = topY + h * .435
     // Subtle golden war-drum soundwave pulse radiating on each drum downbeat!
     if (beatPop > .68) {
       const rp = (beatPop - .68) / .32
@@ -182,24 +186,22 @@ function drawMumakilCargoVisuals(u, cx, topY, w, h) {
       c.globalAlpha = (1 - rp) * .38
       c.strokeStyle = '#ffcf6a'
       c.lineWidth = 1.8
-      c.beginPath(); c.ellipse(dx, dy - dh * .36, dw * (.52 + rp * .55), dh * (.22 + rp * .24), 0, 0, Math.PI * 2); c.stroke()
+      c.beginPath(); c.ellipse(dx, dy - dh * .42, dw * (.52 + rp * .55), dh * (.22 + rp * .24), 0, 0, Math.PI * 2); c.stroke()
       c.restore()
     }
     c.save()
-    // Clip cleanly along the upper bamboo balcony rail so the drummer stands INSIDE the watchtower!
+    // Subtle grounded neck-saddle shadow beneath the drummer
+    c.fillStyle = 'rgba(18, 10, 6, 0.34)'
+    c.beginPath(); c.ellipse(dx, dy - 1, dw * .42, dh * .11, 0, 0, Math.PI * 2); c.fill()
+    // Clip cleanly above the neck harness so he sits tucked into the crimson saddle cloth!
     c.beginPath()
-    c.rect(dx - dw * .85, topY - dh * .95, dw * 1.7, (dy - (topY - dh * .95)) - 1)
+    c.rect(dx - dw * .85, topY - dh * .9, dw * 1.7, (dy - (topY - dh * .9)) - 1)
     c.clip()
-    c.translate(dx, dy + Math.abs(beat) * 1.4 - dh * .08)
+    c.translate(dx, dy + Math.abs(beat) * 1.2 - dh * .06)
     if (flip) c.scale(-1, 1)
-    c.rotate(beat * .055)
-    paintSprite(c, haradDrummerArt, -dw * .5, -dh * .82, dw, dh)
+    c.rotate(beat * .05)
+    paintSprite(c, haradDrummerArt, -dw * .5, -dh * .86, dw, dh)
     c.restore()
-    // Thin front bamboo balcony crossbar painted over the drummer's lower harness for true 3D depth!
-    c.fillStyle = '#5a4124'
-    c.fillRect(dx - dw * .52, dy - 3.5, dw * 1.04, 4.2)
-    c.fillStyle = '#8b683c'
-    c.fillRect(dx - dw * .52, dy - 3.5, dw * 1.04, 1.4)
   }
 
   // 2. Furious crimson rampage aura when the drummer has been shot and the Mûmakil veers blindly!
@@ -304,7 +306,10 @@ function killMumakilDrummer(mumak, shooter) {
     for (let i = 0; i < 12; i++) spawnSpark(anc.x, anc.y, (Math.random() - .5) * 90, -25 - Math.random() * 65, .42, 1.8)
   }
   triggerMumakilRampage(mumak)
-  if (typeof SFX !== 'undefined') SFX.mumakil('trumpet', mumak.x, mumak.y)
+  if (typeof SFX !== 'undefined') {
+    if (SFX.death) SFX.death({ k: 17, x: anc.x, y: anc.y }, anc.x, anc.y)
+    SFX.mumakil('trumpet', mumak.x, mumak.y)
+  }
   say('DRUMMER SHOT! The blinded Mûmakil veers blindly and tramples nearby troops!')
   cache = ''
   return true
@@ -434,6 +439,7 @@ function shootMumakilDrummer(archers, explicitTarget = null) {
     fired++
   }
   if (fired) {
+    if (typeof SFX !== 'undefined' && SFX.voice && list[0]) SFX.voice(list[0], 'order', fired)
     say(fired + ' archer' + (fired > 1 ? 's' : '') + ' aim high for the Mûmakil drummer!')
     cache = ''
     return true

@@ -753,10 +753,10 @@ function renderUnitIcon(canvas, u, source) {
   const ctx = canvas.getContext('2d')
   const k = u?.k
   const mountedWK = typeof isMountedWitchKing === 'function' && isMountedWitchKing(u)
-  const extent = k === 30 || k === 'eagle' || mountedWK ? .73 : .90
+  const extent = k === 30 || k === 'eagle' || mountedWK || k === 29 ? .70 : .90
   const fit = extent * Math.min(canvas.width / source.naturalWidth, canvas.height / source.naturalHeight)
   const w = fit * source.naturalWidth, h = fit * source.naturalHeight
-  const x = (canvas.width - w) / 2, y = (canvas.height - h) / 2
+  const x = (canvas.width - w) / 2, y = (canvas.height - h) / 2 + (k === 29 ? canvas.height * .06 : 0)
   ctx.clearRect(0, 0, canvas.width, canvas.height)
   if (!u || reducedIconMotion.matches) {
     ctx.drawImage(source, x, y, w, h)

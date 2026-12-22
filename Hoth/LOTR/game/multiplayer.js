@@ -645,7 +645,11 @@
       targetId: v?.id || 0
     })
     mark = { x: p.x, y: p.y, t }
-    if (typeof SFX !== 'undefined') SFX.ui(v && isHostile(sel[0], v) ? 'attack' : 'order', { side: MP.mySide })
+    if (typeof SFX !== 'undefined') {
+      const hostile = !!(v && isHostile(sel[0], v))
+      SFX.ui(hostile ? 'attack' : 'order', { side: MP.mySide })
+      if (SFX.voice && sel[0]) SFX.voice(sel[0], hostile ? 'charge' : 'order', sel.length)
+    }
     return true
   }
 

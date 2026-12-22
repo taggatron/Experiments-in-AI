@@ -374,7 +374,7 @@ function heroAttack(u, target, friends, enemies) {
         spawnSpark(target.x, ty - 14, Math.cos(a) * spd, Math.sin(a) * spd * .5 - 55, 0.36 + Math.random() * .3, 1.8)
       }
     }
-    if (typeof SFX !== 'undefined') SFX.melee('heavy', u.x, u.y)
+    if (typeof SFX !== 'undefined') SFX.melee('heavy', u.x, u.y, u)
   } else if (k === 35 && u.mountedFellbeast) {
     // WITCH-KING OF ANGMAR (MOUNTED ON FELLBEAST): soaring shriek-dive & fiery Morgul cleave from above!
     u.cd = .96
@@ -397,7 +397,7 @@ function heroAttack(u, target, friends, enemies) {
     for (const e of enemies) {
       if (e !== target && e.h > 0 && dist(e, target) <= cleaveR) dealDamage(u, e, dmg * cleaveMul)
     }
-    if (typeof SFX !== 'undefined') SFX.melee(k === 31 || k === 35 ? 'heavy' : 'sword', u.x, u.y)
+    if (typeof SFX !== 'undefined') SFX.melee(k === 31 || k === 35 ? 'heavy' : 'sword', u.x, u.y, u)
   }
 }
 
