@@ -396,8 +396,27 @@ function heroAttack(u, target, friends, enemies) {
       if (e !== target && e.h > 0 && dist(e, target) <= 78) dealDamage(u, e, dmg * .52)
     }
     if (typeof SFX !== 'undefined') SFX.nazgul('strike', u.x, u.y)
+  } else if (k === 31) {
+    // GIMLI: Elaborate 360-degree Dwarven Axe Dance (overhead cleave -> whirlwind spin -> leaping slam finisher!)
+    u.cd = 1.08
+    dealDamage(u, target, dmg)
+    const cleaveR = 76
+    for (const e of enemies) {
+      if (e !== target && e.h > 0 && dist(e, u) <= cleaveR) dealDamage(u, e, dmg * .65)
+    }
+    const startT = u.weaponPose?.start ?? (t - 0.34)
+    const durT = u.weaponPose?.duration ?? 1.14
+    heroFX.push({ type: 'gimliAxeDance', unit: u, x: u.x, y: u.y, angle: u.facing, start: startT, dur: durT, r: 74, color: '#ffbb52' })
+    const ty = target.y + terrainOffset(target)
+    if (typeof spawnSpark === 'function') {
+      for (let i = 0; i < 10; i++) {
+        const a = u.facing + (Math.random() - .5) * 2.2, spd = 55 + Math.random() * 95
+        spawnSpark(target.x, ty - 16, Math.cos(a) * spd, Math.sin(a) * spd * .5 - 45, 0.28 + Math.random() * .22, 1.5)
+      }
+    }
+    if (typeof SFX !== 'undefined') SFX.melee('heavy', u.x, u.y, u)
   } else {
-    // Melee Heroes: Gimli (31), Aragorn (33), Gothmog (34), Witch-king on foot (35), Éomer (42), Éowyn (43) — heavy heroic cleave!
+    // Melee Heroes: Aragorn (33), Gothmog (34), Witch-king on foot (35), Éomer (42), Éowyn (43) — heavy heroic cleave!
     u.cd = k === 33 ? .74 : k === 42 || k === 43 ? .96 : k === 35 ? .82 : .88
     const col = HERO_INFO[k].color
     dealDamage(u, target, dmg)
@@ -407,7 +426,7 @@ function heroAttack(u, target, friends, enemies) {
     for (const e of enemies) {
       if (e !== target && e.h > 0 && dist(e, target) <= cleaveR) dealDamage(u, e, dmg * cleaveMul)
     }
-    if (typeof SFX !== 'undefined') SFX.melee(k === 31 || k === 35 ? 'heavy' : 'sword', u.x, u.y, u)
+    if (typeof SFX !== 'undefined') SFX.melee(k === 35 ? 'heavy' : 'sword', u.x, u.y, u)
   }
 }
 
@@ -1672,6 +1691,106 @@ function drawHeroFX() {
       c.strokeStyle = '#c8a878'
       c.lineWidth = 6 * swFade
       c.beginPath(); c.arc(0, 0, r * 1.05, 0, Math.PI * 2); c.stroke()
+      c.restore()
+    } else if (fx.type === 'gimliAxeDance') {
+      // Gimli's elaborate 3-act tapered forged-steel & warm-bronze 360° Dwarven Axe Dance ribbons!
+      const gu = fx.unit && fx.unit.h > 0 ? fx.unit : null
+      const cx = gu ? gu.x : fx.x
+      const cy = (gu ? gu.y : fx.y) + (gu ? terrainOffset(gu) : 0)
+      const face = gu ? gu.facing : fx.angle
+      const dir = Math.cos(face) < 0 ? -1 : 1
+      const drawTaperedArc = (rad, a0, a1, maxThick, rgb, alpha) => {
+        const segs = 22
+        const ox = [], oy = [], ix = [], iy = []
+        for (let i = 0; i <= segs; i++) {
+          const u = i / segs
+          const ang = a0 + (a1 - a0) * u
+          // Razor-sharp taper at tail (u=0) and tip (u=1), thickest around u=0.72!
+          const w = maxThick * Math.sin(u * Math.PI) * (0.45 + 0.78 * u)
+          const ca = Math.cos(ang), sa = Math.sin(ang)
+          ox.push(ca * (rad + w * 0.35)); oy.push(sa * (rad + w * 0.35))
+          ix.push(ca * (rad - w * 0.65)); iy.push(sa * (rad - w * 0.65))
+        }
+        const g = c.createLinearGradient(
+          Math.cos(a0) * rad, Math.sin(a0) * rad,
+          Math.cos(a1) * rad, Math.sin(a1) * rad
+        )
+        g.addColorStop(0, `rgba(${rgb},0)`)
+        g.addColorStop(0.55, `rgba(${rgb},${(alpha * 0.52).toFixed(3)})`)
+        g.addColorStop(0.88, `rgba(${rgb},${alpha.toFixed(3)})`)
+        g.addColorStop(1, `rgba(${rgb},0)`)
+        c.fillStyle = g
+        c.beginPath()
+        c.moveTo(ox[0], oy[0])
+        for (let i = 1; i <= segs; i++) c.lineTo(ox[i], oy[i])
+        for (let i = segs; i >= 0; i--) c.lineTo(ix[i], iy[i])
+        c.closePath()
+        c.fill()
+      }
+      c.save()
+      c.translate(cx, cy - 8)
+      // Act I (0.16..0.42): Tight, razor-sharp overhead-to-forward steel & amber cleave crescent!
+      if (f >= 0.16 && f <= 0.42) {
+        const q = (f - 0.16) / 0.26
+        const env = Math.sin(q * Math.PI)
+        c.save()
+        c.translate(dir * 10, -14)
+        c.scale(dir, 1)
+        c.rotate(-0.45 + q * 0.95)
+        c.globalCompositeOperation = 'lighter'
+        drawTaperedArc(fx.r * 0.48, -1.65, 0.72, 11.5 * env, '232,162,74', env * 0.66)
+        drawTaperedArc(fx.r * 0.50, -1.25 + q * 0.22, 0.78, 4.8 * env, '236,244,255', env * 0.92)
+        c.restore()
+      }
+      // Act II (0.34..0.70): Sleek tapered 360° horizontal whirlwind double-blade cyclone!
+      if (f >= 0.34 && f <= 0.70) {
+        const q = (f - 0.34) / 0.36
+        const env = Math.sin(q * Math.PI)
+        const spinA = face + q * Math.PI * 2.15
+        const rad = fx.r * (0.62 + 0.12 * Math.sin(q * Math.PI))
+        c.save()
+        c.translate(0, 2)
+        c.scale(1, 0.54)
+        c.rotate(spinA)
+        c.globalCompositeOperation = 'lighter'
+        drawTaperedArc(rad * 0.92, -3.05, 0.35, 13.0 * env, '186,62,38', env * 0.42)
+        drawTaperedArc(rad * 0.99, -2.35, 0.55, 8.8 * env, '244,196,104', env * 0.72)
+        drawTaperedArc(rad * 1.03, -1.35, 0.62, 3.8 * env, '242,248,255', env * 0.95)
+        // Fine tangent spark streaks orbiting the blade wake
+        for (let i = 0; i < 5; i++) {
+          const sa = spinA * 0 + (i * 0.34 - 1.2)
+          const sr = rad * (0.98 + (i % 2) * 0.06)
+          c.strokeStyle = i > 2 ? 'rgba(255,248,218,' + (env * 0.85).toFixed(2) + ')' : 'rgba(255,176,72,' + (env * 0.72).toFixed(2) + ')'
+          c.lineWidth = 1.6
+          c.beginPath()
+          c.moveTo(Math.cos(sa - 0.14) * sr, Math.sin(sa - 0.14) * sr)
+          c.lineTo(Math.cos(sa) * sr, Math.sin(sa) * sr)
+          c.stroke()
+        }
+        c.restore()
+      }
+      // Act III (0.72..0.98): Crushing leaping overhead slam finisher & ground shockwave!
+      if (f >= 0.72) {
+        const q = (f - 0.72) / 0.26
+        const env = Math.sin(Math.min(1, q) * Math.PI)
+        const fadeOut = 1 - q
+        c.save()
+        c.translate(dir * 22, 12)
+        c.globalAlpha = fadeOut * 0.64
+        c.strokeStyle = '#f2bf64'; c.lineWidth = 3.2 * fadeOut
+        c.beginPath(); c.ellipse(0, 0, fx.r * (0.24 + 0.62 * ease(q)), fx.r * 0.32 * (0.24 + 0.62 * ease(q)), 0, 0, Math.PI * 2); c.stroke()
+        c.globalAlpha = fadeOut * 0.38
+        c.strokeStyle = '#dfd0b8'; c.lineWidth = 2.0 * fadeOut
+        c.beginPath(); c.ellipse(0, 0, fx.r * (0.14 + 0.46 * ease(q)), fx.r * 0.23 * (0.14 + 0.46 * ease(q)), 0, 0, Math.PI * 2); c.stroke()
+        // Tapered gleaming steel slam crescent
+        c.translate(dir * -12, -28)
+        c.scale(dir, 1)
+        c.rotate(0.15 + q * 0.65)
+        c.globalCompositeOperation = 'lighter'
+        drawTaperedArc(fx.r * 0.46, -1.45, 0.52, 9.5 * env, '246,198,108', env * 0.68)
+        drawTaperedArc(fx.r * 0.48, -1.15, 0.60, 4.0 * env, '245,250,255', env * 0.94)
+        c.restore()
+      }
       c.restore()
     } else if (fx.type === 'slash') {
       c.save(); c.translate(fx.x, fx.y); c.rotate(fx.angle); c.globalAlpha = fade

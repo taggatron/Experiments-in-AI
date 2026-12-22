@@ -2,7 +2,7 @@
 const MW = 7200, MH = 4000, mx = 420 / MW, my = 240 / MH
 const $ = id => document.getElementById(id)
 const field = $('field'), c = field.getContext('2d', { alpha: false }), m = $('map').getContext('2d', { alpha: false })
-const ASSET_VER = '20261222l'
+const ASSET_VER = '20261222m'
 const img = src => Object.assign(new Image(), { src: typeof embeddedArt === 'undefined' ? (src + (src.includes('?') ? '&' : '?') + 'v=' + ASSET_VER) : embeddedArt[src] })
 const art = Array.from({ length: 47 }, (_, i) => img(i + '.png'))
 const siegeTowerOpenArt = img('45_open.png')
@@ -1553,7 +1553,7 @@ function tick(dt) {
 const swordCycle = { duration: .72, contact: 14 / 23 }
 const pikeCycle = { duration: .80, contact: 14 / 23 }
 const bowCycle = { duration: .90, contact: 16.5 / 23 }
-const weaponCycles = new Map([[39,{duration:1.2,contact:.56}],[41,{duration:1.05,contact:.54}],[26,{duration:.78,contact:.54}],[29,{duration:1.05,contact:.50}],[17,swordCycle],[23,swordCycle],[33,swordCycle],
+const weaponCycles = new Map([[39,{duration:1.2,contact:.56}],[41,{duration:1.05,contact:.54}],[26,{duration:.78,contact:.54}],[29,{duration:1.05,contact:.50}],[31,{duration:1.14,contact:.30}],[17,swordCycle],[23,swordCycle],[33,swordCycle],
   [18,pikeCycle],[24,pikeCycle],[19,bowCycle],[25,bowCycle],[32,{...bowCycle,duration:.64}]])
 
 function attackInRange(u, target, friends, enemies, rate) {
