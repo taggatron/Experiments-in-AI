@@ -820,15 +820,81 @@
 
     airStrike(kind, x, y) {
       const sp = spatial(x, y)
-      if (kind === 'nazgul') {
-        this.nazgul('screech', x, y)
-        noiseBurst(1.15, 760, 1.2, .24 * sp.a, 'bandpass', 0, sp.pan, 'pink', 380)
+      if (kind === 'nazgul' || kind === 'crows') {
+        this.crows(x, y)
       } else {
         // Great Eagles piercing royal falcon cry + rushing wings!
         tone(1780, .50, 'triangle', .18 * sp.a, 1140, S.sfx, 0, sp.pan)
         tone(1520, .40, 'triangle', .14 * sp.a, 980, S.sfx, .28, sp.pan)
         noiseBurst(1.05, 880, 1.3, .22 * sp.a, 'bandpass', 0, sp.pan, 'pink', 420)
       }
+    },
+
+    // Swirling Crebain of Dunland flock: layered hoarse cawing chorus + rapid beating black wings!
+    crows(x, y) {
+      const sp = spatial(x, y)
+      const a = Math.max(0.45, sp.a)
+      // Wing-flutter flurry swoosh across the stereo field
+      noiseBurst(1.35, 760, 1.1, .20 * a, 'bandpass', 0, clamp(sp.pan + 0.25, -0.8, 0.8), 'pink', 380)
+      for (let i = 0; i < 6; i++) {
+        const dt = i * 0.14 + rnd(0, 0.08)
+        const p = clamp(sp.pan + rnd(-0.38, 0.38), -0.82, 0.82)
+        // Harsh nasal raven/crow "KAAAW!" via tight upper-mid formant + rapid throat flutter
+        formantVoice({ f0: rnd(490, 620), fMid: rnd(560, 680), fEnd: rnd(380, 460),
+          dur: rnd(0.18, 0.28), atk: 0.015, vol: rnd(0.14, 0.22) * a, pan: p, delay: dt,
+          f1: [1150, 920], f2: [2280, 1850], f3: [3400, 2900], q: [6.4, 7.0, 6.2],
+          growlFreq: rnd(58, 76), growlDepth: 0.88, drive: 0.95, breath: 0.58, breathKind: 'white',
+          voices: [{ mul: 1, type: 'sawtooth', gain: 0.55 }, { mul: 1.12, type: 'square', gain: 0.24 }] })
+      }
+    },
+
+    // Cold teal-grey Morgul ground-flame eruption: hissing spectral draft + deep cursed rumble!
+    morgulFlame(x, y) {
+      const sp = spatial(x, y)
+      const a = Math.max(0.35, sp.a)
+      tone(58, 1.15, 'sawtooth', .26 * a, 28, S.sfx, 0, sp.pan)
+      noiseBurst(1.25, 340, 1.1, .30 * a, 'lowpass', 0, sp.pan, 'brown', 150)
+      noiseBurst(0.95, 1950, 1.8, .22 * a, 'bandpass', 0.04, sp.pan, 'pink', 780)
+      tone(311.1, 0.72, 'sine', .10 * a, 196, S.sfx, 0.05, sp.pan)
+    },
+
+    // Witch-king Calls the Nine: terrifying unison chorus of 3 staggered Nazgûl screeches + black horn!
+    callTheNine(x, y) {
+      const sp = spatial(x, y)
+      const a = Math.max(0.65, sp.a)
+      tone(65.4, 1.9, 'sawtooth', .24 * a, 58, S.sfx, 0, sp.pan)
+      tone(98.0, 1.75, 'triangle', .18 * a, 88, S.sfx, 0.08, sp.pan)
+      this.nazgul('screech', x, y, a, clamp(sp.pan - 0.35, -0.82, 0.82))
+      setTimeout(() => this.nazgul('nine1', x, y, a * 0.88, clamp(sp.pan + 0.32, -0.82, 0.82)), 190)
+      setTimeout(() => this.nazgul('nine2', x, y, a * 0.82, 0), 390)
+    },
+
+    // Éowyn Decapitates the Fellbeast: razor silver slash + wet crunch + dying beast shriek!
+    decapitate(x, y) {
+      const sp = spatial(x, y)
+      const a = Math.max(0.60, sp.a)
+      noiseBurst(0.18, 3600, 2.2, .32 * a, 'bandpass', 0, sp.pan, 'white', 1100)
+      tone(1980, 0.24, 'sine', .20 * a, 1420, S.sfx, 0, sp.pan)
+      tone(120, 0.34, 'triangle', .34 * a, 38, S.sfx, 0.05, sp.pan)
+      noiseBurst(0.28, 420, 1.0, .30 * a, 'lowpass', 0.06, sp.pan, 'brown', 140)
+      this.nazgul('death', x, y, a * 0.9, sp.pan)
+    },
+
+    // Éowyn drives her sword into the Witch-king's crown-helm mouth -> blinding crack -> IMPLOSION!
+    wkImplosion(x, y) {
+      const sp = spatial(x, y)
+      const a = Math.max(0.68, sp.a)
+      // 1. Sharp metallic thrust into iron visor
+      noiseBurst(0.14, 4200, 2.0, .28 * a, 'bandpass', 0.62, sp.pan, 'white', 1650)
+      tone(1680, 0.36, 'sine', .22 * a, 880, S.sfx, 0.62, sp.pan)
+      // 2. Rising trembling crown-crack light shriek + inward suction
+      tone(220, 1.05, 'sawtooth', .24 * a, 980, S.sfx, 0.72, sp.pan)
+      noiseBurst(1.0, 2600, 3.0, .24 * a, 'bandpass', 0.72, sp.pan, 'pink', 480)
+      // 3. Cataclysmic hollow IMPLOSION boom + shattering crown iron!
+      tone(98, 1.25, 'triangle', .52 * a, 22, S.sfx, 1.82, sp.pan)
+      noiseBurst(1.35, 320, 0.8, .48 * a, 'lowpass', 1.82, sp.pan, 'brown', 80)
+      noiseBurst(0.55, 3800, 2.8, .22 * a, 'bandpass', 1.88, sp.pan, 'white', 1200)
+      this.nazgul('death', x, y, a, sp.pan)
     },
 
     barge(kind, x, y) {

@@ -763,6 +763,16 @@
           }
           break
         }
+        case 'callTheNine': {
+          const wk = _unitMap.get(cmd.heroId)
+          if (wk && wk.h > 0 && isOwned(wk, gs) && wk.k === 35 && typeof callTheNine === 'function') callTheNine(wk)
+          break
+        }
+        case 'decapitate': {
+          const eo = _unitMap.get(cmd.heroId)
+          if (eo && eo.h > 0 && isOwned(eo, gs) && eo.k === 43 && typeof triggerEowynDecapitate === 'function') triggerEowynDecapitate(eo)
+          break
+        }
         case 'towerVolley': {
           const tw = _unitMap.get(cmd.id)
           if (tw && tw.h > 0 && isOwned(tw, gs)) triggerTowerVolley(tw)

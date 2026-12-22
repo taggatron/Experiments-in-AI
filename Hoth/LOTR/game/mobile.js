@@ -45,14 +45,14 @@ function motionArt(k) {
 function paintMotionFrame(ctx, k, phase, x, y, w, h, action = false, silhouette = false) {
   let sheet = motionArt(k)
   if (!sheet?.naturalWidth) {
-    if (!silhouette) paintSprite(ctx, k === 'eagle' ? eagleArt : art[k], x, y, w, h)
+    if (!silhouette) paintSprite(ctx, k === 'eagle' ? eagleArt : k === 'crow' ? crowArt : k === 'orc_fellbeast' ? orcFellbeastArt : art[k], x, y, w, h)
     return
   }
   const combat = weaponCycles.has(k) && k !== 26 && k !== 29
   const frame = action ? 24 + Math.round(clamp(phase, 0, 1) * (combat ? 23 : 11)) : Math.floor((phase - Math.floor(phase)) * 24)
   if (silhouette) sheet = flightShadowSheet(k, sheet)
   const sw = sheet.width / 6, sh = sheet.height / (combat ? 8 : footStride.has(k) ? 6 : 4)
-  const pad = k === 30 || k === '35_fly' || k === 'eagle' || footStride.has(k) ? .30 : .125
+  const pad = k === 30 || k === 'orc_fellbeast' || k === 'crow' || k === '35_fly' || k === 'eagle' || footStride.has(k) ? .30 : .125
   const padX = combat ? .65 : pad
   ctx.drawImage(sheet, frame % 6 * sw, Math.floor(frame / 6) * sh, sw, sh,
     x - w * padX, y - h * pad, w * (1 + 2 * padX), h * (1 + 2 * pad))
@@ -502,9 +502,26 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
   }
 
   // 2. Specialized Beast, Siege, Cavalry, Flying & Ringwraith Animations
+  if (typeof isMountedWitchKing === 'function' && isMountedWitchKing(u) && u.fellbeastGrounded) {
+    // GROUNDED WITCH-KING ATOP HIS PERCHED FELLBEAST (vulnerable to Éowyn's Decapitate!)
+    const gArt = (u.decapitating && typeof witchKingHeadlessArt !== 'undefined' && witchKingHeadlessArt.naturalWidth) ? witchKingHeadlessArt : (typeof witchKingGroundArt !== 'undefined' && witchKingGroundArt.naturalWidth) ? witchKingGroundArt : witchKingFlyArt
+    const breath = 1 + 0.015 * Math.sin(simT * 2.8 + u.id)
+    ctx.translate(0, -h * .12)
+    ctx.scale(1, breath)
+    paintSprite(ctx, gArt, -w / 2, -h * .88, w, h)
+    if (u.flash > .45) drawHitFlashSprite(ctx, gArt, -w / 2, -h * .88, w, h, u.flash)
+    // Eerie teal-grey Morgul halo around the grounded mount + live flaming sword tip!
+    const fp = .82 + .18 * Math.sin(simT * 10 + u.id)
+    ctx.globalAlpha = .42 * fp
+    drawCachedGlow(ctx, 0, -h * .28, w * .38, '#5dd8ca', '#c8fff5')
+    ctx.globalAlpha = .62 * fp
+    drawCachedGlow(ctx, -w * .27, -h * .46, 17 * fp, '#ff6818', '#fff6cc')
+    ctx.restore(); return
+  }
   if (k === 30 || (typeof isMountedWitchKing === 'function' && isMountedWitchKing(u))) {
-    const mk = k === 30 ? 30 : '35_fly'
-    const flight = simT * .91 + u.id * .173
+    const isNine = k === 30 && !!u.isNineNazgul
+    const mk = k === 30 ? (isNine ? 30 : 'orc_fellbeast') : '35_fly'
+    const flight = simT * (isNine ? 1.04 : .91) + u.id * .173
     const lift = Math.cos(flight * Math.PI * 2 - .35)
     ctx.translate(0, -h * .5 + lift * h * .022 + swingF * 6)
     ctx.rotate(Math.sin(simT * 1.75 + u.id) * .032 - swingF * .10)
@@ -514,8 +531,10 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
       paintMotionFrame(ctx, mk, flight, -w / 2, -h / 2, w, h)
       ctx.restore()
     }
-    ctx.globalAlpha = .34 + .18 * Math.sin(simT * 9 + u.id)
-    drawCachedGlow(ctx, 0, -h * .1, w * .34, mk === '35_fly' ? '#ff3842' : '#9b4aff', mk === '35_fly' ? '#ffb088' : '#d8a6ff')
+    ctx.globalAlpha = (isNine ? .46 : .28) + .16 * Math.sin(simT * 9 + u.id)
+    drawCachedGlow(ctx, 0, -h * .1, w * .34,
+      mk === '35_fly' ? '#5ed4c6' : isNine ? '#48c8ba' : '#8a5a32',
+      mk === '35_fly' || isNine ? '#c8fff5' : '#ffb878')
     if (mk === '35_fly') {
       // Live flickering fiery ember glow on the mounted Witch-king's raised flaming Morgul sword!
       const fp = .82 + .18 * Math.sin(simT * 11 + u.id)
@@ -802,11 +821,12 @@ function drawUnitIcons() {
 function bindUnitPreview(button) {
   const icon = button.querySelector('img[data-unit]')
   if (!icon) return
-  const k = icon.dataset.unit === 'eagle' ? 'eagle' : Number(icon.dataset.unit)
-  if (k !== 'eagle' && !D[k]?.[3]) return
+  const k = icon.dataset.unit === 'eagle' ? 'eagle' : icon.dataset.unit === 'crow' ? 'crow' : Number(icon.dataset.unit)
+  if (k !== 'eagle' && k !== 'crow' && !D[k]?.[3]) return
   const wkAlive = k === 35 ? units.find(v => v.k === 35 && v.h > 0) : null
-  const wkFly = k === 35 && typeof witchKingFlyArt !== 'undefined' && witchKingFlyArt.naturalWidth && (!wkAlive || !!wkAlive.mountedFellbeast)
-  const source = k === 'eagle' ? eagleArt : wkFly ? witchKingFlyArt : art[k]
+  const wkFly = k === 35 && typeof witchKingFlyArt !== 'undefined' && witchKingFlyArt.naturalWidth && (!wkAlive || (!!wkAlive.mountedFellbeast && !wkAlive.fellbeastGrounded))
+  const wkGround = k === 35 && typeof witchKingGroundArt !== 'undefined' && witchKingGroundArt.naturalWidth && !!wkAlive?.mountedFellbeast && !!wkAlive?.fellbeastGrounded
+  const source = k === 'eagle' ? eagleArt : k === 'crow' ? (typeof crowArt !== 'undefined' ? crowArt : art[30]) : wkGround ? witchKingGroundArt : wkFly ? witchKingFlyArt : (k === 30 && typeof orcFellbeastArt !== 'undefined' && orcFellbeastArt.naturalWidth) ? orcFellbeastArt : art[k]
   function show() {
     if (reducedIconMotion.matches || !source.naturalWidth || previewCard?.button === button) return
     previewCard?.hide()

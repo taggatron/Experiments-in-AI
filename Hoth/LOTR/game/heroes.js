@@ -67,9 +67,9 @@ const HERO_INFO = {
   35: {
     side: 'mordor', reqLevel: 3, reqBuilding: 0,
     powerName: 'Morgul Doom',
-    powerDesc: 'Shrieking Black Breath vortex + Flail shatter · 240 AoE dmg, 4s terror stun & cursed burning ground',
-    cooldown: 17, range: 310, radius: 170, color: '#ff3842',
-    passive: 'Lord of the Nazgûl · Spawns flying atop a Fellbeast; when his mount falls, descends on foot with a full 2nd health bar (+22% Mordor dmg aura & life-drain)'
+    powerDesc: 'Teal-grey ring of ground flame · 260 AoE dmg, 4s terror stun & cold spectral burning ring · [E] Call the Nine summons 8 Nazgûl to destroy Trebuchets & Watchtowers!',
+    cooldown: 16, range: 320, radius: 175, color: '#6ee7d8',
+    passive: 'Lord of the Nazgûl · [E] Call the Nine lands his Fellbeast & brings Éowyn forth; if defeated, the Nine scatter!'
   },
   36: {
     side: 'gondor', reqLevel: 3, reqBuilding: 0,
@@ -95,9 +95,9 @@ const HERO_INFO = {
   43: {
     side: 'gondor', reqLevel: 4, reqBuilding: 0, notTrainable: true,
     powerName: 'I Am No Man!',
-    powerDesc: 'Shieldmaiden leap & helm-splitting strike · 105 AoE dmg (~270 vs Witch-king, ~195 vs Nazgûl) & 2s stun',
-    cooldown: 22, range: 255, radius: 100, color: '#e8f6ff',
-    passive: 'Bane of the Witch-king (1.85x dmg vs Witch-king of Angmar, 1.55x vs Nazgûl Fellbeasts)'
+    powerDesc: 'Heroic helm-splitting strike · executes the unmounted Witch-king by driving her sword into his helm mouth until he implodes! · [E] Decapitate severs his Fellbeast\'s head!',
+    cooldown: 18, range: 340, radius: 105, color: '#e8f6ff',
+    passive: 'Bane of the Witch-king · Decapitate [E] his grounded Fellbeast, then unleash I Am No Man! [Q] to implode him!'
   }
 }
 
@@ -487,15 +487,23 @@ function castHeroPower(u, rawTarget) {
     }
     if (unitSide(u) === activeSide) say('Gothmog: Age of the Orc — Warhorn Barrage!')
   } else if (u.k === 35) {
-    // WITCH-KING OF ANGMAR: Morgul Doom & Black Breath!
-    heroFX.push({ type: 'morgulVortex', x: tx, y: ty, r: info.radius, ax: u.x, ay: u.y - 26, color: '#ff2b38', start: t, dur: 1.7 })
-    heroFX.push({ type: 'burnZone', x: tx, y: ty, r: info.radius * .84, caster: u, color: '#80ff42', start: t, dur: 4.0, tickAt: t + .5 })
+    // WITCH-KING OF ANGMAR: Morgul Doom — dramatic Teal-Grey Ring of Ground Flame!
+    heroFX.push({ type: 'morgulVortex', x: tx, y: ty, r: info.radius, ax: u.x, ay: u.y - 26, color: '#6ee7d8', start: t, dur: 1.9 })
+    heroFX.push({ type: 'burnZone', x: tx, y: ty, r: info.radius * .92, caster: u, color: '#5fd4c6', start: t, dur: 4.5, tickAt: t + .45 })
+    if (typeof SFX !== 'undefined' && SFX.morgulFlame) SFX.morgulFlame(tx, ty)
+    if (typeof spawnSmokePuff === 'function') {
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * 6.283
+        spawnSmokePuff(tx + Math.cos(a) * info.radius * 0.72, ty + Math.sin(a) * info.radius * 0.38,
+          Math.cos(a) * 18, -28 - Math.random() * 26, 12, 34, 1.05 + Math.random() * .45, 'dark', 0.52)
+      }
+    }
     for (const e of foes) {
       if (dist(e, { x: tx, y: ty }) > info.radius) continue
-      dealDamage(u, e, 240)
+      dealDamage(u, e, 260)
       if (D[e.k][3]) e.stun = Math.max(e.stun || 0, 4.0)
     }
-    if (unitSide(u) === activeSide) say('Witch-king of Angmar: Morgul Doom & Black Breath!')
+    if (unitSide(u) === activeSide) say('Witch-king of Angmar: Teal-grey Morgul Flame erupts across the ground!')
   } else if (u.k === 36) {
     // GANDALF THE WHITE: Word of Power — Blinding Light of Valinor!
     // Massive smiting beam that banishes & shreds Balrog (700 dmg), Nazgûl Fellbeasts (520 dmg) & Witch-king (420 dmg)!
@@ -599,7 +607,14 @@ function castHeroPower(u, rawTarget) {
     u.chargeReady = true
     if (unitSide(u) === activeSide) say('Éomer: Forth Eorlingas! Ride for ruin and the world\'s ending!')
   } else if (u.k === 43) {
-    // ÉOWYN: I AM NO MAN! Shieldmaiden leap & Witch-king strike (balanced against Mordor hordes)!
+    // ÉOWYN: I AM NO MAN! If the unmounted Witch-king is within execution reach (<=520px), launch cinematic helm-mouth sword execution & implosion!
+    const wk = units.find(v => v.k === 35 && v.h > 0 && !v.mountedFellbeast && !v._wkExecuting)
+    if (wk && dist(u, wk) <= 520) {
+      triggerEowynExecution(u, wk)
+      cache = ''
+      return true
+    }
+    // Normal Shieldmaiden leap & strike
     const dest = openGround[tile({ x: tx, y: ty })] ? { x: tx, y: ty } : accessible({ x: tx, y: ty })
     heroFX.push({ type: 'dash', ax: u.x, ay: u.y, bx: dest.x, by: dest.y, color: '#e8f6ff', start: t, dur: .38 })
     u.x = dest.x; u.y = dest.y; u.goal = null; u.chargeReady = false
@@ -609,7 +624,6 @@ function castHeroPower(u, rawTarget) {
       if (dist(u, e) > info.radius) continue
       const isWK = e.k === 35, isFell = e.k === 30
       if (isWK) hitWK = true
-      // Scaled cleanly with dealDamage's 1.85x vs Witch-king (146*1.85 ~ 270) & 1.55x vs Nazgûl (126*1.55 ~ 195)!
       const raw = isWK ? 146 : isFell ? 126 : 105
       dealDamage(u, e, raw)
       if (D[e.k][3]) e.stun = Math.max(e.stun || 0, isWK || isFell ? 2.0 : 1.4)
@@ -621,16 +635,256 @@ function castHeroPower(u, rawTarget) {
   return true
 }
 
+// ---- WITCH-KING [E] CALL THE NINE & ÉOWYN [E] DECAPITATE / [Q] EXECUTION ----
+function callNineReady(wk) {
+  if (!wk || wk.k !== 35 || wk.h <= 0) return 999
+  return Math.ceil(Math.max(0, (wk.callNineCd || 0) - t))
+}
+
+function dismissTheNine() {
+  let removed = 0
+  for (let i = 0; i < units.length; i++) {
+    const nz = units[i]
+    if (nz.k === 30 && nz.isNineNazgul && nz.h > 0) {
+      nz.h = 0; nz._burnedToAsh = true; nz._countedDead = true
+      removed++
+      heroFX.push({ type: 'wraithFade', x: nz.x, y: nz.y - 38, r: 62, start: t, dur: 0.95 })
+      if (typeof spawnSmokePuff === 'function') {
+        for (let k = 0; k < 6; k++) spawnSmokePuff(nz.x + (Math.random() - .5) * 30, nz.y - 38, (Math.random() - .5) * 34, -36 - Math.random() * 25, 10, 30, 0.95, 'dark', 0.65)
+      }
+    }
+  }
+  if (removed > 0) {
+    if (typeof SFX !== 'undefined') SFX.nazgul('death', cam.x, cam.y)
+    say('With the Witch-king defeated, the remaining ' + removed + ' Nazgûl scatter into the shadows!')
+  }
+}
+
+function callTheNine(wk) {
+  if (!wk || wk.k !== 35 || wk.h <= 0) return false
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    MP.sendCommand({ type: 'callTheNine', heroId: wk.id }); return true
+  }
+  if (callNineReady(wk) > 0) {
+    if (unitSide(wk) === activeSide) say('Call the Nine ready in ' + callNineReady(wk) + 's')
+    return false
+  }
+  wk.callNineCd = t + 50
+  // 1. Ground the Witch-king's own Fellbeast right on accessible Pelennor ground!
+  if (wk.mountedFellbeast) {
+    wk.fellbeastGrounded = true
+    const land = accessibleWestBank({ x: clamp(wk.x, 120, MW - 120), y: clamp(wk.y, 120, MH - 120) })
+    wk.x = land.x; wk.y = land.y; wk.goal = null
+    wk.dismountAnim = { start: t, dur: 0.65, fromLift: 68 }
+  }
+  // 2. Dramatic teal-grey summoning ring under the Witch-king
+  heroFX.push({ type: 'morgulVortex', x: wk.x, y: wk.y, r: 220, ax: wk.x, ay: wk.y - 80, color: '#6ee7d8', start: t, dur: 2.2 })
+  heroFX.push({ type: 'burnZone', x: wk.x, y: wk.y, r: 175, caster: wk, color: '#5fd4c6', start: t, dur: 4.5, tickAt: t + .6 })
+
+  // 3. Summon 8 hooded Ringwraith Fellbeasts (together with WK = THE NINE!) in a wide menacing arc hunting Trebuchets & Watchtowers!
+  const activeNine = units.filter(v => v.k === 30 && v.isNineNazgul && v.h > 0).length
+  const spawnNeed = Math.max(0, 8 - activeNine)
+  const siegeTargets = units.filter(v => !v.enemy && v.h > 0 && (v.k === 38 || v.k === 2))
+  for (let i = 0; i < spawnNeed; i++) {
+    const ang = (i / Math.max(1, spawnNeed)) * Math.PI * 2 + 0.35
+    const rDist = 205 + (i % 2) * 42
+    const px = clamp(wk.x + Math.cos(ang) * rDist, 90, MW - 90)
+    const py = clamp(wk.y + Math.sin(ang) * rDist * 0.68, 90, MH - 90)
+    const nz = add(30, px, py)
+    nz.isNineNazgul = true
+    nz.h = 440
+    nz.facing = Math.PI
+    nz.target = siegeTargets.length ? siegeTargets[i % siegeTargets.length] : null
+    if (nz.target) nz.goal = { x: nz.target.x, y: nz.target.y }
+    heroFX.push({ type: 'wraithFade', x: px, y: py - 32, r: 64, start: t, dur: 0.95 })
+  }
+
+  // 4. Ensure Éowyn appears on the battlefield to face him!
+  let eowyn = units.find(v => v.k === 43 && v.h > 0)
+  if (!eowyn) {
+    const spawnAng = Math.atan2(MT.y - wk.y, MT.x - wk.x)
+    const desired = { x: clamp(wk.x + Math.cos(spawnAng) * 260, 140, MW - 140), y: clamp(wk.y + Math.sin(spawnAng) * 185, 140, MH - 140) }
+    const ep = accessibleWestBank(desired)
+    eowyn = add(43, ep.x, ep.y)
+    eowyn.facing = Math.atan2(wk.y - ep.y, wk.x - ep.x)
+    eowyn.chargeReady = true
+    heroFX.push({ type: 'ring', x: ep.x, y: ep.y, r: 155, color: '#e8f6ff', start: t, dur: 1.45 })
+    heroFX.push({ type: 'forceWave', x: ep.x, y: ep.y, r: 120, color: '#ffd154', start: t, dur: 1.1 })
+  }
+  if (typeof SFX !== 'undefined') {
+    if (SFX.callTheNine) SFX.callTheNine(wk.x, wk.y)
+    else SFX.nazgul('screech', wk.x, wk.y)
+  }
+  say('THE NINE ARE CALLED! 8 Ringwraiths hunt Gondor Trebuchets & Watchtowers — the Witch-king lands, and Éowyn rides forth to face him!')
+  cache = ''
+  return true
+}
+
+function tickNineNazgul() {
+  const wkAlive = units.some(v => v.k === 35 && v.h > 0)
+  if (!wkAlive) {
+    if (units.some(v => v.k === 30 && v.isNineNazgul && v.h > 0)) dismissTheNine()
+    return
+  }
+  let trebs = null, towers = null
+  for (let i = 0; i < units.length; i++) {
+    const nz = units[i]
+    if (nz.k !== 30 || !nz.isNineNazgul || nz.h <= 0) continue
+    if (nz.target && nz.target.h > 0 && (nz.target.k === 38 || nz.target.k === 2)) continue
+    if (!trebs) trebs = units.filter(v => !v.enemy && v.h > 0 && v.k === 38)
+    if (!towers) towers = units.filter(v => !v.enemy && v.h > 0 && v.k === 2)
+    const pool = trebs.length ? trebs : towers
+    if (pool.length) {
+      const tgt = nearest(nz, pool, 6500)
+      if (tgt) { nz.target = tgt; nz.goal = null }
+    }
+  }
+}
+
+function triggerEowynDecapitate(eowyn) {
+  if (!eowyn || eowyn.k !== 43 || eowyn.h <= 0) return false
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    MP.sendCommand({ type: 'decapitate', heroId: eowyn.id }); return true
+  }
+  const wk = units.find(v => v.k === 35 && v.h > 0 && v.mountedFellbeast)
+  if (!wk) {
+    say('No mounted Witch-king Fellbeast to decapitate!')
+    return false
+  }
+  if (!wk.fellbeastGrounded && dist(eowyn, wk) > 460) {
+    say('Wait for the Witch-king to land his Fellbeast (Call the Nine) or move closer!')
+    return false
+  }
+  if (dist(eowyn, wk) <= 460) {
+    return performEowynDecapitation(eowyn, wk)
+  }
+  // Far away on Pelennor? Auto-gallop toward the grounded Witch-king and decapitate on arrival!
+  eowyn.decapApproachId = wk.id
+  eowyn.target = wk
+  eowyn.goal = { x: wk.x, y: wk.y }
+  say('Éowyn charges forward to decapitate the Witch-king\'s Fellbeast!')
+  return true
+}
+
+function performEowynDecapitation(eowyn, wk) {
+  if (!eowyn || !wk || !wk.mountedFellbeast) return false
+  eowyn.decapApproachId = null
+  const ang = Math.atan2(wk.y - eowyn.y, wk.x - eowyn.x)
+  const standPt = accessibleWestBank({ x: clamp(wk.x - Math.cos(ang) * 92, 90, MW - 90), y: clamp(wk.y - Math.sin(ang) * 52, 90, MH - 90) })
+  heroFX.push({ type: 'dash', ax: eowyn.x, ay: eowyn.y, bx: standPt.x, by: standPt.y, color: '#e8f6ff', start: t, dur: 0.35 })
+  eowyn.x = standPt.x; eowyn.y = standPt.y; eowyn.facing = Math.atan2(wk.y - standPt.y, wk.x - standPt.x)
+  eowyn.goal = null; eowyn.swingTime = t; eowyn.powerCd = 0 // Immediately unlock I Am No Man! execution!
+  wk.decapitating = true; wk.fellbeastGrounded = true; wk.stun = 2.4; wk.goal = null; wk.target = null
+
+  const flipWK = Math.cos(wk.facing ?? Math.PI) > 0
+  const headX = wk.x + (flipWK ? 56 : -56)
+  const headY = wk.y + terrainOffset(wk) - 24
+  heroFX.push({ type: 'decapSeq', wkId: wk.id, x: headX, y: headY, groundY: wk.y + terrainOffset(wk) + 12, dir: flipWK ? 1 : -1, start: t, dur: 1.55 })
+  if (typeof spawnSpark === 'function') {
+    for (let i = 0; i < 18; i++) spawnSpark(headX, headY, (Math.random() - .5) * 140, -35 - Math.random() * 95, 0.45 + Math.random() * .3, 2.0)
+  }
+  if (typeof spawnSmokePuff === 'function') {
+    for (let i = 0; i < 8; i++) spawnSmokePuff(headX + (Math.random() - .5) * 24, headY, (Math.random() - .5) * 35, -24 - Math.random() * 30, 12, 30, 0.95, 'dark', 0.68)
+  }
+  if (typeof SFX !== 'undefined') {
+    if (SFX.decapitate) SFX.decapitate(wk.x, wk.y)
+    else SFX.nazgul('death', wk.x, wk.y)
+  }
+  say('DECAPITATED! Éowyn severs the Fellbeast\'s head! Unleash [Q] I AM NO MAN! to finish the Witch-king!')
+  cache = ''
+  return true
+}
+
+function triggerEowynExecution(eowyn, wk) {
+  if (!eowyn || !wk || wk._wkExecuting || wk.h <= 0) return false
+  wk._wkExecuting = true
+  wk.mountedFellbeast = false; wk.fellbeastGrounded = false; wk.decapitating = false
+  wk.stun = 3.2; wk.goal = null; wk.target = null; wk.flash = 1
+  eowyn.stun = 0; eowyn.goal = null; eowyn.target = null; eowyn.powerCd = 20; eowyn.powerTime = t; eowyn.swingTime = t
+  const midX = (wk.x + eowyn.x) * 0.5, midY = (wk.y + eowyn.y) * 0.5
+  const exPos = accessibleWestBank({ x: clamp(wk.x - 86, 90, MW - 90), y: clamp(wk.y + 8, 90, MH - 90) })
+  heroFX.push({ type: 'dash', ax: eowyn.x, ay: eowyn.y, bx: exPos.x, by: exPos.y, color: '#fff8d4', start: t, dur: 0.34 })
+  eowyn.x = exPos.x; eowyn.y = exPos.y; eowyn.facing = 0
+  wk.facing = Math.PI
+  heroFX.push({
+    type: 'wkExecution', wkId: wk.id, eowynId: eowyn.id,
+    x: wk.x - 32, y: wk.y + terrainOffset(wk) - 42,
+    groundY: wk.y + terrainOffset(wk) + 8,
+    midX, midY, start: t, dur: 2.85, imploded: false
+  })
+  if (typeof SFX !== 'undefined') {
+    if (SFX.wkImplosion) SFX.wkImplosion(wk.x, wk.y)
+    else SFX.nazgul('death', wk.x, wk.y)
+  }
+  say('"NO LIVING MAN MAY HINDER ME!" Éowyn drives her blade into the Witch-king\'s crown-helm!')
+  cache = ''
+  return true
+}
+
+function tickEowynDuels() {
+  for (let i = 0; i < units.length; i++) {
+    const eo = units[i]
+    if (eo.k !== 43 || eo.h <= 0 || !eo.decapApproachId) continue
+    const wk = units.find(v => v.id === eo.decapApproachId && v.h > 0 && v.mountedFellbeast)
+    if (!wk) { eo.decapApproachId = null; continue }
+    if (dist(eo, wk) <= 210) {
+      performEowynDecapitation(eo, wk)
+    } else {
+      eo.goal = { x: wk.x, y: wk.y }
+    }
+  }
+}
+
 function tickHeroFX() {
+  tickNineNazgul()
+  tickEowynDuels()
   for (let i = heroFX.length - 1; i >= 0; i--) {
     const fx = heroFX[i]
+    const age = t - fx.start
     if (fx.type === 'burnZone' && t >= fx.tickAt) {
       fx.tickAt += .5
       for (const e of units) {
-        if (e.h > 0 && !e.enemy && e.k !== 8 && dist(e, fx) <= fx.r) dealDamage(fx.caster || { enemy: true }, e, 16)
+        if (e.h > 0 && !e.enemy && e.k !== 8 && dist(e, fx) <= fx.r) dealDamage(fx.caster || { enemy: true }, e, 19)
       }
     }
-    if (t - fx.start >= fx.dur) heroFX.splice(i, 1)
+    // Complete decapitation transition: drop headless mount, stand WK on foot!
+    if (fx.type === 'decapSeq' && !fx.doneDrop && age >= 0.48) {
+      fx.doneDrop = true
+      const wk = units.find(v => v.id === fx.wkId && v.h > 0)
+      if (wk) {
+        wk.mountedFellbeast = false; wk.fellbeastGrounded = false; wk.decapitating = false
+        wk.decapitatedMount = true
+        wk.h = Math.round(maxHp(wk) * 0.85)
+        wk.dismountAnim = { start: t, dur: 0.42, fromLift: 18 }
+        heroFX.push({ type: 'ring', x: wk.x, y: wk.y, r: 120, color: '#6ee7d8', start: t, dur: 0.85 })
+      }
+    }
+    // Trigger the violent IMPLOSION kill at f=0.66 of wkExecution!
+    if (fx.type === 'wkExecution' && !fx.imploded && age >= fx.dur * 0.66) {
+      fx.imploded = true
+      const wk = units.find(v => v.id === fx.wkId)
+      if (wk) {
+        wk._burnedToAsh = true; wk._wkExecuting = false
+        wk.h = 0
+      }
+      heroFX.push({ type: 'morgulVortex', x: fx.x + 28, y: fx.groundY, r: 215, ax: fx.x + 28, ay: fx.y - 40, color: '#7ff2e2', start: t, dur: 1.5 })
+      if (typeof spawnSmokePuff === 'function') {
+        for (let k = 0; k < 16; k++) {
+          const a = (k / 16) * 6.283, sp = 35 + Math.random() * 80
+          spawnSmokePuff(fx.x + 20, fx.y, Math.cos(a) * sp, Math.sin(a) * sp * 0.5 - 40, 14, 42, 1.35, 'dark', 0.72)
+        }
+      }
+      if (typeof spawnSpark === 'function') {
+        for (let k = 0; k < 28; k++) {
+          const a = Math.random() * 6.283, sp = 70 + Math.random() * 190
+          spawnSpark(fx.x + 20, fx.y - 12, Math.cos(a) * sp, Math.sin(a) * sp * 0.6 - 50, 0.55 + Math.random() * 0.4, 2.2)
+        }
+      }
+      dismissTheNine()
+      say('THE WITCH-KING OF ANGMAR IS VANQUISHED!')
+      cache = ''
+    }
+    if (age >= fx.dur) heroFX.splice(i, 1)
   }
 }
 
@@ -720,8 +974,8 @@ function drawHeroFX() {
   const vr = typeof viewRect !== 'undefined' ? viewRect : null
   c.save()
   for (const fx of heroFX) {
-    if (vr && fx.x !== undefined && fx.y !== undefined) {
-      const pad = (fx.r || 120) + 120
+    if (vr && fx.x !== undefined && fx.y !== undefined && fx.type !== 'wkExecution') {
+      const pad = (fx.r || 120) + 180
       if (fx.x + pad < vr.x0 || fx.x - pad > vr.x1 || fx.y + pad < vr.y0 || fx.y - pad > vr.y1) continue
     }
     const f = clamp((t - fx.start) / fx.dur, 0, 1), fade = 1 - f
@@ -738,14 +992,90 @@ function drawHeroFX() {
       c.globalAlpha = fade * .42; glow(fx.x, fx.y, r * 1.15, fx.color)
       c.globalAlpha = fade * .88; c.strokeStyle = fx.color; c.lineWidth = 4 * fade
       c.beginPath(); c.ellipse(fx.x, fx.y, r, r * .56, 0, 0, Math.PI * 2); c.stroke()
+    } else if (fx.type === 'wraithFade') {
+      // Painterly cold teal-grey mist wisp for summoning/scattering Ringwraiths (no harsh white rings!)
+      c.save()
+      const rNow = fx.r * (0.45 + 0.85 * ease(f))
+      const g = c.createRadialGradient(fx.x, fx.y, rNow * 0.12, fx.x, fx.y, rNow)
+      g.addColorStop(0, 'rgba(130, 198, 194, 0.36)')
+      g.addColorStop(0.55, 'rgba(58, 96, 98, 0.30)')
+      g.addColorStop(1, 'rgba(20, 32, 34, 0)')
+      c.globalAlpha = fade * 0.9
+      c.fillStyle = g
+      c.beginPath(); c.ellipse(fx.x, fx.y, rNow * 1.15, rNow * 0.68, 0, 0, Math.PI * 2); c.fill()
+      c.globalAlpha = fade * 0.55
+      c.strokeStyle = '#6ab8b2'; c.lineWidth = 2.0 * fade
+      c.beginPath(); c.ellipse(fx.x, fx.y + 8, rNow * 0.72, rNow * 0.38, 0, 0, Math.PI * 2); c.stroke()
+      c.restore()
     } else if (fx.type === 'burnZone') {
-      const pulse = .65 + .35 * Math.sin(t * 11)
-      c.globalAlpha = clamp(fade * 2.2, 0, 1) * .30; glow(fx.x, fx.y, fx.r, fx.color)
-      for (let i = 0; i < 10; i++) {
-        const a = i * 1.9 + t * 1.3, d = fx.r * (.22 + .65 * ((i * .31) % 1))
-        c.globalAlpha = clamp(fade * 2.2, 0, 1) * .68
-        glow(fx.x + Math.cos(a) * d, fx.y + Math.sin(a) * d * .55 - 4 * pulse, 13 + 5 * pulse, i % 2 ? '#6aff52' : '#ff5824')
+      // PAINTERLY, SMOKY, ORGANIC TEAL-GREY RING OF GROUND FLAME!
+      c.save()
+      const env = clamp(fade * 2.4, 0, 1) * clamp((t - fx.start) / 0.25, 0, 1)
+      const ry = fx.r * 0.54
+      // 1. Charred cold-slate scorch floor band
+      c.globalAlpha = env * 0.52
+      c.strokeStyle = '#182426'; c.lineWidth = 30
+      c.beginPath(); c.ellipse(fx.x, fx.y, fx.r * 0.94, ry * 0.94, 0, 0, Math.PI * 2); c.stroke()
+      // 2. Soft diffused teal-grey ground ember wash (NOT additive white!)
+      c.globalAlpha = env * 0.38
+      c.strokeStyle = '#4e8a88'; c.lineWidth = 18
+      c.beginPath(); c.ellipse(fx.x, fx.y, fx.r * 0.94, ry * 0.94, 0, 0, Math.PI * 2); c.stroke()
+      c.globalAlpha = env * 0.45
+      c.strokeStyle = '#6ec2b8'; c.lineWidth = 5.5
+      c.beginPath(); c.ellipse(fx.x, fx.y, fx.r * 0.94, ry * 0.94, 0, 0, Math.PI * 2); c.stroke()
+      // 3. Organic curved swirling teal-grey ground flame wisps (back-to-front sorted by y!)
+      const flames = 36
+      const pts = []
+      for (let i = 0; i < flames; i++) {
+        const a = (i / flames) * 6.283 + Math.sin(t * 1.4 + i * 0.7) * 0.03
+        const radJit = 0.91 + 0.07 * Math.sin(i * 3.7 + t * 1.8)
+        pts.push({ i, a, px: fx.x + Math.cos(a) * fx.r * radJit, py: fx.y + Math.sin(a) * ry * radJit })
       }
+      pts.sort((u, v) => u.py - v.py)
+      for (let idx = 0; idx < pts.length; idx++) {
+        const { i, px, py } = pts[idx]
+        const wave = Math.sin(t * 7.2 + i * 1.9)
+        const flick = 0.72 + 0.28 * Math.sin(t * 11 + i * 2.7)
+        const fh = (24 + (i % 4) * 9) * flick * env
+        const fw = (14 + (i % 3) * 4) * env
+        const lean = wave * 7 + Math.cos(i * 1.3 + t * 3.5) * 4
+        // Soft smoky charcoal-teal outer plume
+        c.globalAlpha = env * 0.56
+        const fg = c.createLinearGradient(px, py + 4, px + lean, py - fh * 1.25)
+        fg.addColorStop(0, 'rgba(34, 62, 64, 0.85)')
+        fg.addColorStop(0.38, 'rgba(72, 138, 136, 0.78)')
+        fg.addColorStop(0.75, 'rgba(116, 152, 152, 0.45)')
+        fg.addColorStop(1, 'rgba(92, 108, 110, 0)')
+        c.fillStyle = fg
+        c.beginPath()
+        c.moveTo(px - fw, py + 5)
+        c.bezierCurveTo(px - fw * 0.9, py - fh * 0.45, px + lean * 0.4 - fw * 0.2, py - fh * 0.92, px + lean, py - fh * 1.35)
+        c.bezierCurveTo(px + lean * 0.7 + fw * 0.45, py - fh * 0.72, px + fw * 0.85, py - fh * 0.35, px + fw, py + 5)
+        c.closePath(); c.fill()
+        // Delicate translucent cold seafoam-teal inner lick
+        c.globalAlpha = env * 0.62
+        const ig = c.createLinearGradient(px, py + 2, px + lean * 0.7, py - fh * 0.85)
+        ig.addColorStop(0, 'rgba(182, 238, 230, 0.82)')
+        ig.addColorStop(0.45, 'rgba(74, 194, 180, 0.72)')
+        ig.addColorStop(1, 'rgba(72, 118, 120, 0)')
+        c.fillStyle = ig
+        c.beginPath()
+        c.moveTo(px - fw * 0.56, py + 2)
+        c.bezierCurveTo(px - fw * 0.45, py - fh * 0.38, px + lean * 0.35, py - fh * 0.72, px + lean * 0.72, py - fh * 0.92)
+        c.bezierCurveTo(px + fw * 0.42, py - fh * 0.44, px + fw * 0.48, py - fh * 0.20, px + fw * 0.56, py + 2)
+        c.closePath(); c.fill()
+      }
+      // Subtle floating pale teal-grey ash embers rising gently
+      c.fillStyle = '#a8e6dc'
+      for (let ei = 0; ei < 14; ei++) {
+        const ep = (t * 0.65 + ei * 0.23) % 1
+        const ea = ei * 1.7 + Math.sin(t * 2 + ei) * 0.15
+        const ex = fx.x + Math.cos(ea) * fx.r * 0.92
+        const ey = fx.y + Math.sin(ea) * ry * 0.92 - ep * 64
+        c.globalAlpha = env * (1 - ep) * 0.68
+        c.beginPath(); c.arc(ex, ey, 1.8 * (1 - ep * 0.4), 0, Math.PI * 2); c.fill()
+      }
+      c.restore()
     } else if (fx.type === 'oathbreakers') {
       // Spectral Army of the Dead charge using the exact animated 5-warrior Oathbreaker sprite (k=44, motion_44.webp)!
       c.save()
@@ -822,16 +1152,188 @@ function drawHeroFX() {
       }
       c.restore()
     } else if (fx.type === 'morgulVortex') {
-      // Witch-king crimson & toxic-Morgul green Black Breath storm!
-      c.globalAlpha = fade * .6; c.strokeStyle = '#ff3630'; c.lineWidth = 3.6
-      c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.x, fx.y - 12); c.stroke()
-      for (let ring = 0; ring < 3; ring++) {
-        const rf = (f * 2 + ring * .33) % 1, r = fx.r * (1 - rf * .62)
-        c.globalAlpha = fade * (1 - rf) * .88
-        c.strokeStyle = ring % 2 ? '#78ff3c' : '#ff2e2e'; c.lineWidth = 4
-        c.beginPath(); c.ellipse(fx.x, fx.y - rf * 20, r, r * .52, 0, 0, Math.PI * 2); c.stroke()
+      // Morgul Doom eruption wave: deep cold-ash radial wash, rotating etched teal-grey rings & billowing spectral bolt (flames rendered cleanly by burnZone!)
+      c.save()
+      const spread = ease(Math.min(1, f * 1.6))
+      const rNow = fx.r * (0.20 + 0.80 * spread)
+      // 1. Deep dark-slate & teal-grey ground shadow mist
+      c.globalAlpha = fade * 0.62
+      const rg = c.createRadialGradient(fx.x, fx.y, rNow * 0.14, fx.x, fx.y, rNow * 1.12)
+      rg.addColorStop(0, 'rgba(18, 30, 32, 0.72)')
+      rg.addColorStop(0.62, 'rgba(46, 98, 96, 0.42)')
+      rg.addColorStop(0.88, 'rgba(104, 134, 134, 0.24)')
+      rg.addColorStop(1, 'rgba(18, 28, 30, 0)')
+      c.fillStyle = rg
+      c.beginPath(); c.ellipse(fx.x, fx.y, rNow * 1.12, rNow * 0.60, 0, 0, Math.PI * 2); c.fill()
+      // 2. Spectral teal strike beam from Witch-king
+      if (f < 0.42 && fx.ax !== undefined) {
+        const bf = 1 - f / 0.42
+        c.globalAlpha = bf * 0.72; c.strokeStyle = '#5eb8ae'; c.lineWidth = 5 * bf
+        c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.x, fx.y - 12); c.stroke()
+        c.globalAlpha = bf * 0.85; c.strokeStyle = '#c8f0ea'; c.lineWidth = 2 * bf
+        c.beginPath(); c.moveTo(fx.ax, fx.ay); c.lineTo(fx.x, fx.y - 12); c.stroke()
       }
-      c.globalAlpha = fade * .36; glow(fx.x, fx.y, fx.r, '#ff2626')
+      // 3. Expanding etched cold teal-grey shockwave rings
+      for (let ring = 0; ring < 3; ring++) {
+        const rf = clamp(f * 1.35 - ring * 0.16, 0, 1)
+        const rr = fx.r * (0.16 + 0.86 * ease(rf))
+        c.globalAlpha = (1 - rf) * fade * 0.72
+        c.strokeStyle = ring === 0 ? '#a8dcd6' : ring === 1 ? '#4d9c96' : '#586d70'
+        c.lineWidth = (4.5 - ring * 1.2) * (1 - rf * 0.3)
+        c.setLineDash(ring === 1 ? [10, 6] : [])
+        c.beginPath(); c.ellipse(fx.x, fx.y, rr, rr * 0.54, 0, 0, Math.PI * 2); c.stroke()
+      }
+      c.setLineDash([])
+      c.restore()
+    } else if (fx.type === 'decapSeq') {
+      // ÉOWYN DECAPITATING THE FELLBEAST: razor silver slash + tumbling severed Fellbeast head!
+      c.save()
+      if (f < 0.32) {
+        const sf = f / 0.32
+        c.globalAlpha = (1 - sf) * 0.95
+        c.strokeStyle = '#ffffff'; c.lineWidth = 10 * (1 - sf * 0.5)
+        c.beginPath(); c.arc(fx.x, fx.y, 78 * (0.6 + 0.6 * sf), -2.2, 0.8); c.stroke()
+        c.strokeStyle = '#7ef2e4'; c.lineWidth = 4 * (1 - sf * 0.4)
+        c.beginPath(); c.arc(fx.x, fx.y, 82 * (0.6 + 0.6 * sf), -2.0, 0.6); c.stroke()
+      }
+      // Flying spinning severed Fellbeast head bouncing onto Pelennor grass!
+      const hImg = typeof fellbeastHeadArt !== 'undefined' && fellbeastHeadArt.naturalWidth ? fellbeastHeadArt : null
+      if (hImg) {
+        const tf = clamp(f * 1.15, 0, 1)
+        const grav = 380
+        const hx = fx.x + fx.dir * tf * 138
+        const hy0 = fx.y - tf * 165 + 0.5 * grav * tf * tf
+        const hy = Math.min(fx.groundY, hy0)
+        const landed = hy0 >= fx.groundY
+        const rot = landed ? fx.dir * 2.1 : fx.dir * tf * 9.2
+        c.save()
+        c.globalAlpha = f > 0.78 ? clamp((1 - f) / 0.22, 0, 1) : 1
+        c.translate(hx, hy)
+        c.rotate(rot)
+        const hw = 48, hh = hw * hImg.height / hImg.width
+        c.drawImage(hImg, -hw * 0.5, -hh * 0.5, hw, hh)
+        c.restore()
+      }
+      c.restore()
+    } else if (fx.type === 'wkExecution') {
+      // CINEMATIC "I AM NO MAN!" DUEL: Éowyn drives her gleaming sword into the Witch-king's crown-helm mouth -> IMPLOSION!
+      c.save()
+      const cx = fx.x, cy = fx.y
+      const eImg = (typeof eowynFootArt !== 'undefined' && eowynFootArt.naturalWidth) ? eowynFootArt : art[43]
+      const wkImg = art[35]
+      // Dramatic dark spotlight vignette around the duelists
+      const vigA = f < 0.14 ? f / 0.14 : f > 0.85 ? (1 - f) / 0.15 : 1
+      const vg = c.createRadialGradient(cx, cy - 20, 48, cx, cy - 20, 320)
+      vg.addColorStop(0, 'rgba(14, 24, 28, 0.22)')
+      vg.addColorStop(0.65, 'rgba(10, 14, 18, 0.64)')
+      vg.addColorStop(1, 'rgba(10, 14, 18, 0)')
+      c.globalAlpha = vigA * 0.92
+      c.fillStyle = vg
+      c.beginPath(); c.arc(cx, cy - 20, 320, 0, Math.PI * 2); c.fill()
+
+      // Subtle teal-grey burning ground circle beneath the pair
+      c.globalAlpha = vigA * 0.62
+      c.strokeStyle = '#6ee7d8'; c.lineWidth = 3.5
+      c.beginPath(); c.ellipse(cx, fx.groundY, 155, 76, 0, 0, Math.PI * 2); c.stroke()
+
+      // Phase timing: 0..0.24 standoff, 0.24..0.48 sword thrust into mouth, 0.48..0.66 crown cracking/suction, 0.66..1.0 IMPLOSION!
+      const thrustP = clamp((f - 0.20) / 0.26, 0, 1)
+      const tremble = f > 0.42 && f < 0.67 ? Math.sin(t * 78) * 6 * (f - 0.42) / 0.25 : 0
+      const implodeS = f < 0.66 ? 1 : Math.max(0.01, Math.pow(1 - (f - 0.66) / 0.22, 2))
+      const wkAlpha = f < 0.66 ? 1 : clamp(1 - (f - 0.66) / 0.22, 0, 1)
+      const eoAlpha = vigA
+
+      // Witch-king (standing tall on the right, crown-helm mouth exposed!)
+      if (wkImg?.naturalWidth && wkAlpha > 0.02) {
+        c.save()
+        c.translate(cx + 58 + tremble, fx.groundY - 4)
+        c.scale(implodeS, implodeS)
+        c.globalAlpha = wkAlpha
+        const ww = 162, wh = ww * wkImg.height / wkImg.width
+        c.drawImage(wkImg, -ww * 0.5, -wh, ww, wh)
+        // Focused teal-silver radiance bursting OUT of the open dark helmet mouth & eye-slits (keeping sword tip clearly legible!)
+        if (f >= 0.36 && f < 0.72) {
+          const glowI = clamp((f - 0.36) / 0.22, 0, 1)
+          const mx = 0, my = -wh * 0.77
+          c.save()
+          // Subtle soft halo behind rays so the iron crown & sword stay razor legible
+          const mg = c.createRadialGradient(mx, my, 2, mx, my, 36 + glowI * 48)
+          mg.addColorStop(0, 'rgba(220, 255, 248, 0.92)')
+          mg.addColorStop(0.32, 'rgba(78, 198, 186, 0.68)')
+          mg.addColorStop(0.68, 'rgba(62, 102, 104, 0.22)')
+          mg.addColorStop(1, 'rgba(20, 32, 34, 0)')
+          c.fillStyle = mg; c.globalAlpha = glowI * 0.92
+          c.beginPath(); c.arc(mx, my, 36 + glowI * 48, 0, Math.PI * 2); c.fill()
+          // Razor-crisp pale teal & silver rays shooting from visor cracks
+          for (let ri = 0; ri < 8; ri++) {
+            const ra = (ri / 8) * 6.283 + f * 1.4
+            const rl = 22 + glowI * 68 * (ri % 2 ? 1.1 : 0.72)
+            c.strokeStyle = ri % 2 ? '#e6fff9' : '#64cabf'
+            c.lineWidth = 2.4 * glowI
+            c.beginPath(); c.moveTo(mx + Math.cos(ra) * 6, my + Math.sin(ra) * 6); c.lineTo(mx + Math.cos(ra) * rl, my + Math.sin(ra) * rl); c.stroke()
+          }
+          c.restore()
+        }
+        c.restore()
+      }
+
+      // Éowyn on foot lunging forward-right so her silver sword plunges RIGHT INTO the Witch-king's helmet mouth!
+      if (eImg?.naturalWidth && eoAlpha > 0.02) {
+        c.save()
+        const lungeX = cx - 108 + ease(thrustP) * 76
+        const lungeY = fx.groundY + 10 - ease(thrustP) * 32
+        c.translate(lungeX, lungeY)
+        c.globalAlpha = eoAlpha
+        const ew = 166, eh = ew * eImg.height / eImg.width
+        c.drawImage(eImg, -ew * 0.5, -eh, ew, eh)
+        c.restore()
+      }
+
+      // Inward-pulling implosion vortex lines (0.48..0.67) + blinding core implosion ring (0.66..1.0)!
+      const mxW = cx + 56, myW = fx.groundY - 128
+      if (f >= 0.46 && f < 0.68) {
+        const sf = (f - 0.46) / 0.22
+        c.save(); c.globalCompositeOperation = 'lighter'
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * 6.283 + sf * 3.0
+          const r1 = 145 * (1 - sf * 0.85), r2 = r1 * 0.55
+          c.globalAlpha = sf * 0.85; c.strokeStyle = i % 2 ? '#d6fff6' : '#58d4c6'; c.lineWidth = 2.6
+          c.beginPath(); c.moveTo(mxW + Math.cos(a) * r1, myW + Math.sin(a) * r1 * 0.72)
+          c.lineTo(mxW + Math.cos(a) * r2, myW + Math.sin(a) * r2 * 0.72); c.stroke()
+        }
+        c.restore()
+      }
+      if (f >= 0.66) {
+        const inf = (f - 0.66) / 0.34
+        c.save(); c.globalCompositeOperation = 'lighter'
+        c.globalAlpha = (1 - inf) * 0.95
+        glow(mxW, myW, 48 + (1 - inf) * 145, '#e6fff9')
+        c.strokeStyle = '#6ee7d8'; c.lineWidth = 10 * (1 - inf)
+        c.beginPath(); c.arc(mxW, myW, 18 + ease(inf) * 175, 0, Math.PI * 2); c.stroke()
+        // Flying dark iron crown shards!
+        c.globalCompositeOperation = 'source-over'
+        c.fillStyle = '#252c30'; c.strokeStyle = '#92b8b8'; c.lineWidth = 1.2
+        for (let si = 0; si < 9; si++) {
+          const a = (si / 9) * 6.283 + 0.4
+          const distS = ease(inf) * (95 + (si % 3) * 45)
+          const sx = mxW + Math.cos(a) * distS, sy = myW + Math.sin(a) * distS * 0.75 + inf * inf * 65
+          c.save(); c.translate(sx, sy); c.rotate(inf * 9 + si)
+          c.beginPath(); c.moveTo(-7, -3); c.lineTo(8, 0); c.lineTo(-4, 5); c.closePath(); c.fill(); c.stroke(); c.restore()
+        }
+        c.restore()
+      }
+
+      // Dramatic golden movie quote caption
+      if (f < 0.76) {
+        const qa = f < 0.12 ? f / 0.12 : f > 0.62 ? (0.76 - f) / 0.14 : 1
+        c.save(); c.globalAlpha = qa
+        c.font = 'bold 20px Georgia'; c.textAlign = 'center'
+        c.lineWidth = 5; c.strokeStyle = '#10181a'; c.fillStyle = '#fff1be'
+        const line = f < 0.36 ? '“NO LIVING MAN MAY HINDER ME!”' : '“I AM NO MAN!”'
+        c.strokeText(line, cx, fx.groundY - 238); c.fillText(line, cx, fx.groundY - 238)
+        c.restore()
+      }
+      c.restore()
     } else if (fx.type === 'dash') {
       c.globalAlpha = fade * .8; c.strokeStyle = fx.color; c.lineWidth = 14 * fade; c.lineCap = 'round'
       c.beginPath(); c.moveTo(fx.ax, fx.ay - 16); c.lineTo(fx.bx, fx.by - 16); c.stroke()

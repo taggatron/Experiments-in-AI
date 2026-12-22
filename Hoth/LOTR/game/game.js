@@ -7,6 +7,12 @@ const art = Array.from({ length: 47 }, (_, i) => img(i + '.png'))
 const siegeTowerOpenArt = img('45_open.png')
 const chasmFrontRimArt = img('chasm_front_rim.png')
 const witchKingFlyArt = img('35_fly.png')
+const witchKingGroundArt = img('35_grounded.png')
+const witchKingHeadlessArt = img('35_grounded_headless.png')
+const fellbeastHeadArt = img('fellbeast_head.png')
+const orcFellbeastArt = img('orc_fellbeast.png')
+const crowArt = img('crow.png')
+const eowynFootArt = img('eowyn_foot.png')
 const eagleArt = img('eagle.png'), wagonArt = img('wagon.png'), gondorWagonMotion = img('motion_wagon.webp'), mordorWagonArt = img('mordor_wagon.png'), mordorWagonMotion = img('motion_mordor_wagon.webp'), corsairArt = img('corsair.png'), ironIconArt = img('iron-ingot.png')
 
 // Unit & Building Database D[k]:
@@ -47,7 +53,7 @@ const D = [
   ['Mordor Ballista',       86,  240, 28, 395, 58, 150, 75, 10],   // 27
   ['Mûmakil',              156,  920, 31,  88, 52, 290, 135, 14],  // 28 (Troop Transport!)
   ['Grond (Battering Ram)',158, 1280, 24,  76, 68, 340, 175, 16],  // 29 (4.5x vs Buildings/Gate!)
-  ['Nazgûl Fellbeast',     126,  360, 114, 155, 32, 210, 95, 11],  // 30 (Flying Ringwraith!)
+  ['Orc Fellbeast',        126,  360, 114, 155, 32, 210, 95, 11],  // 30 (Orc-ridden Fellbeast from Aerie; hooded Nine via Witch-king!)
   // Heroes (31..35)
   ['Gimli',                 48,  600, 52,  58, 52, 240, 100, 10],  // 31 Good Lv2 (+Barracks)
   ['Legolas',               46,  470, 68, 365, 44, 250, 105, 10],  // 32 Good Lv2 (+Archery)
@@ -85,9 +91,9 @@ const isEngineer = u => !!u && (u.k === 16 || u.k === 22)
 const isHero = u => !!u && HERO_TYPES.has(u.k)
 const isInvulnerable = u => !!u && u.k === 44
 const isMountedWitchKing = u => !!u && u.k === 35 && !!u.mountedFellbeast
-const isFlying = u => !!u && (u.k === 30 || isMountedWitchKing(u))
-const unitDrawW = u => !u ? 0 : isMountedWitchKing(u) ? 134 : (u.k === 2 && u.wallTowerSlotId) ? 96 : D[u.k][1]
-const unitDrawArt = u => !u ? null : (isMountedWitchKing(u) && witchKingFlyArt.naturalWidth) ? witchKingFlyArt : (u.k === 26 && u.trollVar > 0 && typeof trollVarArt !== 'undefined' && trollVarArt[u.trollVar]?.naturalWidth) ? trollVarArt[u.trollVar] : art[u.k]
+const isFlying = u => !!u && (u.k === 30 || (isMountedWitchKing(u) && !u.fellbeastGrounded))
+const unitDrawW = u => !u ? 0 : isMountedWitchKing(u) ? (u.fellbeastGrounded ? 156 : 134) : (u.k === 2 && u.wallTowerSlotId) ? 96 : D[u.k][1]
+const unitDrawArt = u => !u ? null : (isMountedWitchKing(u) && u.fellbeastGrounded && witchKingGroundArt.naturalWidth) ? (u.decapitating && witchKingHeadlessArt.naturalWidth ? witchKingHeadlessArt : witchKingGroundArt) : (isMountedWitchKing(u) && witchKingFlyArt.naturalWidth) ? witchKingFlyArt : (u.k === 30 && !u.isNineNazgul && orcFellbeastArt.naturalWidth) ? orcFellbeastArt : (u.k === 26 && u.trollVar > 0 && typeof trollVarArt !== 'undefined' && trollVarArt[u.trollVar]?.naturalWidth) ? trollVarArt[u.trollVar] : art[u.k]
 const unitSide = u => !u ? 'neutral' : u.k === 8 ? 'neutral' : u.enemy ? 'mordor' : 'gondor'
 const isOwned = (u, side = activeSide) => !!u && unitSide(u) === side
 const isHostile = (a, b) => !!a && !!b && a.k !== 8 && b.k !== 8 && a.enemy !== b.enemy
@@ -962,7 +968,7 @@ function tickQueues(dt) {
 
 function dismountWitchKing(u, srcX, srcY) {
   if (!u || u.k !== 35 || !u.mountedFellbeast) return false
-  u.mountedFellbeast = false
+  u.mountedFellbeast = false; u.fellbeastGrounded = false; u.decapitating = false
   u.h = maxHp(u) // Fresh SECOND FULL HEALTH BAR on the ground!
   u.flash = 1
   u.fireBurn = null; u.stun = 0; u.fear = 0; u.ragdoll = null; u.weaponPose = null
@@ -1009,6 +1015,8 @@ function dealDamage(attacker, target, rawAmt, options) {
   // Riders of Rohan (20) & Éomer (42) deal 1.35x vs Archers & Siege Ballistas + Lance Charge burst!
   if ((ak === 20 || ak === 42) && (tk === 25 || tk === 27 || tk === 19 || tk === 21)) amt *= 1.35
   if (CAVALRY_TYPES.has(ak) && attacker.chargeReady) { amt *= 1.38; attacker.chargeReady = false }
+  // The Nine Nazgûl (summoned by Witch-king's Call the Nine) shatter Gondor Trebuchets & Watchtowers effortlessly!
+  if (ak === 30 && attacker?.isNineNazgul && (tk === 38 || tk === 2)) amt *= 2.4
   // Éowyn (43) — Bane of the Witch-king ("I am no man!"): 1.85x vs Witch-king & 1.55x vs Nazgûl Fellbeasts!
   if (ak === 43 && tk === 35) amt *= 1.85
   if (ak === 43 && tk === 30) amt *= 1.55
@@ -1449,6 +1457,7 @@ function tick(dt) {
     const u = units[i]
     if (u.h <= 0 && u.k !== 8 && !u._countedDead && !u._boarded) {
       if (u.k === 35 && u.mountedFellbeast && dismountWitchKing(u, u._lastHit?.x, u._lastHit?.y)) continue
+      if (u.k === 35 && typeof dismissTheNine === 'function') dismissTheNine()
       u._countedDead = true
       if (u.k === 28 && u.cargo?.length && typeof deployMumakilCargo === 'function') {
         deployMumakilCargo(u, true)
@@ -2852,6 +2861,12 @@ function shadow(u) {
     c.beginPath(); c.ellipse(u.x - w * .12, u.y + elOff + w * .18, w * .34, w * .15, 0, 0, Math.PI * 2); c.fill()
     return
   }
+  if (u._wkExecuting || (k === 43 && typeof heroFX !== 'undefined' && heroFX.some(fx => fx.type === 'wkExecution' && fx.eowynId === u.id))) return
+  if (isMountedWitchKing(u) && u.fellbeastGrounded) {
+    c.save(); c.fillStyle = 'rgba(18, 22, 18, 0.34)'
+    c.beginPath(); c.ellipse(u.x, u.y + terrainOffset(u) + 8, w * .44, w * .18, 0, 0, Math.PI * 2); c.fill()
+    c.restore(); return
+  }
   if (!isFlying(u) && !shadows[k]) {
     const b = document.createElement('canvas'); b.width = a.width; b.height = a.height
     const g = b.getContext('2d'); g.drawImage(a, 0, 0)
@@ -2859,6 +2874,7 @@ function shadow(u) {
     shadows[k] = b
   }
   const h = w * a.height / a.width
+  if (u._wkExecuting || (k === 43 && typeof heroFX !== 'undefined' && heroFX.some(fx => fx.type === 'wkExecution' && fx.eowynId === u.id))) return
   const dismountDrop = u.dismountAnim ? u.dismountAnim.fromLift * Math.pow(1 - clamp((t - u.dismountAnim.start) / u.dismountAnim.dur, 0, 1), 2) : 0
   const flyLift = isFlying(u) ? 72 + Math.sin(t * 3.4 + u.id) * 10 : dismountDrop
   c.save()
@@ -2871,7 +2887,7 @@ function shadow(u) {
   }
   const flip = (D[k][3] && (u.enemy ? Math.cos(u.facing) > 0 : Math.cos(u.facing) < 0)) || (k === 38 && Math.cos(u.facing || 0) < 0)
   if (flip) c.scale(-1, 1)
-  if (isFlying(u)) paintMotionFrame(c, isMountedWitchKing(u) ? '35_fly' : k, t * .91 + u.id * .173, -w / 2, -h, w, h, false, true)
+  if (isFlying(u)) paintMotionFrame(c, isMountedWitchKing(u) ? '35_fly' : (u.isNineNazgul ? 30 : 'orc_fellbeast'), t * .91 + u.id * .173, -w / 2, -h, w, h, false, true)
   else paintSprite(c, shadows[k], -w / 2, -h, w, h)
   c.restore()
 }
@@ -2910,6 +2926,7 @@ function sprite(u) {
     if (u.fireBurn && typeof drawFireOverlay === 'function') drawFireOverlay(c, u.x, u.y + terrainOffset(u) + 12, 92, 128, u.fireBurn, u.id)
     return
   }
+  if (u._wkExecuting || (k === 43 && typeof heroFX !== 'undefined' && heroFX.some(fx => fx.type === 'wkExecution' && fx.eowynId === u.id))) return
   const dismountDrop = u.dismountAnim ? u.dismountAnim.fromLift * Math.pow(1 - clamp((t - u.dismountAnim.start) / u.dismountAnim.dur, 0, 1), 2) : 0
   const flyLift = isFlying(u) ? 72 + Math.sin(t * 3.4 + u.id) * 10 : dismountDrop
   if (u.ragdoll && typeof drawArticulatedRagdoll === 'function') {
@@ -3481,7 +3498,7 @@ function choosePass() {
   if (paused) return
   const reason = airReady(activeSide); if (reason) return say(reason)
   tour = null; setBox(false); mode = mode === 'strafe' ? '' : 'strafe'
-  if (mode) say(activeSide === 'mordor' ? 'Choose target corridor for Nazgûl Fellbeast Raid' : 'Choose target corridor for Great Eagles strafing run')
+  if (mode) say(activeSide === 'mordor' ? 'Choose target corridor for Flock of Crows attack' : 'Choose target corridor for Great Eagles strafing run')
 }
 $('support').onclick = choosePass
 for (const mId of ['mordor', 'gondor', 'versus']) {
@@ -3560,8 +3577,8 @@ function hud() {
   supBtn.hidden = !hasAirBld
   if (!hasAirBld && mode === 'strafe') mode = ''
   if (hasAirBld) {
-    const cd = airCooldown(side), craft = dark ? 'Nazgûl Raid' : 'Great Eagles'
-    const iconSrc = (dark ? art[30] : eagleArt).src
+    const cd = airCooldown(side), craft = dark ? 'Flock of Crows' : 'Great Eagles'
+    const iconSrc = (dark ? crowArt : eagleArt).src
     const supIcon = $('supportIcon')
     if (supIcon && supIcon.getAttribute('src') !== iconSrc) supIcon.src = iconSrc
     supBtn.classList.toggle('active', mode === 'strafe')
@@ -3635,7 +3652,7 @@ function hud() {
   const allInvuln = sel.length > 0 && sel.every(isInvulnerable)
   const total = sel.reduce((a, v) => a + (isInvulnerable(v) ? 0 : maxHp(v)), 0), hp = Math.ceil(sel.reduce((a, v) => a + (isInvulnerable(v) ? 0 : v.h), 0))
   const sameKind = sel.length > 1 && sel.every(v => v.k === k)
-  put('name', sel.length > 1 ? (sameKind ? sel.length + ' ' + D[k][0] + (k === 44 ? ' Clusters' : 's') : sel.length + ' units') : u ? (u.k === 1 && u.archSlotId ? 'Level ' + (u.archLvl || 2) + ' Archway Gate' : isMountedWitchKing(u) ? 'Witch-king (Fellbeast)' : D[k][0]) : 'No selection')
+  put('name', sel.length > 1 ? (sameKind ? sel.length + ' ' + D[k][0] + (k === 44 ? ' Clusters' : 's') : sel.length + ' units') : u ? (u.k === 1 && u.archSlotId ? 'Level ' + (u.archLvl || 2) + ' Archway Gate' : u.k === 30 && u.isNineNazgul ? 'Nazgûl of the Nine' : isMountedWitchKing(u) ? (u.fellbeastGrounded ? 'Witch-king (Grounded Mount)' : 'Witch-king (Fellbeast)') : D[k][0]) : 'No selection')
   put('side', !u ? (activeSide === 'mordor' ? 'Armies of Sauron' : 'Gondor & Rohan') : u.enemy ? 'Armies of Sauron' : k === 8 ? 'Resources' : 'Gondor & Rohan')
   $('hp').style.width = allInvuln ? '100%' : (total ? 100 * hp / total : 0) + '%'
   $('hp').style.background = allInvuln ? '#42ff9e' : (sel.length === 1 && isMountedWitchKing(u)) ? '#c848ff' : '#67ca98'
@@ -3679,7 +3696,8 @@ function hud() {
   const goodSig = [3, 4, 5, 6, 7].map(gk => hasGoodBuilding(gk) ? 1 : 0).join('')
   const heroSig = [31, 32, 33, 34, 35, 36, 41, 42, 43, 44].map(hk => units.some(v => v.k === hk && v.h > 0) ? 1 : 0).join('') + (eco.gondor.rohirrimSummoned ? 'R' : '0') + (eco.gondor.blackShipsTriggered ? 'B' : eco.gondor.baseLevel >= 5 ? String(Math.floor(t)) : '0') + (typeof blackShip !== 'undefined' && blackShip ? (blackShip.moored ? 'M' : blackShip.revealed ? 'R' : 'S') : '')
   const pCd = u && isHero(u) ? heroReady(u) : 0
-  const cargoSig = u?.k === 28 ? ((u.cargo?.length || 0) * 100 + (u.drummerAlive === false ? 5 : 0) + (u.mumakRampage ? 3 : 0) + (u.mumakCharge ? 99 : (typeof mumakChargeReady === 'function' ? mumakChargeReady(u) : 0))) : (u?.k === 19 || u?.k === 32) ? (typeof snipeDrummerReady === 'function' ? snipeDrummerReady(u) : 0) : u?.k === 26 ? ((u.grondId ? 1000 : 0) + (trollWideSwingReady(u) * 10) + (u.wideSwingPose ? 9 : 0)) : u?.k === 29 ? (grondAttachedCount(u) * 10) : u?.k === 45 ? ((u.siegeCrew?.length || 0) * 10 + (u.dockedWallId ? 1 : 0)) : u?.k === 35 ? (u.mountedFellbeast ? 2 : 1) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0) + (typeof adjacentOpenArchSlot === 'function' && adjacentOpenArchSlot(u.wallSlotId) ? 1000 : 0)) : u?.mountedWallId ? 99 : 0
+  const wkStateRef = units.find(v => v.k === 35 && v.h > 0)
+  const cargoSig = u?.k === 28 ? ((u.cargo?.length || 0) * 100 + (u.drummerAlive === false ? 5 : 0) + (u.mumakRampage ? 3 : 0) + (u.mumakCharge ? 99 : (typeof mumakChargeReady === 'function' ? mumakChargeReady(u) : 0))) : (u?.k === 19 || u?.k === 32) ? (typeof snipeDrummerReady === 'function' ? snipeDrummerReady(u) : 0) : u?.k === 26 ? ((u.grondId ? 1000 : 0) + (trollWideSwingReady(u) * 10) + (u.wideSwingPose ? 9 : 0)) : u?.k === 29 ? (grondAttachedCount(u) * 10) : u?.k === 45 ? ((u.siegeCrew?.length || 0) * 10 + (u.dockedWallId ? 1 : 0)) : u?.k === 35 ? ((u.mountedFellbeast ? (u.fellbeastGrounded ? 3 : 2) : 1) + ((typeof callNineReady === 'function' ? callNineReady(u) : 0) * 10)) : u?.k === 43 ? (wkStateRef ? (wkStateRef.mountedFellbeast ? (wkStateRef.fellbeastGrounded ? 3 : 2) : 4) : 1) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0) + (typeof adjacentOpenArchSlot === 'function' && adjacentOpenArchSlot(u.wallSlotId) ? 1000 : 0)) : u?.mountedWallId ? 99 : 0
   const twSig = (u?.k === 2 || u?.k === 14) ? (u.rapidUntil > t ? 'A' : (u.rapidCd || 0) > t ? Math.ceil(u.rapidCd - t) : 'R') : ''
   const rallySig = (u && isProducer(u) && u.rally) ? (u.rally.x + ',' + u.rally.y + ',' + (u.rally.targetId || 0)) : ''
   const formSig = (eco[side].formation || 'line') + ':' + (sel.some(v => D[v.k][3] && !isEngineer(v) && !isHero(v) && isOwned(v, side)) ? 1 : 0) + ':' + (sel.find(v => isHero(v) && isOwned(v, side))?.id || 0)
@@ -3827,10 +3845,10 @@ function hud() {
       btn('<img alt="" src="' + mordorWagonArt.src + '">War Tribute<span>Earn gold</span>', openTrade, 'Commission Mordor supply trains & Corsair lake tribute routes', 'card')
       addUpgradeAndHeroCards(btn, u, 'mordor')
     }
-    // ---- NAZGÛL AERIE (k=11) ----
+    // ---- NAZGÛL AERIE (k=11): trains Orc-ridden Fellbeasts & launches Flock of Crows air attack! ----
     if (k === 11 && !u.build) {
-      btn('<img alt="" data-unit="30" src="' + art[30].src + '">Nazgûl Fellbeast<span>◉ ' + D[30][6] + ' &nbsp; ◈ ' + D[30][7] + '</span>', () => train(30, u, 'mordor'), UNIT_DESC[30], 'card')
-      btn('<span class="badge">Air</span><img alt="" data-unit="30" src="' + art[30].src + '">Fellbeast Raid<span>◉ 240 &nbsp; ◈ 95</span>', choosePass, 'Call winged Nazgûl terror strafing pass (32s cooldown)', 'card' + (mode === 'strafe' ? ' active' : ''))
+      btn('<img alt="" data-unit="30" src="' + orcFellbeastArt.src + '">Orc Fellbeast<span>◉ ' + D[30][6] + ' &nbsp; ◈ ' + D[30][7] + '</span>', () => train(30, u, 'mordor'), 'Flying Fellbeast ridden by an armored Mordor Orc warrior (hooded Ringwraiths are summoned by Witch-king\'s Call the Nine!)', 'card')
+      btn('<span class="badge">Air</span><img alt="" data-unit="crow" src="' + crowArt.src + '">Flock of Crows<span>◉ 240 &nbsp; ◈ 95</span>', choosePass, 'Unleash a swirling black storm of Crebain crows across the battlefield (32s cooldown)', 'card' + (mode === 'strafe' ? ' active' : ''))
       btn('<img alt="" src="' + corsairArt.src + '">Black Sails<span>Earn gold</span>', openTrade, 'Commission Corsair lake tribute routes', 'card')
     }
     // ---- ORC WAR PITS (k=12) ----
@@ -3930,11 +3948,33 @@ function hud() {
         btn('Release Trolls', () => releaseGrondTrolls(u), 'Unhitch all ' + nt + ' Battle Trolls from GROND\'s tow chains')
       }
     }
-    // ---- HERO SPECIAL POWER CARD [Q] ----
+    // ---- HERO SPECIAL POWER CARD [Q] (+ Witch-king [E] Call the Nine & Éowyn [E] Decapitate!) ----
     const selHero = sel.find(v => isHero(v) && isOwned(v, side))
     if (selHero && typeof HERO_INFO !== 'undefined') {
       const hk = selHero.k, info = HERO_INFO[hk], cd = heroReady(selHero)
-      btn('<span class="badge">[Q] Power</span><img alt="" data-unit="' + hk + '" src="' + art[hk].src + '">' + info.powerName + '<span>' + (cd ? 'Ready ' + cd + 's' : 'READY · Click / Q') + '</span>', () => triggerHeroPowerMode(selHero), info.powerDesc, 'card power' + (mode === 'power' ? ' active' : ''), cd > 0)
+      const wkFoot = hk === 43 ? units.find(v => v.k === 35 && v.h > 0 && !v.mountedFellbeast) : null
+      const qLabel = wkFoot ? 'I Am No Man! (Execute)' : info.powerName
+      const qSub = wkFoot && !cd ? 'EXECUTE WK · Q' : (cd ? 'Ready ' + cd + 's' : 'READY · Click / Q')
+      btn('<span class="badge">[Q] Power</span><img alt="" data-unit="' + hk + '" src="' + (hk === 43 && eowynFootArt.naturalWidth ? eowynFootArt.src : art[hk].src) + '">' + qLabel + '<span>' + qSub + '</span>', () => {
+        if (wkFoot && dist(selHero, wkFoot) <= 520) castHeroPower(selHero, wkFoot)
+        else triggerHeroPowerMode(selHero)
+      }, info.powerDesc, 'card power' + (mode === 'power' || wkFoot ? ' active' : ''), cd > 0)
+      if (hk === 35 && typeof callTheNine === 'function') {
+        const nCd = callNineReady(selHero)
+        btn('<span class="badge">[E] Nine</span><img alt="" src="' + art[30].src + '">Call the Nine<span>' + (nCd ? 'Ready ' + nCd + 's' : 'READY · E') + '</span>',
+          () => callTheNine(selHero),
+          'Summon 8 hooded Ringwraiths to hunt Gondor Trebuchets & Watchtowers! Lands the Witch-king\'s Fellbeast and brings Éowyn onto the battlefield.',
+          'card power' + (nCd > 0 ? ' locked' : ''), nCd > 0)
+      }
+      if (hk === 43 && typeof triggerEowynDecapitate === 'function') {
+        const wkMnt = units.find(v => v.k === 35 && v.h > 0 && v.mountedFellbeast)
+        if (wkMnt) {
+          btn('<span class="badge">[E] Duel</span><img alt="" src="' + fellbeastHeadArt.src + '">Decapitate<span>' + (wkMnt.fellbeastGrounded ? 'STRIKE NOW · E' : 'Charge · E') + '</span>',
+            () => triggerEowynDecapitate(selHero),
+            'Sever the head of the Witch-king\'s Fellbeast, exposing him on foot for I Am No Man! [Q]!',
+            'card power' + (wkMnt.fellbeastGrounded ? ' active' : ''))
+        }
+      }
     }
     // ---- GONDOR ARCHER & LEGOLAS: SNIPE MÛMAKIL DRUMMER ([Q] Archers / [E] Legolas) ----
     if (side === 'gondor' && typeof shootMumakilDrummer === 'function') {
@@ -5592,6 +5632,10 @@ onkeydown = e => {
     for (const wl of sel.filter(u => u.k === 37 && isOwned(u, activeSide) && !u.build)) { dismountWallArchers(wl, 0); cache = '' }
     const leg = sel.filter(u => u.k === 32 && isOwned(u, 'gondor') && u.h > 0)
     if (leg.length && typeof shootMumakilDrummer === 'function') shootMumakilDrummer(leg)
+    const wkSel = sel.find(u => u.k === 35 && isOwned(u, activeSide) && u.h > 0)
+    if (wkSel && typeof callTheNine === 'function') callTheNine(wkSel)
+    const eoSel = sel.find(u => u.k === 43 && isOwned(u, activeSide) && u.h > 0)
+    if (eoSel && typeof triggerEowynDecapitate === 'function') triggerEowynDecapitate(eoSel)
   }
   if (e.code === 'KeyR' && !e.repeat && !paused) {
     const mm = sel.find(u => u.k === 28 && isOwned(u, activeSide))

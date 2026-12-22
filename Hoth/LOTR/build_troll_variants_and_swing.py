@@ -123,36 +123,32 @@ def apply_mask(img: Image.Image, m: np.ndarray) -> Image.Image:
     return Image.fromarray(np.uint8(np.clip(arr, 0, 255)), 'RGBA')
 
 
-def inpaint_horizontal(img: Image.Image, hole_mask: np.ndarray) -> Image.Image:
-    """Cleanly heal the narrow diagonal club strip on the chest/belly by blending nearest unmasked left/right pixels."""
+def inpaint_interior_holes(img: Image.Image, hole_mask: np.ndarray, orig_alpha: np.ndarray) -> Image.Image:
+    """Cleanly heal the narrow interior chest/belly strip strictly between solid left & right body neighbors
+    (ZERO one-sided vertical stripe smearing onto legs, hips, or open background!)."""
     arr = np.asarray(img, dtype=np.float32).copy()
     h, w, _ = arr.shape
-    solid = (hole_mask < 0.25) & (arr[:, :, 3] > 180)
+    solid = (hole_mask < 0.20) & (orig_alpha > 200) & (arr[:, :, 3] > 200)
+    fill_targets = (hole_mask >= 0.16) & (orig_alpha > 190)
     out = arr.copy()
-    ys, xs = np.where(hole_mask >= 0.25)
-    # Row-wise scan for crisp speed & natural horizontal muscle/armor continuity
+    ys, xs = np.where(fill_targets)
     for y in np.unique(ys):
         row_xs = xs[ys == y]
         valid = np.where(solid[y])[0]
         if valid.size == 0:
             continue
         for x in row_xs:
-            # Find nearest valid pixel left and right
+            # ONLY heal pixels strictly inside the torso between solid left AND right pixels (never stretch into open air!)
             left_idx = valid[valid < x]
             right_idx = valid[valid > x]
             if left_idx.size and right_idx.size:
                 lx, rx = left_idx[-1], right_idx[0]
-                if rx - lx > 44:
-                    continue
-                t = (x - lx) / max(1, rx - lx)
-                fill = arr[y, lx, :3] * (1.0 - t) + arr[y, rx, :3] * t
-                w_h = min(1.0, hole_mask[y, x] * 1.15)
-                out[y, x, :3] = arr[y, x, :3] * (1.0 - w_h) + fill * w_h
-                out[y, x, 3] = max(out[y, x, 3], 255.0 * w_h)
-            elif left_idx.size and (x - left_idx[-1]) <= 18:
-                out[y, x, :3] = arr[y, left_idx[-1], :3]
-            elif right_idx.size and (right_idx[0] - x) <= 18:
-                out[y, x, :3] = arr[y, right_idx[0], :3]
+                if rx - lx <= 68:
+                    t = (x - lx) / max(1, rx - lx)
+                    fill = arr[y, lx, :3] * (1.0 - t) + arr[y, rx, :3] * t
+                    w_h = min(1.0, max(0.0, (hole_mask[y, x] - 0.10) * 1.5))
+                    out[y, x, :3] = arr[y, x, :3] * (1.0 - w_h) + (fill * 0.92) * w_h
+                    out[y, x, 3] = max(out[y, x, 3], float(orig_alpha[y, x]))
     return Image.fromarray(np.uint8(np.clip(out, 0, 255)), 'RGBA')
 
 
@@ -167,52 +163,75 @@ def rot_paste(dst: Image.Image, src: Image.Image, pivot_xy, dest_xy, deg: float)
     dst.alpha_composite(rot, (round(dx - (pad + px)), round(dy - (pad + py))))
 
 
+def count_interior_holes(fr: Image.Image) -> int:
+    """Count enclosed transparent pixels strictly inside the troll silhouette (zero means gap-free!)."""
+    a = np.asarray(fr)[:, :, 3]
+    bg_cand = a < 48
+    lbl, sizes, num = label_components(bg_cand)
+    border = set(np.unique(lbl[0, :])) | set(np.unique(lbl[-1, :])) | \
+             set(np.unique(lbl[:, 0])) | set(np.unique(lbl[:, -1]))
+    border.discard(0)
+    interior = 0
+    for cid in range(1, num + 1):
+        if cid not in border and sizes[cid] >= 12:
+            interior += int(sizes[cid])
+    return interior
+
+
 def bake_club_swing(img: Image.Image, out_path: Path, variant: int) -> list[Image.Image]:
-    """Articulated 12-frame (6x2) dramatic overhead club/hammer swing sheet (padX=0.50, padY=0.42).
-    Separates:
-      - Legs/hips (grounded wide stance with subtle knee coil/lunge)
-      - Torso + head + shoulders (pivots at waist: coils back +14 deg, slams forward -18 deg!)
-      - Weapon shaft + heavy club/hammer head + gripping hands (pivots at right shoulder/grip:
-        hoists +66 deg high overhead -> whips violently down to -42 deg past knee level -> recovers!)
+    """Gap-free articulated 12-frame (6x2) club/hammer swing sheet (padX=0.50, padY=0.42).
+    Uses generous vertical waist overlap + full interior silhouette healing so rotating torso & club
+    NEVER open a see-through tear through the middle of the troll!
     """
     w, h = img.size
     px = lambda p: (p[0] * w / 100.0, p[1] * h / 100.0)
+    orig_alpha = np.asarray(img, dtype=np.float32)[:, :, 3]
 
-    # Club polygon captures the massive hammer/iron club/timber club + shaft + both gripping hands!
+    # Club polygon captures the massive hammer/iron club/timber club + shaft + spikes + gripping hands
     if variant == 2:
-        club_pts = [px(p) for p in [(-2, 16), (34, 24), (48, 42), (76, 56), (96, 63), (96, 76), (62, 69), (42, 55), (26, 50), (-2, 46)]]
+        club_pts = [px(p) for p in [(-2, 14), (36, 22), (50, 40), (80, 54), (99, 61), (99, 80), (60, 72), (40, 58), (22, 54), (-2, 49)]]
     else:
-        club_pts = [px(p) for p in [(-2, 18), (32, 20), (46, 42), (78, 57), (99, 66), (99, 79), (66, 70), (40, 56), (22, 54), (-2, 49)]]
+        club_pts = [px(p) for p in [(-2, 16), (36, 18), (50, 40), (82, 54), (100, 62), (100, 82), (62, 74), (38, 59), (20, 56), (-2, 52)]]
 
-    legs_m = poly_mask((w, h), [px(p) for p in [(30, 59), (90, 59), (96, 102), (30, 102)]], blur=1.4)
+    # Narrow rounded torso bottom tightly along the waist/belt line so twisting NEVER drags hip/thigh flaps sideways,
+    # while legs_m stays solid right up behind the belt to guarantee ZERO see-through tear at any angle!
+    legs_m = poly_mask((w, h), [px(p) for p in [(32, 52), (88, 52), (96, 102), (30, 102)]], blur=2.2)
+    upper_m = poly_mask((w, h), [px(p) for p in [(-2, -2), (102, -2), (102, 52), (80, 62), (58, 64), (38, 60), (-2, 54)]], blur=2.0)
     club_m = poly_mask((w, h), club_pts, blur=1.0)
-    upper_m = np.clip(1.0 - legs_m * 0.96, 0.0, 1.0)
+    # Exclude dilated club border during healing ONLY inside chest/belly (never erase solid outer leg/hip edges!)
+    torso_zone = poly_mask((w, h), [px(p) for p in [(35, 36), (78, 36), (76, 62), (38, 62)]], blur=1.6)
+    club_heal_m = dilate_mask(club_m >= 0.14, 2).astype(np.float32) * torso_zone
 
-    # Extract clean layers
+    # Original legs/hips stay 100% intact from `img` (zero vertical stripes, zero missing thigh!).
+    # Healed body is used ONLY for the chest/belly core behind the rotating club shaft.
+    base_no_club = apply_mask(img, np.clip(1.0 - club_heal_m, 0.0, 1.0))
+    healed_body = inpaint_interior_holes(base_no_club, club_heal_m, orig_alpha)
+
+    # Keep BOTH thighs & lower legs 100% solid & untouched from `img` (zero missing thigh, zero stripes!)
     legs_img = apply_mask(img, legs_m)
-    torso_raw = apply_mask(img, np.clip(upper_m * (1.0 - club_m * 0.98), 0.0, 1.0))
-    # Only lightly heal interior belly/chest gap where shaft crosses torso (avoid bleeding past outer silhouette!)
-    torso_inner = poly_mask((w, h), [px(p) for p in [(43, 40), (77, 48), (77, 65), (41, 56)]], blur=1.0)
-    torso_img = inpaint_horizontal(torso_raw, club_m * torso_inner)
+    torso_img = apply_mask(healed_body, upper_m * np.clip(1.0 - club_m * (1.0 - torso_zone), 0.0, 1.0))
     club_img = apply_mask(img, club_m)
 
-    # Exact joints in sprite space
-    waist_p = px((62.0, 60.0))
-    grip_p = px((54.0, 50.0))  # center pivot between gripping fists — lifts club head huge & cleanly!
+    # Rounded belt core connects legs & upper torso smoothly with zero side overhang
+    wb_arr = np.asarray(healed_body, dtype=np.uint8).copy()
+    wb_m = poly_mask((w, h), [px(p) for p in [(41, 52), (75, 52), (75, 66), (41, 66)]], blur=2.0)
+    wb_arr[:, :, 3] = np.uint8(np.clip(wb_arr[:, :, 3].astype(np.float32) * wb_m, 0, 255))
+    waist_bridge = Image.fromarray(wb_arr, 'RGBA')
+
+    waist_p = px((58.0, 59.0))
+    grip_p = px((54.0, 50.0))
 
     pad_x, pad_y = 0.50, 0.42
     cw = round(w * (1.0 + 2.0 * pad_x))
     ch = round(h * (1.0 + 2.0 * pad_y))
     ox, oy = round(w * pad_x), round(h * pad_y)
 
-    # 12 keyframes (t = 0..1): PIL rotate(+deg) is CCW (lifts LEFT-facing club DOWN), rotate(-deg) is CW (raises LEFT-facing club HIGH OVERHEAD!)
+    # Bold overhead wind-up (-50° overhead) -> thunderous ground smash (+34° down) with natural solid waist twist (-8° -> +11°)
     times = [0.0, 0.14, 0.28, 0.36, 0.46, 0.54, 0.62, 0.72, 0.86, 1.0]
-    # Negative deg = clockwise = raises left-pointing club UP HIGH OVERHEAD (+64° overhead!)
-    # Positive deg = counter-clockwise = WHIPS club DOWN-LEFT violently into ground smash (-44° below rest!)
-    club_deg_k  = [0.0, -34.0, -64.0, -68.0, -14.0, 36.0, 44.0, 32.0, 10.0, 0.0]
-    torso_deg_k = [0.0,  -8.0, -14.0, -15.5,   4.0, 16.0, 18.0, 12.0,  3.5, 0.0]
-    shift_x_k   = [0.0,   4.0,   8.0,   9.0,  -3.0, -9.0,-10.0, -6.0, -2.0, 0.0]
-    shift_y_k   = [0.0,   2.0,   4.0,   5.0,   1.0,  5.0,  6.0,  3.0,  1.0, 0.0]
+    club_deg_k  = [0.0, -26.0, -48.0, -52.0, -9.0, 30.0, 36.0, 24.0,  7.0, 0.0]
+    torso_deg_k = [0.0,  -4.5,  -8.0,  -9.0,  2.5,  9.5, 11.0,  7.5,  2.0, 0.0]
+    shift_x_k   = [0.0,   2.5,   4.5,   5.0, -2.0, -5.0, -6.0, -3.5, -1.0, 0.0]
+    shift_y_k   = [0.0,   1.0,   1.8,   2.2,  1.2,  3.5,  4.0,  2.2,  0.8, 0.0]
 
     def sample(vals, u):
         for i in range(len(times) - 1):
@@ -224,6 +243,7 @@ def bake_club_swing(img: Image.Image, out_path: Path, variant: int) -> list[Imag
 
     frames = []
     sheet = Image.new('RGBA', (cw * 6, ch * 2), (0, 0, 0, 0))
+    max_holes = 0
     for i in range(12):
         u = i / 11.0
         cdeg = sample(club_deg_k, u)
@@ -232,36 +252,41 @@ def bake_club_swing(img: Image.Image, out_path: Path, variant: int) -> list[Imag
         sy = sample(shift_y_k, u)
 
         fr = Image.new('RGBA', (cw, ch), (0, 0, 0, 0))
-        # Grounded wide legs stay firmly planted with tiny crouch weight shift
-        fr.alpha_composite(legs_img, (round(ox + sx * 0.25), round(oy + sy * 0.15)))
-        # Upper torso leans back in anticipation, lunges hard forward on smash!
-        dest_w = (ox + waist_p[0] + sx, oy + waist_p[1] + sy)
-        rot_paste(fr, torso_img, waist_p, dest_w, tdeg)
+        # 1. Grounded legs + thick overlapping lower torso/belly backing
+        fr.alpha_composite(legs_img, (round(ox + sx * 0.2), round(oy + sy * 0.15)))
+        # 2. Half-rotated waist bridge smoothly connects planted hips to twisting torso
+        dest_w = (ox + waist_p[0] + sx * 0.75, oy + waist_p[1] + sy * 0.75)
+        rot_paste(fr, waist_bridge, waist_p, dest_w, tdeg * 0.45)
+        # 3. Full healed solid upper torso + head + shoulders + arms
+        dest_t = (ox + waist_p[0] + sx, oy + waist_p[1] + sy)
+        rot_paste(fr, torso_img, waist_p, dest_t, tdeg)
 
         # Follow club pivot along rotated torso transform around waist
         dx0, dy0 = grip_p[0] - waist_p[0], grip_p[1] - waist_p[1]
-        rad = math.radians(-tdeg)  # PIL rotate(+tdeg) is CCW in screen y-down => angle is -tdeg!
-        gpx = dest_w[0] + dx0 * math.cos(rad) - dy0 * math.sin(rad)
-        gpy = dest_w[1] + dx0 * math.sin(rad) + dy0 * math.cos(rad)
+        rad = math.radians(-tdeg)
+        gpx = dest_t[0] + dx0 * math.cos(rad) - dy0 * math.sin(rad)
+        gpy = dest_t[1] + dx0 * math.sin(rad) + dy0 * math.cos(rad)
 
-        # Motion-blur ghost smear trail during the fastest downward smash frames (u in 0.40..0.58)
+        # Motion-blur ghost smear trail during fastest downward smash frames
         if 0.39 <= u <= 0.60:
-            for trail_off, ta in ((-18.0, 0.22), (-9.0, 0.36)):
+            for trail_off, ta in ((-16.0, 0.20), (-8.0, 0.32)):
                 ghost = club_img.copy()
                 ga = np.asarray(ghost, dtype=np.float32).copy()
                 ga[:, :, 3] *= ta
                 rot_paste(fr, Image.fromarray(np.uint8(ga), 'RGBA'), grip_p, (gpx, gpy), cdeg + trail_off)
 
         rot_paste(fr, club_img, grip_p, (gpx, gpy), cdeg)
+        holes = count_interior_holes(fr)
+        if holes > max_holes:
+            max_holes = holes
         frames.append(fr)
         sheet.alpha_composite(fr, ((i % 6) * cw, (i // 6) * ch))
 
-    # Downscale sheet slightly (~0.70x) to keep webp ultra compact while razor sharp at RTS zoom!
     sw = round(sheet.width * 0.50)
     sh = round(sheet.height * 0.50)
     sheet_s = sheet.resize((sw, sh), Image.Resampling.LANCZOS)
     sheet_s.save(out_path, 'WEBP', quality=86, method=6)
-    print(f'  {out_path.name}: {sw}x{sh} ({out_path.stat().st_size / 1024:.1f} KB)')
+    print(f'  {out_path.name}: {sw}x{sh} ({out_path.stat().st_size / 1024:.1f} KB, max_interior_hole_px={max_holes})')
     return frames
 
 
