@@ -4135,54 +4135,35 @@ function makeGroundTile(col, row, density) {
         g.drawImage(trenchDecals[st.vIdx], -st.w * 0.5, -st.h * 0.5, st.w, st.h)
         g.restore()
       }
-      // Pass C: Soft warm-umber recessed floor crease unifying adjacent segments (darker than walls, matches road mud shadows!)
+      // Pass C: Subtle continuous tapered floor crease unifying adjacent segments (no segmented cap blobs)
       for (let li = 0; li < trenchLines.length; li++) {
         const line = trenchLines[li]
         if (line.x1 + 45 < x || line.x0 - 45 > x + sw || line.y1 + 45 < y || line.y0 - 45 > y + sw) continue
-        const steps = Math.max(4, Math.round(line.length / 26))
-        for (let si = 0; si < steps; si++) {
-          const u0 = si / steps, u1 = (si + 1) / steps
-          const um = (u0 + u1) * 0.5
-          const tap = Math.sin(Math.min(1, Math.min(um, 1 - um) * 6.5) * Math.PI * 0.5)
-          const a = alongTrench(li, u0 * line.length), b = alongTrench(li, u1 * line.length)
-          g.strokeStyle = 'rgba(26, 21, 11, ' + (0.48 * tap).toFixed(3) + ')'
-          g.lineWidth = 13 + 6 * tap
-          g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke()
-          g.strokeStyle = 'rgba(56, 48, 24, ' + (0.28 * tap).toFixed(3) + ')'
-          g.lineWidth = 24 + 8 * tap
-          g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke()
+        const steps = Math.max(8, Math.round(line.length / 24))
+        const pts = []
+        for (let si = 0; si <= steps; si++) {
+          const u = si / steps
+          const tap = Math.sin(Math.min(1, Math.min(u, 1 - u) * 5.0) * Math.PI * 0.5)
+          const p = alongTrench(li, u * line.length)
+          pts.push({ x: p.x, y: p.y, nx: -p.ty, ny: p.tx, tap })
         }
-      }
-      // Pass D: Crisp individual Pelennor grass-blade tufts lining BOTH rims of the trench!
-      for (let li = 0; li < trenchLines.length; li++) {
-        const line = trenchLines[li]
-        if (line.x1 + 60 < x || line.x0 - 60 > x + sw || line.y1 + 60 < y || line.y0 - 60 > y + sw) continue
-        const tCount = Math.max(6, Math.round(line.length / 18))
-        for (let gi = 0; gi < tCount; gi++) {
-          const u = (gi + 0.5) / tCount
-          const tap = Math.min(1, Math.min(u, 1 - u) * 5.0)
-          const pt = alongTrench(li, u * line.length)
-          const nx = -pt.ty, ny = pt.tx
-          for (const side of [-1, 1]) {
-            const h1 = Math.sin(gi * 12.9898 + li * 78.233 + side * 37.1) * 43758.5453
-            const rnd = h1 - Math.floor(h1)
-            const distRim = (22 + rnd * 8) * (0.75 + 0.25 * tap)
-            const gx = pt.x + nx * side * distRim
-            const gy = pt.y + ny * side * distRim
-            if (gx + 14 < x || gx - 14 > x + sw || gy + 14 < y || gy - 14 > y + sw) continue
-            g.strokeStyle = rnd > 0.45 ? 'rgba(138, 126, 42, 0.72)' : 'rgba(104, 98, 34, 0.68)'
-            g.lineWidth = 1.45
-            for (let bl = -1; bl <= 1; bl++) {
-              const bx = gx + bl * 2.2
-              const angB = -1.57 + (bl * 0.28 + (rnd - 0.5) * 0.35)
-              const lenB = 6 + (rnd * 5)
-              g.beginPath()
-              g.moveTo(bx, gy)
-              g.quadraticCurveTo(bx + Math.cos(angB) * lenB * 0.5, gy + Math.sin(angB) * lenB * 0.6, bx + Math.cos(angB) * lenB, gy + Math.sin(angB) * lenB)
-              g.stroke()
-            }
+        const fillRibbon = (halfW, color) => {
+          g.beginPath()
+          for (let si = 0; si < pts.length; si++) {
+            const p = pts[si], w = halfW * p.tap
+            const rx = p.x + p.nx * w, ry = p.y + p.ny * w
+            if (si === 0) g.moveTo(rx, ry); else g.lineTo(rx, ry)
           }
+          for (let si = pts.length - 1; si >= 0; si--) {
+            const p = pts[si], w = halfW * p.tap
+            g.lineTo(p.x - p.nx * w, p.y - p.ny * w)
+          }
+          g.closePath()
+          g.fillStyle = color
+          g.fill()
         }
+        fillRibbon(13, 'rgba(56, 48, 24, 0.22)')
+        fillRibbon(7.5, 'rgba(26, 21, 11, 0.30)')
       }
       g.restore()
     }
