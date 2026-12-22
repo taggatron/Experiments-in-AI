@@ -1946,22 +1946,23 @@ function prepareTrenchStamps() {
   if (_trenchStamps) return _trenchStamps
   if (typeof trenchLines === 'undefined' || !trenchLines?.length) return []
   const list = []
-  const step = 88
+  const step = 68 // Tight ~65% overlap so feathered decals fuse into ONE continuous seamless trench!
   for (let li = 0; li < trenchLines.length; li++) {
     const line = trenchLines[li]
     const n = Math.max(2, Math.round(line.length / step))
     for (let i = 0; i <= n; i++) {
-      const sAt = (i / n) * line.length
+      const u = i / n
+      const sAt = u * line.length
       const pt = alongTrench(li, sAt)
-      // Smooth local tangent across +/-42px so curves flow seamlessly with zero kinks!
-      const p0 = alongTrench(li, Math.max(0, sAt - 42))
-      const p1 = alongTrench(li, Math.min(line.length, sAt + 42))
+      const p0 = alongTrench(li, Math.max(0, sAt - 48))
+      const p1 = alongTrench(li, Math.min(line.length, sAt + 48))
       const ang = Math.atan2(p1.y - p0.y, p1.x - p0.x)
       const hsh = Math.abs(Math.sin((li * 73.1 + i * 19.7) * 12.9898))
+      const endFade = Math.min(1, Math.min(u, 1 - u) * 5.2 + 0.35)
       const vIdx = (i + li) % 2
-      const segW = 162 + (hsh % 1) * 34
-      const segH = vIdx === 0 ? segW * 0.365 : segW * 0.42
-      list.push({ x: pt.x, y: pt.y, ang, vIdx, w: segW, h: segH, flipX: ((i * 7 + li) % 3) === 0 })
+      const segW = (198 + (hsh % 1) * 26) * (0.90 + 0.10 * endFade)
+      const segH = (vIdx === 0 ? 74 : 78) * (0.86 + 0.14 * endFade)
+      list.push({ x: pt.x, y: pt.y, ang, vIdx, w: segW, h: segH, flipX: ((i * 7 + li) % 3) === 0, alpha: endFade })
     }
   }
   _trenchStamps = list
@@ -2393,22 +2394,87 @@ function makeGroundTile(col, row, density) {
     g.restore()
   }
 
-  // 3d. Stamp razor-sharp photorealistic earthwork trench sprites along all 3 Pelennor trenchLines at native tile density!
+  // 3d. Stamp razor-sharp seamless earthwork trench sprites along all 5 Pelennor trenchLines at native tile density!
   if (trenchDecals[0]?.naturalWidth > 0 && trenchDecals[1]?.naturalWidth > 0) {
     const stamps = prepareTrenchStamps()
     if (stamps.length) {
       g.save()
       g.setTransform(density, 0, 0, density, -x * density, -y * density)
+      // Pass A: Soft Pelennor olive-mud & sunlit grass transition under the banks
+      g.lineCap = 'round'; g.lineJoin = 'round'
+      for (let li = 0; li < trenchLines.length; li++) {
+        const line = trenchLines[li]
+        if (line.x1 + 90 < x || line.x0 - 90 > x + sw || line.y1 + 90 < y || line.y0 - 90 > y + sw) continue
+        g.beginPath()
+        for (let pi = 0; pi < line.parts.length; pi++) {
+          const p = line.parts[pi]
+          if (pi === 0) g.moveTo(p.ax, p.ay)
+          g.lineTo(p.ax + p.tx * p.len, p.ay + p.ty * p.len)
+        }
+        g.strokeStyle = 'rgba(116, 106, 38, 0.24)'; g.lineWidth = 76; g.stroke()
+        g.strokeStyle = 'rgba(72, 64, 31, 0.36)'; g.lineWidth = 40; g.stroke()
+      }
+      // Pass B: Heavily overlapped, feathered-end grass-lined trench decals matching Pelennor mud!
       for (let ti = 0; ti < stamps.length; ti++) {
         const st = stamps[ti]
         const hr = st.w * 0.72
         if (st.x + hr < x || st.x - hr > x + sw || st.y + hr < y || st.y - hr > y + sw) continue
         g.save()
+        g.globalAlpha = st.alpha ?? 1
         g.translate(st.x, st.y)
         g.rotate(st.ang)
         if (st.flipX) g.scale(-1, 1)
         g.drawImage(trenchDecals[st.vIdx], -st.w * 0.5, -st.h * 0.5, st.w, st.h)
         g.restore()
+      }
+      // Pass C: Soft warm-umber recessed floor crease unifying adjacent segments (darker than walls, matches road mud shadows!)
+      for (let li = 0; li < trenchLines.length; li++) {
+        const line = trenchLines[li]
+        if (line.x1 + 45 < x || line.x0 - 45 > x + sw || line.y1 + 45 < y || line.y0 - 45 > y + sw) continue
+        const steps = Math.max(4, Math.round(line.length / 26))
+        for (let si = 0; si < steps; si++) {
+          const u0 = si / steps, u1 = (si + 1) / steps
+          const um = (u0 + u1) * 0.5
+          const tap = Math.sin(Math.min(1, Math.min(um, 1 - um) * 6.5) * Math.PI * 0.5)
+          const a = alongTrench(li, u0 * line.length), b = alongTrench(li, u1 * line.length)
+          g.strokeStyle = 'rgba(26, 21, 11, ' + (0.48 * tap).toFixed(3) + ')'
+          g.lineWidth = 13 + 6 * tap
+          g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke()
+          g.strokeStyle = 'rgba(56, 48, 24, ' + (0.28 * tap).toFixed(3) + ')'
+          g.lineWidth = 24 + 8 * tap
+          g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke()
+        }
+      }
+      // Pass D: Crisp individual Pelennor grass-blade tufts lining BOTH rims of the trench!
+      for (let li = 0; li < trenchLines.length; li++) {
+        const line = trenchLines[li]
+        if (line.x1 + 60 < x || line.x0 - 60 > x + sw || line.y1 + 60 < y || line.y0 - 60 > y + sw) continue
+        const tCount = Math.max(6, Math.round(line.length / 18))
+        for (let gi = 0; gi < tCount; gi++) {
+          const u = (gi + 0.5) / tCount
+          const tap = Math.min(1, Math.min(u, 1 - u) * 5.0)
+          const pt = alongTrench(li, u * line.length)
+          const nx = -pt.ty, ny = pt.tx
+          for (const side of [-1, 1]) {
+            const h1 = Math.sin(gi * 12.9898 + li * 78.233 + side * 37.1) * 43758.5453
+            const rnd = h1 - Math.floor(h1)
+            const distRim = (22 + rnd * 8) * (0.75 + 0.25 * tap)
+            const gx = pt.x + nx * side * distRim
+            const gy = pt.y + ny * side * distRim
+            if (gx + 14 < x || gx - 14 > x + sw || gy + 14 < y || gy - 14 > y + sw) continue
+            g.strokeStyle = rnd > 0.45 ? 'rgba(138, 126, 42, 0.72)' : 'rgba(104, 98, 34, 0.68)'
+            g.lineWidth = 1.45
+            for (let bl = -1; bl <= 1; bl++) {
+              const bx = gx + bl * 2.2
+              const angB = -1.57 + (bl * 0.28 + (rnd - 0.5) * 0.35)
+              const lenB = 6 + (rnd * 5)
+              g.beginPath()
+              g.moveTo(bx, gy)
+              g.quadraticCurveTo(bx + Math.cos(angB) * lenB * 0.5, gy + Math.sin(angB) * lenB * 0.6, bx + Math.cos(angB) * lenB, gy + Math.sin(angB) * lenB)
+              g.stroke()
+            }
+          }
+        }
       }
       g.restore()
     }
