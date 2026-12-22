@@ -2,7 +2,7 @@
 const MW = 7200, MH = 4000, mx = 420 / MW, my = 240 / MH
 const $ = id => document.getElementById(id)
 const field = $('field'), c = field.getContext('2d', { alpha: false }), m = $('map').getContext('2d', { alpha: false })
-const ASSET_VER = '20261222g'
+const ASSET_VER = '20261222l'
 const img = src => Object.assign(new Image(), { src: typeof embeddedArt === 'undefined' ? (src + (src.includes('?') ? '&' : '?') + 'v=' + ASSET_VER) : embeddedArt[src] })
 const art = Array.from({ length: 47 }, (_, i) => img(i + '.png'))
 const siegeTowerOpenArt = img('45_open.png')
@@ -58,8 +58,8 @@ const D = [
   ['Grond (Battering Ram)',158, 1280, 24,  76, 68, 340, 175, 16],  // 29 (4.5x vs Buildings/Gate!)
   ['Orc Fellbeast',        126,  360, 114, 155, 32, 210, 95, 11],  // 30 (Orc-ridden Fellbeast from Aerie; hooded Nine via Witch-king!)
   // Heroes (31..35)
-  ['Gimli',                 48,  600, 52,  58, 52, 240, 100, 10],  // 31 Good Lv2 (+Barracks)
-  ['Legolas',               46,  470, 68, 365, 44, 250, 105, 10],  // 32 Good Lv2 (+Archery)
+  ['Gimli',                 48,  820, 60,  64, 72, 240, 100, 10],  // 31 Good Lv1 (Dwarven bruiser · -40% dmg taken, 1.5x vs beasts!)
+  ['Legolas',               46,  620, 78, 415, 58, 250, 105, 10],  // 32 Good Lv2 (+Archery · twin arrows, 1.65x vs beasts & Nazgûl!)
   ['Aragorn',               50,  660, 64,  64, 66, 350, 150, 12],  // 33 Good Lv3
   ['Gothmog',               52,  560, 54,  62, 50, 240, 100, 10],  // 34 Mordor Lv2
   ['Witch-king of Angmar',  62,  760, 62,  78, 76, 360, 155, 12],  // 35 Mordor Lv3
@@ -1595,8 +1595,8 @@ function attackInRange(u, target, friends, enemies, rate) {
 function looseArrow(u, target, damage, color, flaming, duration) {
   const w = D[u.k][1], h = w * art[u.k].height / (art[u.k].width || 1)
   const sign = Math.cos(u.facing) < 0 ? -1 : 1
-  const gripX = u.k === 32 ? .25 : .36
-  const gripY = u.k === 32 ? .44 : .36
+  const gripX = u.k === 32 ? .42 : .36
+  const gripY = u.k === 32 ? .16 : .36
   const shot = {
     kind: 'arrow', from: { x: u.x + sign * w * gripX, y: u.y + terrainOffset(u) + h * (gripY - .74) },
     to: { x: target.x, y: target.y + terrainOffset(target) - (isFlying(target) ? 74 : 14) },
