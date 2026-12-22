@@ -10,7 +10,44 @@
     white: null, pink: null, brown: null, gritCurve: null, warmCurve: null,
     muted: false, vol: .78, cd: new Map(), unlocked: false,
     voices: 0, maxVoices: 30,
-    ambNodes: null, ambTick: 0, drumTick: 0, snapTick: 0
+    ambNodes: null, ambTick: 0, drumTick: 0, snapTick: 0,
+    samples: {}, sampleLoading: {}
+  }
+
+  function decodeSample(ctx, fileName) {
+    if (!ctx || S.samples[fileName] || S.sampleLoading[fileName]) return
+    S.sampleLoading[fileName] = true
+    const dataUri = (typeof embeddedAudio !== 'undefined' && embeddedAudio[fileName]) ? embeddedAudio[fileName] : null
+    const getBuf = () => {
+      if (dataUri) {
+        const b64 = dataUri.slice(dataUri.indexOf(',') + 1)
+        const bin = atob(b64)
+        const bytes = new Uint8Array(bin.length)
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+        return Promise.resolve(bytes.buffer)
+      }
+      return fetch(fileName).then(r => r.arrayBuffer())
+    }
+    getBuf()
+      .then(buf => ctx.decodeAudioData(buf))
+      .then(audioBuf => { S.samples[fileName] = audioBuf; delete S.sampleLoading[fileName] })
+      .catch(() => { delete S.sampleLoading[fileName] })
+  }
+
+  function playSample(fileName, vol = 0.85, pan = 0, rate = 1.0, dest = null) {
+    if (!ready()) return false
+    const buf = S.samples[fileName]
+    if (!buf) { decodeSample(S.ctx, fileName); return false }
+    const ctx = S.ctx
+    const src = ctx.createBufferSource()
+    src.buffer = buf
+    src.playbackRate.value = clamp(rate, 0.72, 1.35)
+    const g = ctx.createGain()
+    g.gain.value = clamp(vol, 0, 1.5)
+    src.connect(g)
+    g.connect(outNode(dest || S.voice, pan))
+    src.start(ctx.currentTime)
+    return true
   }
 
   function makeCurve(amount, samples = 256) {
@@ -106,6 +143,7 @@
       battleSrc.connect(battleFlt); battleFlt.connect(battleGain); battleGain.connect(amb); battleSrc.start()
 
       S.ambNodes = { windFlt, windGain, riverFlt, riverGain, fireFlt, fireGain, battleFlt, battleGain }
+      decodeSample(ctx, 'troll_select.mp3')
       return ctx
     } catch { return null }
   }
@@ -606,11 +644,15 @@
       if (!u) return
       const cls = voiceClass(u)
       if (!cls || cls === 'siege') return
-      const cdMs = kind === 'hurt' ? 320 : kind === 'attack' ? 280 : kind === 'death' ? 140 : kind === 'select' ? 120 : kind === 'order' ? 150 : 220
+      const isTrollSelSample = cls === 'troll' && kind === 'select'
+      const cdMs = isTrollSelSample ? 420 : kind === 'hurt' ? 320 : kind === 'attack' ? 280 : kind === 'death' ? 140 : kind === 'select' ? 120 : kind === 'order' ? 150 : 220
       if (!gate('v_' + cls + '_' + kind, cdMs)) return
       const sp = spatial(u.x, u.y)
       if (sp.a < 0.08 && kind !== 'select' && kind !== 'order') return
       const boost = (kind === 'select' || kind === 'order') ? Math.max(0.62, sp.a) : sp.a
+      if (isTrollSelSample && playSample('troll_select.mp3', 0.92 * boost, sp.pan, rnd(0.95, 1.05), S.voice)) {
+        return
+      }
       speak(cls, kind, boost, sp.pan, 0)
       // For squads of Men/Orcs on group order or charge, add staggered chorus voices!
       if (groupSize >= 3 && (kind === 'order' || kind === 'charge' || kind === 'attack') && (cls === 'man' || cls === 'orc')) {
