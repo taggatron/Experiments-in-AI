@@ -299,11 +299,19 @@ function route(u, p) {
   return nav.wp
 }
 
-// Hand-painted Pelennor defensive earthwork ditches traced directly from pelennor_base_v3 on 7200x4000!
+// Hand-painted Pelennor defensive earthwork ditches traced accurately to ground_macro_bak.webp on 7200x4000!
+// Kept cleanly split where Pelennor roads cross so no trench cuts across a roadbed.
 const trenchLines = [
-  [[4310, 1140], [4560, 1460], [4735, 1860], [4635, 2240], [4430, 2545]],
-  [[1960, 3260], [2380, 3440], [2860, 3490], [3340, 3380], [3620, 3220]],
-  [[1120, 2320], [1340, 2720], [1760, 2945], [2210, 3045]]
+  // East Pelennor upper curve (left of Osgiliath)
+  [[4375, 1020], [4565, 1260], [4725, 1480], [4765, 1745], [4715, 2005]],
+  // East Pelennor lower spur
+  [[4585, 2245], [4495, 2415], [4355, 2555]],
+  // South Pelennor sweeping curve
+  [[1960, 3260], [2160, 3400], [2440, 3505], [2740, 3545], [3040, 3475], [3320, 3380], [3595, 3225]],
+  // West Pelennor NW arc (stops cleanly at the diagonal road)
+  [[1055, 2130], [1195, 2360], [1345, 2610], [1500, 2765]],
+  // West Pelennor SE arc (continues cleanly east of the diagonal road)
+  [[1755, 2910], [1985, 2975], [2200, 3005]]
 ].map((points, id) => {
   let length = 0
   const parts = points.slice(1).map(([x, y], i) => {

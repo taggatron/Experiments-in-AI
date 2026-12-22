@@ -1940,6 +1940,33 @@ const bgCtx = bgCache.getContext('2d', { alpha: false })
 const groundMaterials = img('ground_materials.webp'), groundCoverage = img('ground_coverage.png')
 const groundMacro = img('ground_macro.webp'), groundMini = img('ground_mini.webp')
 const mindolluinArt = img('mt_mindolluin.webp'), groundPropsArt = img('ground_props.webp'), groundCratersArt = img('ground_craters.webp')
+const trenchDecals = [img('trench_1.webp'), img('trench_2.webp')]
+let _trenchStamps = null
+function prepareTrenchStamps() {
+  if (_trenchStamps) return _trenchStamps
+  if (typeof trenchLines === 'undefined' || !trenchLines?.length) return []
+  const list = []
+  const step = 88
+  for (let li = 0; li < trenchLines.length; li++) {
+    const line = trenchLines[li]
+    const n = Math.max(2, Math.round(line.length / step))
+    for (let i = 0; i <= n; i++) {
+      const sAt = (i / n) * line.length
+      const pt = alongTrench(li, sAt)
+      // Smooth local tangent across +/-42px so curves flow seamlessly with zero kinks!
+      const p0 = alongTrench(li, Math.max(0, sAt - 42))
+      const p1 = alongTrench(li, Math.min(line.length, sAt + 42))
+      const ang = Math.atan2(p1.y - p0.y, p1.x - p0.x)
+      const hsh = Math.abs(Math.sin((li * 73.1 + i * 19.7) * 12.9898))
+      const vIdx = (i + li) % 2
+      const segW = 162 + (hsh % 1) * 34
+      const segH = vIdx === 0 ? segW * 0.365 : segW * 0.42
+      list.push({ x: pt.x, y: pt.y, ang, vIdx, w: segW, h: segH, flipX: ((i * 7 + li) % 3) === 0 })
+    }
+  }
+  _trenchStamps = list
+  return list
+}
 const groundLayer = document.createElement('canvas'), groundCtx = groundLayer.getContext('2d')
 const groundPatternMips = [], groundTiles = new Map()
 const groundTilePixels = 384, groundBorder = 2, groundTileLimit = 224
@@ -2366,7 +2393,28 @@ function makeGroundTile(col, row, density) {
     g.restore()
   }
 
-  // 4. Stamp photorealistic Pelennor field props into the cached tile (organic 3D trench embankments come from groundMacro!)
+  // 3d. Stamp razor-sharp photorealistic earthwork trench sprites along all 3 Pelennor trenchLines at native tile density!
+  if (trenchDecals[0]?.naturalWidth > 0 && trenchDecals[1]?.naturalWidth > 0) {
+    const stamps = prepareTrenchStamps()
+    if (stamps.length) {
+      g.save()
+      g.setTransform(density, 0, 0, density, -x * density, -y * density)
+      for (let ti = 0; ti < stamps.length; ti++) {
+        const st = stamps[ti]
+        const hr = st.w * 0.72
+        if (st.x + hr < x || st.x - hr > x + sw || st.y + hr < y || st.y - hr > y + sw) continue
+        g.save()
+        g.translate(st.x, st.y)
+        g.rotate(st.ang)
+        if (st.flipX) g.scale(-1, 1)
+        g.drawImage(trenchDecals[st.vIdx], -st.w * 0.5, -st.h * 0.5, st.w, st.h)
+        g.restore()
+      }
+      g.restore()
+    }
+  }
+
+  // 4. Stamp photorealistic Pelennor field props into the cached tile (earthwork trenches stamped crisply in step 3d!)
   g.globalCompositeOperation = 'source-over'
   if (typeof GROUND_PROPS !== 'undefined' && groundPropsArt.complete && groundPropsArt.naturalWidth > 0) {
     const pCell = groundPropsArt.naturalWidth / 4, pH = groundPropsArt.naturalHeight
