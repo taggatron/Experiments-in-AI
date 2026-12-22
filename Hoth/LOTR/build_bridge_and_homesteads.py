@@ -70,7 +70,8 @@ def cutout_white_bg(path: Path, max_side: int, is_bridge: bool) -> Image.Image:
     mx = np.maximum(np.maximum(r, g), b)
     sat = mx - mn
 
-    cand = (mn >= 232.0) & (sat <= 18.0)
+    # Aggressive border flood-fill for outer studio white + soft light-grey shadows under fences/rubble
+    cand = (mn >= 224.0) & (sat <= 20.0)
     lbl, sizes, num = label_components(cand)
 
     border_labels = set(np.unique(lbl[0, :])) | set(np.unique(lbl[-1, :])) | \
@@ -78,27 +79,65 @@ def cutout_white_bg(path: Path, max_side: int, is_bridge: bool) -> Image.Image:
     border_labels.discard(0)
     bg_mask = np.isin(lbl, list(border_labels))
 
-    # Remove enclosed pure-white gaps (between bridge railings/trusses, collapsed roof rafters, fence rails)
-    min_area = 12 if is_bridge else 16
+    # Remove enclosed neutral white/off-white gaps trapped between rafters, rubble, wall seams, cart wheels & fences
+    # (Preserves warm cream plaster walls & stone masonry which have higher saturation / warmth & lower B-R balance!)
+    min_area = 12 if is_bridge else 4
     flat_lbl = lbl.ravel()
     sum_mn = np.bincount(flat_lbl, weights=mn.ravel(), minlength=num + 1)
     sum_br = np.bincount(flat_lbl, weights=(b - r).ravel(), minlength=num + 1)
+    sum_sat = np.bincount(flat_lbl, weights=sat.ravel(), minlength=num + 1)
     interior_ids = []
     for i in range(1, num + 1):
         if i in border_labels or sizes[i] < min_area:
             continue
-        if (sum_mn[i] / sizes[i]) >= 245.0 and abs(sum_br[i] / sizes[i]) <= 8.0:
+        mean_mn = sum_mn[i] / sizes[i]
+        mean_br = sum_br[i] / sizes[i]
+        mean_sat = sum_sat[i] / sizes[i]
+        if (mean_mn >= 234.0 and mean_sat <= 14.0 and abs(mean_br) <= 10.0) or \
+           (mean_mn >= 242.0 and abs(mean_br) <= 14.0):
             interior_ids.append(i)
     if interior_ids:
         bg_mask |= np.isin(lbl, interior_ids)
+
+    # Extra surgical pass for homesteads: catch tiny shadowed neutral-white background pockets (RGB >= 200, sat <= 11)
+    # strictly surrounded by very dark charcoal/wood/rubble (e.g. rubble pile gap, cart wheel spokes, between rafters, wall seam!)
+    if not is_bridge:
+        lum_raw = 0.299 * r + 0.587 * g + 0.114 * b
+        # Never touch the bright cream plaster facade zones — only pockets bordered strongly by dark wood/shadow (< 90 lum)
+        p_cand = (~bg_mask) & (mn >= 202.0) & (sat <= 12.0) & (np.abs(b - r) <= 9.0)
+        plbl, psizes, pnum = label_components(p_cand)
+        if pnum > 0:
+            dark_px = (lum_raw < 95.0) & (~bg_mask)
+            near_dark = dilate_mask(dark_px, 2)
+            near_bg = dilate_mask(bg_mask, 2)
+            kill_p = []
+            for i in range(1, pnum + 1):
+                if psizes[i] < 2 or psizes[i] > 1800:
+                    continue
+                pm = plbl == i
+                # Either touches existing background OR >42% of its perimeter pixels sit right beside dark rubble/rafters/shadows
+                pm_ring = dilate_mask(pm, 1) & (~pm)
+                ring_cnt = max(1, int(pm_ring.sum()))
+                dark_frac = float((pm_ring & near_dark).sum()) / ring_cnt
+                bg_touch = bool((pm & near_bg).any())
+                mean_sat_p = float(sat[pm].mean())
+                mean_mn_p = float(mn[pm].mean())
+                if (bg_touch and mean_sat_p <= 10.0 and mean_mn_p >= 210.0) or \
+                   (dark_frac >= 0.36 and mean_sat_p <= 9.0 and mean_mn_p >= 214.0):
+                    kill_p.append(i)
+            if kill_p:
+                bg_mask |= np.isin(plbl, kill_p)
 
     alpha = np.where(bg_mask, 0.0, 1.0).astype(np.float32)
     dilated = dilate_mask(bg_mask, 2)
     ring = dilated & (~bg_mask)
     lum = 0.299 * r + 0.587 * g + 0.114 * b
-    soft_a = np.clip((252.0 - lum) / 48.0, 0.0, 1.0)
-    fringe = ring & (sat <= 26.0) & (lum >= 204.0)
+    soft_a = np.clip((250.0 - lum) / 56.0, 0.0, 1.0)
+    fringe = ring & (sat <= 24.0) & (lum >= 190.0)
     alpha = np.where(fringe, soft_a, alpha)
+    # Second inner tight 1px anti-halo pass for stubborn pure-white rim pixels next to dark timber/rubble
+    ring1 = dilate_mask(bg_mask, 1) & (~bg_mask)
+    alpha = np.where(ring1 & (sat <= 16.0) & (lum >= 178.0), np.minimum(alpha, np.clip((232.0 - lum) / 58.0, 0.0, 1.0)), alpha)
 
     alpha_bin = alpha > 0.15
     albl, asizes, anum = label_components(alpha_bin)
