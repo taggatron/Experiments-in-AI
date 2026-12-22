@@ -494,7 +494,6 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
       const shieldGait = k === 23 && !guarding && !action ? gait : step
       drawEmbeddedArrows(ctx, u, w, h, lift, simT, shieldGait, walk, action && !guarding ? clipPhase : -1)
     }
-    if (k === 33 && !action) drawCachedGlow(ctx, w * .36, -h * .72, 13 + 2 * Math.sin(simT * 5 + u.id), '#8ee8ff', '#ffffff')
     if (working && Math.abs(hammer - .77) < .032) {
       drawCachedGlow(ctx, w * .42, -h * .62, 12, '#ffaa38', '#fff6cc')
     }
