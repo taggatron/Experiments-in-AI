@@ -1,14 +1,15 @@
-// Base Upgrade Tiers (Gondor Lv 1->5; Mordor Lv 1->4 requiring Fiery Chasm for Lv 4) and Iconic LOTR Heroes:
+// Base Upgrade Tiers (Gondor Lv 1->5; Mordor Lv 1->5 requiring Fiery Chasm for Lv 4, Lv 5 rebuilds Osgiliath Bridge!)
 // Good: Gimli (Lv1), Legolas (Lv2 + Archery Range), Gandalf (Lv3), Éomer + Éowyn + Riders of Rohan (Lv4 button),
 //       Aragorn + 3 Army of the Dead clusters (Lv5 + 12:00 disguised enemy Corsair Warship!)
-// Sauron: Gothmog (Lv2 War Camp), Witch-king of Angmar (Lv3 War Camp), Balrog (Lv4 + Fiery Chasm)
+// Sauron: Gothmog (Lv2 War Camp), Witch-king of Angmar (Lv3 War Camp), Balrog (Lv4 + Fiery Chasm),
+//         Rebuilt Bridge of Osgiliath & Steady Pelennor Reinforcements (Lv5 War Camp!)
 const BASE_UPGRADES = {
   2: { gold: 220, iron: 110, time: 10, hpBonus: 550, capBonus: 22, mordorCapBonus: 32, label: 'Tier II Stronghold' },
   3: { gold: 340, iron: 170, time: 14, hpBonus: 800, capBonus: 28, mordorCapBonus: 42, label: 'Tier III Sovereign' },
   4: { gold: 450, iron: 225, time: 15, hpBonus: 1000, capBonus: 36, mordorGold: 460, mordorIron: 240, mordorTime: 16, mordorHpBonus: 1100, mordorCapBonus: 56, label: 'Tier IV Horns of Rohan', mordorLabel: 'Tier IV Shadow & Flame', reqBuildingMordor: 40 },
-  5: { gold: 560, iron: 290, time: 18, hpBonus: 1250, capBonus: 44, label: 'Tier V Return of the King' }
+  5: { gold: 560, iron: 290, time: 18, hpBonus: 1250, capBonus: 44, mordorGold: 580, mordorIron: 310, mordorTime: 18, mordorHpBonus: 1400, mordorCapBonus: 65, label: 'Tier V Return of the King', mordorLabel: 'Tier V Bridge of Osgiliath' }
 }
-function maxBaseLevel(side) { return side === 'gondor' ? 5 : 4 }
+function maxBaseLevel(side) { return 5 }
 function baseUpgradeConfig(side, lvl) {
   const raw = BASE_UPGRADES[lvl]
   if (!raw) return null
@@ -147,11 +148,14 @@ function tickBaseUpgrades(dt) {
       st.upgrade = null
       const cfg = baseUpgradeConfig(side, st.baseLevel)
       hq.h = Math.min(maxHp(hq), hq.h + cfg.hpBonus)
-      heroFX.push({ type: 'ring', x: hq.x, y: hq.y, r: st.baseLevel >= 4 ? 275 : 225, color: side === 'gondor' ? (st.baseLevel === 5 ? '#42ff9e' : st.baseLevel === 4 ? '#ffd154' : '#7ce8ff') : st.baseLevel === 4 ? '#ff4410' : '#ff6828', start: t, dur: 1.45 })
+      heroFX.push({ type: 'ring', x: hq.x, y: hq.y, r: st.baseLevel >= 4 ? 275 : 225, color: side === 'gondor' ? (st.baseLevel === 5 ? '#42ff9e' : st.baseLevel === 4 ? '#ffd154' : '#7ce8ff') : st.baseLevel >= 4 ? '#ff4410' : '#ff6828', start: t, dur: 1.45 })
+      if (side === 'mordor' && st.baseLevel === 5 && typeof rebuildOsgiliathBridge === 'function') {
+        rebuildOsgiliathBridge(false)
+      }
       const unlocked = side === 'gondor'
         ? (st.baseLevel === 2 ? 'Legolas' : st.baseLevel === 3 ? 'Gandalf the White' : st.baseLevel === 4 ? 'Éomer, Éowyn & Riders of Rohan' : (t >= 720 ? 'Aragorn & the Army of the Dead!' : 'Black Ships ready at 12:00'))
-        : (st.baseLevel === 2 ? 'Gothmog' : st.baseLevel === 3 ? 'Witch-king of Angmar' : 'Balrog (Flame of Udûn)')
-      if (side === activeSide) say(D[hq.k][0] + ' Level ' + st.baseLevel + ' complete (+' + cfg.capBonus + ' unit cap) · ' + unlocked + (side === 'gondor' && st.baseLevel === 5 && t < 720 ? '' : ' unlocked!'))
+        : (st.baseLevel === 2 ? 'Gothmog' : st.baseLevel === 3 ? 'Witch-king of Angmar' : st.baseLevel === 4 ? 'Balrog (Flame of Udûn)' : 'Bridge of Osgiliath rebuilt — Steady reinforcements!')
+      if (side === activeSide) say(D[hq.k][0] + ' Level ' + st.baseLevel + ' complete (+' + cfg.capBonus + ' unit cap) · ' + unlocked + ((side === 'gondor' && st.baseLevel === 5 && t < 720) || (side === 'mordor' && st.baseLevel === 5) ? '' : ' unlocked!'))
       if (typeof SFX !== 'undefined' && side === activeSide) SFX.ui('upgrade', { side })
       cache = ''
     }

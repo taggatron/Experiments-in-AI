@@ -16,6 +16,32 @@ let navGen = 0
 let _bfsBuiltThisTick = 0
 const _BFS_TICK_BUDGET = 2
 function resetNavTickBudget() { _bfsBuiltThisTick = 0 }
+let osgBridgeRebuilt = false
+
+// Exact walkable corridor over the rebuilt Mordor Bridge of Osgiliath (connects East Bank -> West Bank!)
+const OSG_BRIDGE = { x0: 5190, y0: 1945, x1: 6040, y1: 2102, halfW: 36 }
+function isOnRebuiltOsgBridge(x, y) {
+  if (!osgBridgeRebuilt) return false
+  if (x < OSG_BRIDGE.x0 || x > OSG_BRIDGE.x1) return false
+  const f = (x - OSG_BRIDGE.x0) / (OSG_BRIDGE.x1 - OSG_BRIDGE.x0)
+  const cy = OSG_BRIDGE.y0 + (OSG_BRIDGE.y1 - OSG_BRIDGE.y0) * f
+  return Math.abs(y - cy) <= OSG_BRIDGE.halfW
+}
+
+// Visual elevation (px upward) so troops march squarely ON TOP of the stone bridgeheads & plank deck!
+function osgBridgeLift(u) {
+  if (!osgBridgeRebuilt || !u || !D[u.k]?.[3] || (typeof isFlying === 'function' && isFlying(u))) return 0
+  if (u.x < 5160 || u.x > 6070) return 0
+  const f = clamp((u.x - OSG_BRIDGE.x0) / (OSG_BRIDGE.x1 - OSG_BRIDGE.x0), 0, 1)
+  const cy = OSG_BRIDGE.y0 + (OSG_BRIDGE.y1 - OSG_BRIDGE.y0) * f
+  const dy = Math.abs(u.y - cy)
+  if (dy > 62) return 0
+  // Smooth trapezoidal ramp up west stone arch (5160..5320), flat across deck (5320..5910), ramp down east bank (5910..6070)
+  const rampW = clamp((u.x - 5160) / 160, 0, 1)
+  const rampE = clamp((6070 - u.x) / 160, 0, 1)
+  const lat = dy <= 42 ? 1 : clamp((62 - dy) / 20, 0, 1)
+  return 108 * Math.min(rampW, rampE) * lat
+}
 
 const tileXY = (x, y) => {
   let c0 = (x / cell) | 0; if (c0 < 0) c0 = 0; else if (c0 >= cols) c0 = cols - 1
@@ -54,6 +80,9 @@ function rebuildNavGrid() {
           if (mtStairAt(tmp) || isOnProwDeck(tmp)) val = 0
           if (typeof mtInGateFlankSolid === 'function' && mtInGateFlankSolid(tmp.x, tmp.y)) val = 3
         }
+      }
+      if (typeof isOnRebuiltOsgBridge === 'function' && isOnRebuiltOsgBridge(tmp.x, tmp.y)) {
+        val = 0
       }
       terrainType[i] = val
       openGround[i] = val === 0 ? 1 : 0
@@ -508,7 +537,8 @@ function trenchDefence(u) { return inTrench(u) ? .65 : 1 }
 
 function terrainOffset(u) {
   const elev = u?.elevation !== undefined ? u.elevation : (typeof mtElevationAt === 'function' ? mtElevationAt(u) : groundHeight(u.x, u.y))
-  return (u?.depth || 0) * 8 - elev
+  const bridge = typeof osgBridgeLift === 'function' ? osgBridgeLift(u) : 0
+  return (u?.depth || 0) * 8 - elev - bridge
 }
 
 const MINAS_TIRITH_CENTER = { x: 2000, y: 1070 }

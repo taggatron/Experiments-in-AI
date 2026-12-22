@@ -630,8 +630,262 @@ const MT_CITY_SLOTS = [
 const osgArt = {
   dome: img('osg_dome.png'),
   bridge: img('osg_bridge.png'),
+  bridgeSpan: img('osg_bridge_span.webp'),
   tower: img('osg_tower.png'),
   arch: img('osg_arch.png')
+}
+const homesteadArt = [
+  img('homestead_1.webp'),
+  img('homestead_2.webp'),
+  img('homestead_3.webp'),
+  img('homestead_4.webp')
+]
+let osgBridgeBuildAnim = null
+let osgReinforceTimer = 0
+let osgReinforceWave = 0
+let FLAMING_HOMESTEADS = []
+
+// Exact coordinates of the twin ruined Osgiliath bridgeheads & rebuilt Mordor bridge center span
+function osgBridgeGeometry() {
+  const rx = y => typeof riverCenterXAt === 'function' ? riverCenterXAt(y) : 5620
+  const rw = y => typeof riverHalfWidthAt === 'function' ? riverHalfWidthAt(y) : 242
+  const wx = rx(1985) - rw(1985) + 15, wy = 1985
+  const ex = rx(2060) + rw(2060) - 10, ey = 2060
+  return { wx, wy, ex, ey, cx: (wx + ex) * 0.5, cy: (wy + ey) * 0.5, spanW: 345 }
+}
+
+function buildFlamingHomesteads() {
+  const rx = y => typeof riverCenterXAt === 'function' ? riverCenterXAt(y) : 5620
+  const rw = y => typeof riverHalfWidthAt === 'function' ? riverHalfWidthAt(y) : 242
+  const raw = [
+    // North-East bank raided farmstead
+    { kind: 0, ox: 420, y: 1120, w: 196, flip: false },
+    { kind: 3, ox: 665, y: 1265, w: 186, flip: true  },
+    // Central East Osgiliath burning hamlet (above the bridge road)
+    { kind: 2, ox: 470, y: 1685, w: 226, flip: false },
+    { kind: 1, ox: 755, y: 1825, w: 212, flip: true  },
+    { kind: 0, ox: 990, y: 1615, w: 190, flip: true  },
+    // Mid-South East Anduin burning village (prominent right-hand bank!)
+    { kind: 1, ox: 525, y: 2350, w: 216, flip: false },
+    { kind: 3, ox: 815, y: 2545, w: 192, flip: false },
+    { kind: 2, ox: 485, y: 2820, w: 232, flip: true  },
+    { kind: 0, ox: 785, y: 3175, w: 198, flip: false }
+  ]
+  return raw.map((hs, i) => ({
+    ...hs,
+    x: Math.min(7010, rx(hs.y) + rw(hs.y) + hs.ox),
+    seed: i * 1.73 + 0.41
+  }))
+}
+
+function resetOsgiliathBridge() {
+  if (typeof osgBridgeRebuilt !== 'undefined') osgBridgeRebuilt = false
+  osgBridgeBuildAnim = null
+  osgReinforceTimer = 0
+  osgReinforceWave = 0
+  if (!FLAMING_HOMESTEADS.length) FLAMING_HOMESTEADS = buildFlamingHomesteads()
+}
+
+function rebuildOsgiliathBridge(silent = false) {
+  if (typeof osgBridgeRebuilt === 'undefined') return
+  const already = osgBridgeRebuilt
+  osgBridgeRebuilt = true
+  if (!already) {
+    osgBridgeBuildAnim = { start: t, dur: 2.2 }
+    osgReinforceTimer = 2.0
+    osgReinforceWave = 0
+    if (typeof rebuildNavGrid === 'function') rebuildNavGrid()
+    const g = osgBridgeGeometry()
+    if (typeof heroFX !== 'undefined') {
+      heroFX.push({ type: 'ring', x: g.cx, y: g.cy, r: 290, color: '#ff6418', start: t, dur: 1.55 })
+    }
+    if (typeof spawnExplosion === 'function') {
+      spawnExplosion(g.cx - 80, g.cy - 18, 52, true)
+      spawnExplosion(g.cx + 80, g.cy + 14, 52, true)
+    }
+    if (!silent && typeof SFX !== 'undefined') SFX.ui('upgrade', { side: 'mordor' })
+  }
+}
+
+const OSG_REINFORCE_WAVES = [
+  [23, 23, 24, 25],
+  [23, 23, 25, 26],
+  [24, 24, 23, 23],
+  [23, 25, 27, 23],
+  [23, 23, 24, 46]
+]
+
+function tickOsgiliathBridge(dt) {
+  // Reactively sync bridge rebuild for online 2P guests once eco.mordor.baseLevel reaches 5!
+  if ((eco?.mordor?.baseLevel || 1) >= 5 && typeof osgBridgeRebuilt !== 'undefined' && !osgBridgeRebuilt) {
+    rebuildOsgiliathBridge(true)
+  }
+  if (typeof osgBridgeRebuilt === 'undefined' || !osgBridgeRebuilt || end || !started) return
+  if (osgBridgeBuildAnim && t - osgBridgeBuildAnim.start >= osgBridgeBuildAnim.dur) {
+    osgBridgeBuildAnim = null
+  }
+  osgReinforceTimer -= dt
+  if (osgReinforceTimer > 0) return
+  osgReinforceTimer = 6.5
+  // Keep steady constant stream capped gracefully so battles stay buttery smooth
+  if (typeof MP !== 'undefined' && MP.isGuest()) return
+  const liveMordor = units.filter(u => u.enemy && D[u.k][3] && u.h > 0).length
+  const maxLive = (typeof balrogDisabled !== 'undefined' && balrogDisabled) ? 260 : 145
+  if (liveMordor >= maxLive || (typeof pop === 'function' && pop('mordor') >= cap('mordor') + 36)) return
+  const squad = OSG_REINFORCE_WAVES[osgReinforceWave++ % OSG_REINFORCE_WAVES.length]
+  const g = osgBridgeGeometry()
+  const baseEx = g.ex + 175, baseEy = g.ey + 28
+  const westGoal = { x: g.wx - 240, y: g.wy - 35 }
+  for (let i = 0; i < squad.length; i++) {
+    const k = squad[i]
+    const sx = baseEx + (i % 2) * 34 + (Math.random() - .5) * 14
+    const sy = baseEy + Math.floor(i / 2) * 28 - 14 + (Math.random() - .5) * 10
+    const u = add(k, sx, sy)
+    u.facing = Math.atan2(westGoal.y - sy, westGoal.x - sx)
+    u.goal = { x: westGoal.x + (Math.random() - .5) * 65, y: westGoal.y + (Math.random() - .5) * 44 }
+  }
+  if (typeof spawnSmokePuff === 'function') {
+    spawnSmokePuff(baseEx, baseEy - 12, -18, -14, 9, 26, 0.9, 'road', 0.55)
+  }
+}
+
+function drawOsgiliathBridgeSpan(ctx) {
+  if (typeof osgBridgeRebuilt === 'undefined' || !osgBridgeRebuilt) return
+  const im = osgArt.bridgeSpan
+  if (!im?.naturalWidth) return
+  const g = osgBridgeGeometry()
+  const w = g.spanW
+  const h = w * im.height / im.width
+  const x0 = g.cx - w * 0.5
+  const y0 = g.cy + h * 0.24 - h - 6
+  const prog = osgBridgeBuildAnim ? clamp((t - osgBridgeBuildAnim.start) / osgBridgeBuildAnim.dur, 0, 1) : 1
+  ctx.save()
+  if (prog < 1) {
+    // Timber siege span builds inward symmetrically from both stone towers!
+    const half = w * 0.5 * ease(prog)
+    ctx.beginPath()
+    ctx.rect(x0, y0 - 20, half, h + 40)
+    ctx.rect(x0 + w - half, y0 - 20, half, h + 40)
+    ctx.clip()
+  }
+  // Subtle dark water shadow beneath the rebuilt stone arch
+  ctx.fillStyle = 'rgba(8, 16, 18, 0.34)'
+  ctx.beginPath()
+  ctx.ellipse(g.cx, g.cy + 18, w * 0.44, 34, 0.16, 0, Math.PI * 2)
+  ctx.fill()
+  paintSprite(ctx, im, x0, y0, w, h)
+
+  // Live flickering orange flames atop the twin forged-iron center parapet braziers!
+  if (prog > 0.6 && typeof getVfxSprites === 'function' && typeof drawCachedGlow === 'function') {
+    const vfx = getVfxSprites()
+    const braziers = [
+      [x0 + w * 0.445, y0 + h * 0.285],
+      [x0 + w * 0.556, y0 + h * 0.085]
+    ]
+    ctx.globalCompositeOperation = 'lighter'
+    for (let i = 0; i < braziers.length; i++) {
+      const [bx, by] = braziers[i]
+      const flk = 0.80 + 0.20 * Math.sin(t * 15 + i * 2.4)
+      ctx.globalAlpha = 0.65 * flk
+      drawCachedGlow(ctx, bx, by - 4, 28 * flk, '#ff5a12', '#fff2aa')
+      const sway = Math.sin(t * 12 + i * 1.9)
+      ctx.save()
+      ctx.translate(bx, by + 2)
+      ctx.rotate(-Math.PI * 0.5 - 0.12 + sway * 0.18)
+      ctx.globalAlpha = 0.88 * flk
+      ctx.drawImage(vfx.flame, -4, -9, 28 * flk, 18 * flk)
+      ctx.restore()
+    }
+  }
+  ctx.restore()
+}
+
+// Fire anchor points per homestead sprite variant (normalized [fx, fy, sizeScale])
+const HOMESTEAD_FIRES = [
+  [[0.46, 0.34, 0.26], [0.64, 0.40, 0.28], [0.76, 0.46, 0.22], [0.35, 0.68, 0.16], [0.74, 0.60, 0.15]], // 0: farmhouse
+  [[0.44, 0.42, 0.30], [0.56, 0.48, 0.28], [0.38, 0.34, 0.22], [0.68, 0.64, 0.16]],                      // 1: stone barn
+  [[0.36, 0.32, 0.24], [0.46, 0.38, 0.22], [0.64, 0.30, 0.26], [0.74, 0.38, 0.22], [0.34, 0.54, 0.15]], // 2: twin cottages
+  [[0.44, 0.34, 0.26], [0.60, 0.30, 0.24], [0.76, 0.54, 0.28], [0.80, 0.62, 0.22]]                       // 3: stable + blazing hayrick
+]
+
+function drawFlamingHomestead(hs) {
+  const im = homesteadArt[hs.kind]; if (!im?.naturalWidth) return
+  const w = hs.w, h = w * im.height / im.width
+  const baseY = hs.y + h * 0.24
+  const topY = baseY - h
+  const vfx = typeof getVfxSprites === 'function' ? getVfxSprites() : null
+  const anchors = HOMESTEAD_FIRES[hs.kind] || HOMESTEAD_FIRES[0]
+  const fDir = hs.flip ? -1 : 1
+  const pulse = 0.84 + 0.16 * Math.sin(t * 11 + hs.seed)
+
+  c.save()
+  // Soft ground soot scar & subtle cast shadow blending naturally into the grass
+  ellipse(hs.x + 6, hs.y + h * 0.17, w * 0.44, h * 0.14, 'rgba(16,12,8,0.28)')
+  // Soft wide flickering orange firelight pool spilling organically onto surrounding turf
+  if (typeof drawCachedGlow === 'function') {
+    c.save()
+    c.globalCompositeOperation = 'lighter'
+    c.globalAlpha = 0.17 * pulse
+    drawCachedGlow(c, hs.x, hs.y + h * 0.02, w * 0.85, '#ff5610', '#ffd06a')
+    c.restore()
+  }
+
+  // Sprite
+  c.save()
+  c.translate(hs.x, baseY)
+  if (hs.flip) c.scale(-1, 1)
+  paintSprite(c, im, -w * 0.5, -h, w, h)
+  c.restore()
+
+  // Live roaring flames + incandescent ember glow + rich tall drifting smoke column (zero GC!)
+  if (vfx) {
+    // 1. Thick continuous rising billowing smoke plumes leaning left over River Anduin (zero smokePuffs slots used!)
+    const smokeCount = 10
+    for (let i = 0; i < smokeCount; i++) {
+      const q = (t * 0.19 + hs.seed * 0.37 + i / smokeCount) % 1
+      const r = w * (0.11 + q * 0.34)
+      const driftX = -q * w * 0.72 + Math.sin(t * 1.3 + hs.seed + i * 1.7) * 12
+      const riseY = -q * h * 1.95
+      const sx = hs.x + fDir * w * (hs.kind === 3 ? 0.10 : 0.04) + driftX
+      const sy = topY + h * 0.32 + riseY
+      const env = Math.sin(q * Math.PI)
+      c.globalAlpha = env * (q < 0.16 ? 0.72 : q < 0.58 ? 0.90 : 0.68)
+      const set = q < 0.14 ? vfx.smokeWarm : q < 0.58 ? vfx.smokeDark : vfx.smokeGrey
+      c.drawImage(set[(i + hs.kind) & 3], sx - r, sy - r, r * 2, r * 2)
+    }
+
+    // 2. Additive animated multi-tongue flame overlay at collapsed roof rafters, windows & hayrick
+    c.save()
+    c.globalCompositeOperation = 'lighter'
+    for (let i = 0; i < anchors.length; i++) {
+      const [afX, afY, scF] = anchors[i]
+      const sway = Math.sin(t * (9.5 + (i % 3) * 2.8) + hs.seed + i * 2.1)
+      const fx = hs.x + fDir * (afX - 0.5) * w + sway * 3.0
+      const fy = topY + afY * h
+      const flLen = h * scF * 1.15 * (0.85 + 0.22 * Math.abs(sway))
+      const flWid = w * scF * 0.56 * (0.86 + 0.16 * Math.cos(t * 13 + i))
+      if (typeof drawCachedGlow === 'function') {
+        c.globalAlpha = 0.44 * pulse
+        drawCachedGlow(c, fx, fy - flLen * 0.25, flWid * 1.15, '#ff5010', '#fff0a4')
+      }
+      c.save()
+      c.translate(fx, fy + 4)
+      c.rotate(-Math.PI * 0.5 - 0.16 + sway * 0.16)
+      c.globalAlpha = 0.84 * (0.84 + 0.16 * Math.cos(t * 17 + i))
+      c.drawImage(vfx.flame, -flLen * 0.16, -flWid * 0.5, flLen, flWid)
+      c.restore()
+    }
+    // 3. Rising glowing embers drifting upward with the smoke plume
+    for (let i = 0; i < 4; i++) {
+      const eq = (t * 0.42 + hs.seed + i * 0.25) % 1
+      const ex = hs.x - eq * w * 0.34 + Math.sin(t * 5 + i * 3.1 + hs.seed) * 14
+      const ey = topY + h * 0.42 - eq * h * 0.92
+      c.globalAlpha = (1 - eq) * 0.78
+      if (typeof drawCachedGlow === 'function') drawCachedGlow(c, ex, ey, 4.5, '#ff7a18', '#fff4b8')
+    }
+    c.restore()
+  }
+  c.restore()
 }
 function buildOsgiliathRuins() {
   const rx = y => typeof riverCenterXAt === 'function' ? riverCenterXAt(y) : 5620
@@ -649,7 +903,10 @@ function buildOsgiliathRuins() {
   ]
 }
 let OSGILIATH_RUINS = []
-window.addEventListener('DOMContentLoaded', () => { OSGILIATH_RUINS = buildOsgiliathRuins() })
+window.addEventListener('DOMContentLoaded', () => {
+  OSGILIATH_RUINS = buildOsgiliathRuins()
+  FLAMING_HOMESTEADS = buildFlamingHomesteads()
+})
 
 // ---- CHUNKY 3D VOLUMETRIC STONE MERLON RENDERER (MATCHING 1.png GATEHOUSE & 2.png WATCHTOWER!) ----
 function drawStoneMerlon3D(ctx, x, y, w, h, depth, dark, ghost, ghostOk) {

@@ -69,7 +69,7 @@ const AI_DIFFICULTIES = {
     maxRoutes: 3,
     maxWorkers: 4,
     maxBaseLvlGondor: 5,
-    maxBaseLvlMordor: 4,
+    maxBaseLvlMordor: 5,
     techDelayMul: 1.00,
     waveSizeMul: 1.00,
     waveCooldown: 0,
@@ -94,7 +94,7 @@ const AI_DIFFICULTIES = {
     maxRoutes: 4,
     maxWorkers: 4,
     maxBaseLvlGondor: 5,
-    maxBaseLvlMordor: 4,
+    maxBaseLvlMordor: 5,
     techDelayMul: 0.72,
     waveSizeMul: 1.20,
     waveCooldown: 0,
@@ -589,7 +589,8 @@ function tickMordorAI() {
       const wantUpgrade =
         (nxt === 2 && ((dcfg.id === 'legendary' && pits && foundry) || (t >= 38 * tm && ((pits && foundry) || t >= 58 * tm)))) ||
         (nxt === 3 && (t >= 115 * tm || (aerie && combatUnits.length >= 5 && t >= 92 * tm))) ||
-        (nxt === 4 && reqOk && (t >= 200 * tm || (combatUnits.length >= 7 && t >= 175 * tm)))
+        (nxt === 4 && reqOk && (t >= 200 * tm || (combatUnits.length >= 7 && t >= 175 * tm))) ||
+        (nxt === 5 && (t >= 295 * tm || (combatUnits.length >= 10 && t >= 255 * tm)))
       if (reqOk && wantUpgrade) {
         if (eco.mordor.cash >= cfg.gold && eco.mordor.metal >= cfg.iron) {
           startBaseUpgrade('mordor', true)

@@ -434,6 +434,7 @@ function setupBattlefield(newMode = 'mordor') {
   if (typeof craters !== 'undefined') craters.length = 0
   if (typeof ashPiles !== 'undefined') ashPiles.length = 0
   if (typeof resetWhiteTreeAndDenethor === 'function') resetWhiteTreeAndDenethor()
+  if (typeof resetOsgiliathBridge === 'function') resetOsgiliathBridge()
   if (typeof deathFalls !== 'undefined') deathFalls.length = 0
   if (typeof resetRagdolls === 'function') resetRagdolls()
   if (typeof resetTrade === 'function') resetTrade()
@@ -1080,6 +1081,7 @@ function tick(dt) {
   }
   tickTrade(dt)
   if (typeof tickBaseUpgrades === 'function') tickBaseUpgrades(dt)
+  if (typeof tickOsgiliathBridge === 'function') tickOsgiliathBridge(dt)
   tickQueues(dt)
   if (started && matchMode === 'gondor' && wave < 4 && t >= next) dispatch(wave + 1)
   updateLanding()
@@ -3169,7 +3171,7 @@ function draw(forceUI = true) {
         }
       }
     }
-    u._sortY = sy
+    u._sortY = (typeof osgBridgeLift === 'function' && osgBridgeLift(u) > 4) ? Math.max(sy, 2075) : sy
     lowerItems.push(u)
   }
   // Push standalone active curved stone stairway archways (skipping any slot drawn by a built/building Archway Gate!)
@@ -3196,6 +3198,15 @@ function draw(forceUI = true) {
       }
     }
   }
+  if (typeof FLAMING_HOMESTEADS !== 'undefined') {
+    const hVisX = halfW + 420, hVisY = (H - T - B) / (2 * s) + 460
+    for (let i = 0; i < FLAMING_HOMESTEADS.length; i++) {
+      const hs = FLAMING_HOMESTEADS[i]
+      if (Math.abs(hs.x - cam.x) < hVisX && Math.abs(hs.y - cam.y) < hVisY) {
+        lowerItems.push({ ...hs, isHomestead: true, _sortY: hs.y })
+      }
+    }
+  }
   if (hasMtInView && typeof drawMinasTirithProw === 'function') {
     const py = (typeof MT !== 'undefined' ? MT.y : 1070) + 240
     lowerItems.push({ isProw: true, y: py, _sortY: py })
@@ -3212,11 +3223,13 @@ function draw(forceUI = true) {
 
   for (let i = 0; i < landings.length; i++) drawLandingOne(landings[i])
   if (typeof drawBlackShip === 'function') drawBlackShip()
+  if (typeof drawOsgiliathBridgeSpan === 'function') drawOsgiliathBridgeSpan(c)
   for (let i = 0; i < lowerItems.length; i++) {
     const o = lowerItems[i]
     if (o.isProw) drawMinasTirithProw()
     else if (o.isArch) drawStairArchway(c, o.slot)
     else if (o.isRuin) drawOsgiliathRuin(o)
+    else if (o.isHomestead) drawFlamingHomestead(o)
     else if (o.route) drawTrader(o.route, o)
     else sprite(o)
   }
@@ -3545,7 +3558,8 @@ function hud() {
       ? (eco.mordor.baseLevel === 1 ? ' · Upgrade to unlock Heroes'
         : eco.mordor.baseLevel === 2 ? ' · Lv 3 unlocks Witch-king'
         : eco.mordor.baseLevel === 3 ? (balrogDisabled ? ' · Pelennor Siege (Balrog disabled)' : mordorChasm() ? ' · Lv 4 unlocks Balrog' : ' · Build Fiery Chasm for Lv 4 (Balrog)')
-        : balrogDisabled ? ' · Pelennor Siege (Balrog disabled)' : ' · All Heroes unlocked')
+        : eco.mordor.baseLevel === 4 ? ' · Lv 5 rebuilds Osgiliath Bridge'
+        : ' · Osgiliath Bridge rebuilt · Steady reinforcements!')
       : (eco.gondor.baseLevel === 1 ? ' · Gimli ready · Lv 2 unlocks Legolas'
         : eco.gondor.baseLevel === 2 ? ' · Lv 3 unlocks Gandalf the White'
         : eco.gondor.baseLevel === 3 ? ' · Lv 4 unlocks Éomer, Éowyn & Rohirrim'
@@ -4170,7 +4184,7 @@ function addUpgradeAndHeroCards(btn, hq, side) {
     const nxt = lvl + 1, cfg = baseUpgradeConfig(side, nxt)
     const unlockLabel = side === 'gondor'
       ? (nxt === 2 ? 'Legolas' : nxt === 3 ? 'Gandalf the White' : nxt === 4 ? 'Éomer, Éowyn & Riders of Rohan' : 'Black Ships (Aragorn & Army of the Dead at 12:00)')
-      : (nxt === 2 ? 'Gothmog' : nxt === 3 ? 'Witch-king' : 'Balrog (Flame of Udûn)')
+      : (nxt === 2 ? 'Gothmog' : nxt === 3 ? 'Witch-king' : nxt === 4 ? 'Balrog (Flame of Udûn)' : 'Bridge of Osgiliath & Steady Reinforcements')
     const reqMissing = !!(cfg.reqBuilding && !units.some(v => v.k === cfg.reqBuilding && !v.build && v.h > 0))
     const subTxt = upg ? Math.ceil(upg.left) + 's left' : reqMissing ? 'Needs ' + D[cfg.reqBuilding][0] : '◉ ' + cfg.gold + ' &nbsp; ◈ ' + cfg.iron
     btn('<span class="badge">Lv ' + nxt + '</span><img alt="" src="' + art[hq.k].src + '">' + (upg ? 'Upgrading...' : 'Upgrade Lv ' + nxt) + '<span>' + subTxt + '</span>', () => startBaseUpgrade(side), (reqMissing ? 'Build ' + D[cfg.reqBuilding][0] + ' first · ' : '') + 'Upgrade to Level ' + nxt + ': +' + cfg.hpBonus + ' HP, +' + cfg.capBonus + ' unit cap, faster tribute & unlocks ' + unlockLabel, 'card upgrade' + (reqMissing && !upg ? ' locked' : ''), !!upg || reqMissing)
@@ -5209,6 +5223,9 @@ onkeydown = e => {
       st.metal += 10000
       if (side === 'gondor' && prevLvl <= 3 && maxLvl >= 4 && typeof triggerDenethorSpireRun === 'function') {
         triggerDenethorSpireRun()
+      }
+      if (side === 'mordor' && maxLvl >= 5 && typeof rebuildOsgiliathBridge === 'function') {
+        rebuildOsgiliathBridge(false)
       }
       const hq = factionBase(side)
       if (hq && (hq.k === 0 || hq.k === 10)) hq.h = maxHp(hq)
