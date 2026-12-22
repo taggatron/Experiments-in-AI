@@ -95,7 +95,7 @@ const isHero = u => !!u && HERO_TYPES.has(u.k)
 const isInvulnerable = u => !!u && u.k === 44
 const isMountedWitchKing = u => !!u && u.k === 35 && !!u.mountedFellbeast
 const isFlying = u => !!u && (u.k === 30 || (isMountedWitchKing(u) && !u.fellbeastGrounded))
-const unitDrawW = u => !u ? 0 : isMountedWitchKing(u) ? (u.fellbeastGrounded ? 156 : 134) : (u.k === 2 && u.wallTowerSlotId) ? 96 : D[u.k][1]
+const unitDrawW = u => !u ? 0 : isMountedWitchKing(u) ? (u.fellbeastGrounded ? 156 : 134) : (u.k === 2 && u.wallTowerSlotId) ? 96 : (D[u.k]?.[1] ?? 0)
 const unitDrawArt = u => !u ? null : (isMountedWitchKing(u) && u.fellbeastGrounded && witchKingGroundArt.naturalWidth) ? (u.decapitating && witchKingHeadlessArt.naturalWidth ? witchKingHeadlessArt : witchKingGroundArt) : (isMountedWitchKing(u) && witchKingFlyArt.naturalWidth) ? witchKingFlyArt : (u.k === 30 && !u.isNineNazgul && orcFellbeastArt.naturalWidth) ? orcFellbeastArt : (u.k === 26 && u.trollVar > 0 && typeof trollVarArt !== 'undefined' && trollVarArt[u.trollVar]?.naturalWidth) ? trollVarArt[u.trollVar] : art[u.k]
 const unitSide = u => !u ? 'neutral' : u.k === 8 ? 'neutral' : u.enemy ? 'mordor' : 'gondor'
 const isOwned = (u, side = activeSide) => !!u && unitSide(u) === side

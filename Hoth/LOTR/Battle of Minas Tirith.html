@@ -1803,7 +1803,7 @@ const isHero = u => !!u && HERO_TYPES.has(u.k)
 const isInvulnerable = u => !!u && u.k === 44
 const isMountedWitchKing = u => !!u && u.k === 35 && !!u.mountedFellbeast
 const isFlying = u => !!u && (u.k === 30 || (isMountedWitchKing(u) && !u.fellbeastGrounded))
-const unitDrawW = u => !u ? 0 : isMountedWitchKing(u) ? (u.fellbeastGrounded ? 156 : 134) : (u.k === 2 && u.wallTowerSlotId) ? 96 : D[u.k][1]
+const unitDrawW = u => !u ? 0 : isMountedWitchKing(u) ? (u.fellbeastGrounded ? 156 : 134) : (u.k === 2 && u.wallTowerSlotId) ? 96 : (D[u.k]?.[1] ?? 0)
 const unitDrawArt = u => !u ? null : (isMountedWitchKing(u) && u.fellbeastGrounded && witchKingGroundArt.naturalWidth) ? (u.decapitating && witchKingHeadlessArt.naturalWidth ? witchKingHeadlessArt : witchKingGroundArt) : (isMountedWitchKing(u) && witchKingFlyArt.naturalWidth) ? witchKingFlyArt : (u.k === 30 && !u.isNineNazgul && orcFellbeastArt.naturalWidth) ? orcFellbeastArt : (u.k === 26 && u.trollVar > 0 && typeof trollVarArt !== 'undefined' && trollVarArt[u.trollVar]?.naturalWidth) ? trollVarArt[u.trollVar] : art[u.k]
 const unitSide = u => !u ? 'neutral' : u.k === 8 ? 'neutral' : u.enemy ? 'mordor' : 'gondor'
 const isOwned = (u, side = activeSide) => !!u && unitSide(u) === side
@@ -13612,18 +13612,18 @@ function renderUnitIcon(canvas, u, source) {
   const ctx = canvas.getContext('2d')
   const k = u?.k
   const mountedWK = typeof isMountedWitchKing === 'function' && isMountedWitchKing(u)
-  const extent = k === 30 || k === 'eagle' || mountedWK || k === 29 ? .70 : .90
+  const extent = k === 30 || k === 'eagle' || k === 'crow' || mountedWK || k === 29 ? .70 : .90
   const fit = extent * Math.min(canvas.width / source.naturalWidth, canvas.height / source.naturalHeight)
   const w = fit * source.naturalWidth, h = fit * source.naturalHeight
   const x = (canvas.width - w) / 2, y = (canvas.height - h) / 2 + (k === 29 ? canvas.height * .06 : 0)
   ctx.clearRect(0, 0, canvas.width, canvas.height)
   if (!u || reducedIconMotion.matches) {
     ctx.drawImage(source, x, y, w, h)
-  } else if (k === 'eagle') {
-    paintMotionFrame(ctx, k, t * .82, x, y, w, h)
+  } else if (k === 'eagle' || k === 'crow') {
+    paintMotionFrame(ctx, k, t * (k === 'crow' ? 1.85 : .82), x, y, w, h)
   } else {
     // Draw in world units so glows and tool movement keep their in-game proportions.
-    const refW = typeof unitDrawW === 'function' ? unitDrawW(u) : D[k][1]
+    const refW = (typeof unitDrawW === 'function' ? unitDrawW(u) : D[k]?.[1]) || w || 1
     const scale = w / refW, previousScale = _paintScale
     ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale)
     _paintScale = scale
