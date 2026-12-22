@@ -1002,6 +1002,8 @@ const BEAST_TYPES = new Set([26, 28])
 const SIEGE_TYPES = new Set([21, 27, 29, 38, 45, 46])
 const WALL_WALKABLE = new Set([16, 17, 18, 19, 23, 24, 25, 31, 32, 33, 34, 35, 36, 39, 42, 43, 44]) // All foot troops & heroes can walk & fight along walls!
 const WALL_MOUNTABLE = new Set([17, 18, 19, 31, 32, 33, 36, 42, 43, 44]) // Gondor Soldiers, Pikemen, Archers & Heroes can climb & walk freely on walls!
+const PRODUCER_TYPES = new Set([0, 3, 4, 5, 6, 10, 11, 12, 13, 40])
+const isProducer = u => !!u && PRODUCER_TYPES.has(u.k) && !D[u.k][3]
 const isEngineer = u => !!u && (u.k === 16 || u.k === 22)
 const isHero = u => !!u && HERO_TYPES.has(u.k)
 const isInvulnerable = u => !!u && u.k === 44
@@ -1650,7 +1652,7 @@ function spawnFrom(producer, k) {
   const u = add(k, pos.x, pos.y)
   if (isAISide(side) && D[k][3] && !isEngineer(u)) u.aiOrder = 'rally'
   if (eco[side]?.stats) eco[side].stats.trained++
-  if (side === 'mordor') {
+  if (!applyRallyPoint(u, producer) && side === 'mordor') {
     const rx = pos.x - 58 - (u.id % 5) * 24, ry = pos.y + 28 + (u.id % 3) * 24
     u.goal = isFlying(u) ? { x: rx, y: ry } : accessible({ x: rx, y: ry })
   }
@@ -1667,6 +1669,187 @@ function spawnFrom(producer, k) {
     else if (side === activeSide) SFX.ui('complete', { side })
   }
   return u
+}
+
+// ---- BUILDING SPAWN / RALLY POINT SYSTEM ----
+function getRallyDest(rp) {
+  if (!rp) return null
+  const tgt = rp.targetId ? _unitMap.get(rp.targetId) : null
+  if (tgt && (tgt.h > 0 || tgt.k === 8)) return { x: tgt.x, y: tgt.y, target: tgt }
+  return { x: rp.x, y: rp.y, target: null }
+}
+
+function setBuildingRally(producers, p, v = null) {
+  const list = producers.filter(u => isProducer(u) && !u.build && u.h > 0)
+  if (!list.length) return false
+  const side = unitSide(list[0])
+  const rPt = p._raw || p
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    MP.sendCommand({
+      type: 'setRally',
+      ids: list.map(u => u.id),
+      x: Math.round(p.x), y: Math.round(p.y),
+      rx: Math.round(rPt.x), ry: Math.round(rPt.y),
+      targetId: v?.id || 0
+    })
+    mark = { x: p.x, y: p.y, t }
+    if (typeof SFX !== 'undefined') SFX.ui('order', { side })
+    cache = ''
+    return true
+  }
+  const hasValidTarget = !!(v && v !== list[0] && (v.k === 8 || v.k === 37 || v.k === 28 || v.k === 45 || v.enemy !== list[0].enemy || (!D[v.k][3] && isOwned(v, side))))
+  let label = 'ground position'
+  for (const b of list) {
+    b.rally = {
+      x: Math.round(p.x), y: Math.round(p.y),
+      rx: Math.round(rPt.x), ry: Math.round(rPt.y),
+      targetId: hasValidTarget ? v.id : 0
+    }
+  }
+  if (hasValidTarget) {
+    if (v.k === 8) label = 'Supply Stockpile (auto-gather)'
+    else if (v.k === 37 && isOwned(v, side)) label = 'Minas Tirith Wall (auto-mount)'
+    else if (v.k === 28 && isOwned(v, side)) label = 'Mûmakil howdah (auto-board)'
+    else if (v.k === 45 && isOwned(v, side)) label = 'Siege Tower (wall assault)'
+    else if (isHostile(list[0], v)) label = D[v.k][0] + ' (auto-attack)'
+    else if (!D[v.k][3] && isOwned(v, side)) label = D[v.k][0] + (v.build ? ' (assist build)' : ' (repair / douse)')
+  }
+  mark = { x: p.x, y: p.y, t }
+  if (typeof SFX !== 'undefined' && side === activeSide) SFX.ui('order', { side })
+  if (side === activeSide) {
+    const srcNm = list.length > 1 ? list.length + ' buildings' : D[list[0].k][0]
+    say(srcNm + ' spawn point set → ' + label)
+  }
+  cache = ''
+  return true
+}
+
+function clearBuildingRally(producers) {
+  const list = producers.filter(u => isProducer(u) && u.h > 0)
+  if (!list.length) return false
+  if (typeof MP !== 'undefined' && MP.isGuest()) {
+    MP.sendCommand({ type: 'clearRally', ids: list.map(u => u.id) })
+    cache = ''
+    return true
+  }
+  for (const b of list) b.rally = null
+  if (unitSide(list[0]) === activeSide) {
+    say((list.length > 1 ? list.length + ' buildings' : D[list[0].k][0]) + ' spawn point cleared')
+  }
+  cache = ''
+  return true
+}
+
+function applyRallyPoint(u, producer) {
+  if (!u || !producer?.rally || !D[u.k][3]) return false
+  const rp = producer.rally
+  const rd = getRallyDest(rp)
+  if (!rd) return false
+  const tgt = rd.target
+  const side = unitSide(u)
+  if (tgt && tgt.k === 8 && isEngineer(u)) {
+    u.target = tgt; u.goal = null; return true
+  }
+  if (tgt && tgt.k === 37 && !tgt.build && side === 'gondor' && WALL_MOUNTABLE.has(u.k) && typeof orderMountWall === 'function') {
+    const pol = mtPolar({ x: rp.rx ?? rp.x, y: (rp.ry ?? rp.y) + (wallSlotById(tgt.wallSlotId)?.elevTop || 0) })
+    const sl = wallSlotById(tgt.wallSlotId)
+    const ang = (sl && pol && pol.a >= sl.a0 && pol.a <= sl.a1) ? pol.a : null
+    if (orderMountWall([u], tgt, true, ang) > 0) return true
+  }
+  if (tgt && tgt.k === 28 && isOwned(tgt, 'mordor') && side === 'mordor' && typeof BOARDABLE_TYPES !== 'undefined' && BOARDABLE_TYPES.has(u.k)) {
+    if (typeof orderBoardMumakil === 'function' && orderBoardMumakil([u], tgt) > 0) return true
+  }
+  if (tgt && tgt.k === 45 && tgt.dockedWallId && isOwned(tgt, 'mordor') && side === 'mordor' && WALL_WALKABLE.has(u.k)) {
+    if (typeof orderBoardDockedSiegeTower === 'function' && orderBoardDockedSiegeTower([u], tgt) > 0) return true
+  }
+  if (tgt && isHostile(u, tgt) && !isEngineer(u)) {
+    u.target = tgt; u.goal = null; return true
+  }
+  if (tgt && isEngineer(u) && isOwned(tgt, side) && !D[tgt.k][3]) {
+    if (tgt.build || tgt.transform) { assignBuild(u, tgt, false); return true }
+    if (tgt.h < maxHp(tgt) || tgt.fireBurn) { u.target = tgt; u.goal = null; return true }
+  }
+  // Spread spawned units gently around the rally flag so armies fan out cleanly instead of stacking!
+  const spreadA = (u.id * 2.39996) % (Math.PI * 2)
+  const spreadR = 14 + (u.id % 3) * 14
+  const gx = clamp(rd.x + Math.cos(spreadA) * spreadR, 40, MW - 40)
+  const gy = clamp(rd.y + Math.sin(spreadA) * spreadR * 0.65, 40, MH - 40)
+  u.goal = isFlying(u) ? { x: gx, y: gy } : accessible({ x: gx, y: gy })
+  return true
+}
+
+function drawRallyPoints() {
+  if (!sel.length) return
+  const producers = sel.filter(u => isOwned(u, activeSide) && isProducer(u) && !u.build && u.h > 0 && u.rally)
+  if (!producers.length && mode !== 'rally') return
+  const dark = activeSide === 'mordor'
+  const lineCol = dark ? '#ff9852' : '#7ae8ff'
+  const flagDark = dark ? '#8a2314' : '#1b4f78'
+  const flagLight = dark ? '#ff8b3d' : '#f2f7fc'
+  c.save()
+  for (let i = 0; i < producers.length; i++) {
+    const b = producers[i], rp = b.rally
+    const rd = getRallyDest(rp)
+    if (!rd) continue
+    const bElev = typeof terrainOffset === 'function' ? terrainOffset(b) : 0
+    const dElev = typeof terrainOffset === 'function' ? terrainOffset(rd.target || rd) : 0
+    const sx = b.x + (b.k === 0 ? 52 : dark ? -62 : 52)
+    const sy = b.y + bElev + 18
+    const tx = rd.x, ty = rd.y + dElev
+    const isTgt = !!rd.target
+    const col = isTgt && isHostile(b, rd.target) ? '#ff5844' : isTgt && rd.target.k === 8 ? '#ffd86b' : lineCol
+
+    // Animated dashed rally path line from building doorway to spawn flag
+    c.save()
+    c.strokeStyle = 'rgba(10,16,22,0.58)'; c.lineWidth = Math.max(3.5, 4.5 / s)
+    c.setLineDash([10 / s, 7 / s]); c.lineDashOffset = -t * (26 / s)
+    c.beginPath(); c.moveTo(sx, sy); c.lineTo(tx, ty); c.stroke()
+    c.strokeStyle = col; c.lineWidth = Math.max(2, 2.3 / s)
+    c.beginPath(); c.moveTo(sx, sy); c.lineTo(tx, ty); c.stroke()
+    c.restore()
+
+    // Pulsing ground target ring
+    const pulse = 0.72 + 0.28 * Math.sin(t * 5.2 + b.id)
+    ellipse(tx, ty, 17 * pulse + 4, (17 * pulse + 4) * 0.52, col + '26', col)
+
+    // Crisp waving RTS Rally Banner Flag at the spawn point!
+    const poleH = 38 / Math.max(0.55, Math.min(1.4, s))
+    const fw = 22 / Math.max(0.55, Math.min(1.4, s))
+    const fh = 13 / Math.max(0.55, Math.min(1.4, s))
+    const wave = Math.sin(t * 6.5 + b.id) * (fh * 0.22)
+    c.save()
+    c.translate(tx, ty)
+    c.strokeStyle = '#121820'; c.lineWidth = 4 / Math.max(0.55, Math.min(1.4, s))
+    c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -poleH); c.stroke()
+    c.strokeStyle = '#e8d4a4'; c.lineWidth = 1.9 / Math.max(0.55, Math.min(1.4, s))
+    c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -poleH); c.stroke()
+    // Waving swallowtail pennant
+    c.fillStyle = flagDark; c.strokeStyle = col; c.lineWidth = 1.2 / Math.max(0.55, Math.min(1.4, s))
+    c.beginPath()
+    c.moveTo(0, -poleH)
+    c.quadraticCurveTo(fw * 0.5, -poleH + wave, fw, -poleH + fh * 0.14 - wave * 0.5)
+    c.lineTo(fw * 0.74, -poleH + fh * 0.5)
+    c.lineTo(fw, -poleH + fh * 0.88 - wave * 0.5)
+    c.quadraticCurveTo(fw * 0.5, -poleH + fh + wave, 0, -poleH + fh)
+    c.closePath(); c.fill(); c.stroke()
+    // Emblem star/eye accent
+    c.fillStyle = flagLight
+    c.beginPath(); c.arc(fw * 0.36, -poleH + fh * 0.5 + wave * 0.3, Math.max(1.8, fh * 0.2), 0, Math.PI * 2); c.fill()
+    // Gold finial knob
+    c.fillStyle = '#ffe08a'
+    c.beginPath(); c.arc(0, -poleH, Math.max(2, 2.5 / Math.max(0.55, Math.min(1.4, s))), 0, Math.PI * 2); c.fill()
+    c.restore()
+  }
+  if (mode === 'rally' && mouse) {
+    const rElev = typeof terrainOffset === 'function' ? terrainOffset(mouse) : 0
+    ellipse(mouse.x, mouse.y + rElev, 22, 11, lineCol + '30', lineCol)
+    c.save(); c.translate(mouse.x, mouse.y + rElev - 30); c.scale(1 / s, 1 / s)
+    c.font = 'bold 12px Arial'; c.textAlign = 'center'
+    c.fillStyle = '#0f1822e4'; c.fillRect(-86, -12, 172, 22)
+    c.fillStyle = '#ffe8a8'; c.fillText('Tap / Click Spawn Point', 0, 3)
+    c.restore()
+  }
+  c.restore()
 }
 
 function nearest(u, list, r = Infinity, ignoreMounted = false) {
@@ -3972,6 +4155,7 @@ function draw(forceUI = true) {
   for (const o of flyingVisible) { if (o.route) drawTrader(o.route, o); else sprite(o) }
   if (typeof drawHeroFX === 'function') drawHeroFX()
   drawAir()
+  drawRallyPoints()
 
   if (mark && t - mark.t < .8) ellipse(mark.x, mark.y, 20, 10, 'transparent', activeSide === 'mordor' ? '#ff7a33' : '#70dcff')
   if (formationMarks && t - formationMarks.t < 1.35) {
@@ -4352,8 +4536,9 @@ function hud() {
   const pCd = u && isHero(u) ? heroReady(u) : 0
   const cargoSig = u?.k === 28 ? ((u.cargo?.length || 0) * 100 + (u.mumakCharge ? 99 : (typeof mumakChargeReady === 'function' ? mumakChargeReady(u) : 0))) : u?.k === 45 ? ((u.siegeCrew?.length || 0) * 10 + (u.dockedWallId ? 1 : 0)) : u?.k === 35 ? (u.mountedFellbeast ? 2 : 1) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0) + (typeof adjacentOpenArchSlot === 'function' && adjacentOpenArchSlot(u.wallSlotId) ? 1000 : 0)) : u?.mountedWallId ? 99 : 0
   const twSig = (u?.k === 2 || u?.k === 14) ? (u.rapidUntil > t ? 'A' : (u.rapidCd || 0) > t ? Math.ceil(u.rapidCd - t) : 'R') : ''
+  const rallySig = (u && isProducer(u) && u.rally) ? (u.rally.x + ',' + u.rally.y + ',' + (u.rally.targetId || 0)) : ''
   const formSig = (eco[side].formation || 'line') + ':' + (sel.some(v => D[v.k][3] && !isEngineer(v) && !isHero(v) && isOwned(v, side)) ? 1 : 0) + ':' + (sel.find(v => isHero(v) && isOwned(v, side))?.id || 0)
-  const key = [sel.map(v => v.id).join(','), mode, !!u?.build, u?.transform?.targetK || 0, side, matchMode, eco[side].baseLevel, !!eco[side].upgrade, chainSig, goodSig, heroSig, pCd, airCooldown(side) > 0 ? 1 : 0, cargoSig, twSig, formSig].join('-')
+  const key = [sel.map(v => v.id).join(','), mode, !!u?.build, u?.transform?.targetK || 0, side, matchMode, eco[side].baseLevel, !!eco[side].upgrade, chainSig, goodSig, heroSig, pCd, airCooldown(side) > 0 ? 1 : 0, cargoSig, twSig, rallySig, formSig].join('-')
   if (cache === key) return
   cache = key
 
@@ -4614,6 +4799,18 @@ function hud() {
         const staff = units.filter(v => isEngineer(v) && unitSide(v) === side && v.jobs?.some(j => j.site === u))
         if (staff.length) sel = staff; else say('Select a worker and right-click this site')
       }, 'Select assigned builders')
+    }
+    // ---- BUILDING SPAWN / RALLY POINT [P] ----
+    const selProducers = sel.filter(v => isOwned(v, side) && isProducer(v) && !v.build && v.h > 0)
+    if (selProducers.length) {
+      const hasRally = selProducers.some(v => !!v.rally)
+      btn((mode === 'rally' ? 'Cancel Spawn' : hasRally ? 'Move Spawn' : 'Set Spawn'), () => {
+        mode = mode === 'rally' ? '' : 'rally'
+        if (mode) say('Tap or click where newly trained units should gather (or right-click anytime!)')
+      }, 'Set spawn / rally point for trained units [P] · Or right-click anywhere on the map (Stockpiles, Walls, Mûmakil & Enemies supported!)', mode === 'rally' ? 'active' : '')
+      if (hasRally) {
+        btn('Clear Spawn', () => { clearBuildingRally(selProducers); mode = '' }, 'Clear custom spawn point and use default doorway exit')
+      }
     }
   }
   const homeK = side === 'mordor' ? 10 : 0
@@ -5230,6 +5427,14 @@ function order(p, v) {
     return
   }
   const group = sel.filter(u => isOwned(u, activeSide) && D[u.k][3])
+  const selProducers = sel.filter(u => isOwned(u, activeSide) && isProducer(u) && !u.build && u.h > 0)
+  if ((mode === 'rally' || !group.length) && selProducers.length) {
+    if (!(mode !== 'rally' && v && isHostile(selProducers[0], v) && D[selProducers[0].k][4] > 0)) {
+      setBuildingRally(selProducers, p, v)
+      mode = ''
+      return
+    }
+  }
   if (typeof MP !== 'undefined' && MP.isGuest()) {
     if (group.length) MP.sendOrder(p, v, group.map(u => u.id))
     mode = ''
@@ -5389,7 +5594,7 @@ function syncCancelUI() {
   if (cancelBtn) {
     cancelBtn.hidden = !active
     if (active) {
-      cancelBtn.textContent = '✕ Cancel ' + (boxMode ? 'Box' : orderMode ? 'Order' : mode === 'strafe' ? 'Strike' : mode === 'barge' ? 'Barge' : mode === 'power' ? 'Power' : mode === 'mumakCharge' ? 'Charge' : mode === 'go' ? 'Order' : 'Build')
+      cancelBtn.textContent = '✕ Cancel ' + (boxMode ? 'Box' : orderMode ? 'Order' : mode === 'strafe' ? 'Strike' : mode === 'barge' ? 'Barge' : mode === 'power' ? 'Power' : mode === 'mumakCharge' ? 'Charge' : mode === 'rally' ? 'Spawn' : mode === 'go' ? 'Order' : 'Build')
     }
   }
 }
@@ -5468,7 +5673,7 @@ field.onpointerdown = e => {
       const pt = typeof pickCityPoint === 'function' ? pickCityPoint(rPt) : rPt; pt._raw = rPt
       const v = hit(pt)
       cancelDrag(); resetClickTrack()
-      if (sel.some(u => isOwned(u, activeSide) && D[u.k][3])) {
+      if (sel.some(u => isOwned(u, activeSide) && (D[u.k][3] || (isProducer(u) && !u.build)))) {
         order(pt, v)
       } else if (v) {
         sel = [v]
@@ -5975,6 +6180,13 @@ onkeydown = e => {
   }
   if (e.code === 'KeyG' && !e.repeat && !paused && !suppressShortcut) {
     if (sel.some(u => WALL_MOUNTABLE.has(u.k) && isOwned(u, 'gondor'))) mountNearestWall(sel)
+  }
+  if (e.code === 'KeyP' && !e.repeat && !paused && !suppressShortcut) {
+    if (sel.some(u => isOwned(u, activeSide) && isProducer(u) && !u.build)) {
+      mode = mode === 'rally' ? '' : 'rally'
+      if (mode) say('Click or tap spawn / rally point for trained units')
+      hud()
+    }
   }
   if (e.code === 'KeyV' && !e.repeat && !paused && !suppressShortcut) {
     cycleSelectionFormation()
@@ -16623,6 +16835,7 @@ function tickAI(dt) {
     if ((u.powerCd || 0) > t) ext.pc = Math.ceil(u.powerCd - t)
     if ((u.chargeCd || 0) > t) ext.cc = Math.ceil(u.chargeCd - t)
     if (u.emerge && u.emerge.prog < 1) ext.em = Math.round(u.emerge.prog * 100)
+    if (u.rally) ext.rl = [u.rally.x, u.rally.y, u.rally.targetId || 0]
     if (u.moving && u.stride) ext.st = Math.round(u.stride)
     if (u.tuskSwingStart != null && t - u.tuskSwingStart >= 0 && t - u.tuskSwingStart < 0.8) ext.tk = Math.round((t - u.tuskSwingStart) * 100)
     const hasExt = Object.keys(ext).length > 0
@@ -16951,6 +17164,7 @@ function tickAI(dt) {
         u.chargeCd = ext.cc ? t + ext.cc : 0
         if (ext.em != null) u.emerge = { prog: ext.em / 100 }
         else if (u.emerge) u.emerge = null
+        u.rally = Array.isArray(ext.rl) ? { x: ext.rl[0], y: ext.rl[1], rx: ext.rl[0], ry: ext.rl[1], targetId: ext.rl[2] || 0 } : null
         if (ext.st != null) u.stride = ext.st
       } else {
         u.transform = null
@@ -16960,6 +17174,7 @@ function tickAI(dt) {
         u.dockedWallId = null
         u.bridgeOpen = 0
         u.gateOpen = 0
+        u.rally = null
         if ([0, 3, 4, 5, 6, 10, 11, 12, 13, 40].includes(k)) u.queue = []
         if (k === 28) u.cargo = []
         if (k === 45) u.siegeCrew = []
@@ -17067,6 +17282,20 @@ function tickAI(dt) {
         case 'stop': {
           const list = resolveIds(cmd.ids)
           for (const v of list) { v.goal = v.target = v.boardTarget = v.mountTarget = v.wallGoalAngle = null; clearWork(v) }
+          break
+        }
+        case 'setRally': {
+          const list = resolveIds(cmd.ids).filter(u => isProducer(u) && !u.build)
+          if (!list.length) break
+          const rPt = { x: Number(cmd.rx ?? cmd.x) || 0, y: Number(cmd.ry ?? cmd.y) || 0 }
+          const p = { x: Number(cmd.x) || 0, y: Number(cmd.y) || 0, _raw: rPt }
+          const v = cmd.targetId ? (_unitMap.get(cmd.targetId) || null) : null
+          setBuildingRally(list, p, v)
+          break
+        }
+        case 'clearRally': {
+          const list = resolveIds(cmd.ids).filter(u => isProducer(u))
+          if (list.length) clearBuildingRally(list)
           break
         }
         case 'train': {

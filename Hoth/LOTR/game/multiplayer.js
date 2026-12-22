@@ -233,6 +233,7 @@
     if ((u.powerCd || 0) > t) ext.pc = Math.ceil(u.powerCd - t)
     if ((u.chargeCd || 0) > t) ext.cc = Math.ceil(u.chargeCd - t)
     if (u.emerge && u.emerge.prog < 1) ext.em = Math.round(u.emerge.prog * 100)
+    if (u.rally) ext.rl = [u.rally.x, u.rally.y, u.rally.targetId || 0]
     if (u.moving && u.stride) ext.st = Math.round(u.stride)
     if (u.tuskSwingStart != null && t - u.tuskSwingStart >= 0 && t - u.tuskSwingStart < 0.8) ext.tk = Math.round((t - u.tuskSwingStart) * 100)
     const hasExt = Object.keys(ext).length > 0
@@ -561,6 +562,7 @@
         u.chargeCd = ext.cc ? t + ext.cc : 0
         if (ext.em != null) u.emerge = { prog: ext.em / 100 }
         else if (u.emerge) u.emerge = null
+        u.rally = Array.isArray(ext.rl) ? { x: ext.rl[0], y: ext.rl[1], rx: ext.rl[0], ry: ext.rl[1], targetId: ext.rl[2] || 0 } : null
         if (ext.st != null) u.stride = ext.st
       } else {
         u.transform = null
@@ -570,6 +572,7 @@
         u.dockedWallId = null
         u.bridgeOpen = 0
         u.gateOpen = 0
+        u.rally = null
         if ([0, 3, 4, 5, 6, 10, 11, 12, 13, 40].includes(k)) u.queue = []
         if (k === 28) u.cargo = []
         if (k === 45) u.siegeCrew = []
@@ -677,6 +680,20 @@
         case 'stop': {
           const list = resolveIds(cmd.ids)
           for (const v of list) { v.goal = v.target = v.boardTarget = v.mountTarget = v.wallGoalAngle = null; clearWork(v) }
+          break
+        }
+        case 'setRally': {
+          const list = resolveIds(cmd.ids).filter(u => isProducer(u) && !u.build)
+          if (!list.length) break
+          const rPt = { x: Number(cmd.rx ?? cmd.x) || 0, y: Number(cmd.ry ?? cmd.y) || 0 }
+          const p = { x: Number(cmd.x) || 0, y: Number(cmd.y) || 0, _raw: rPt }
+          const v = cmd.targetId ? (_unitMap.get(cmd.targetId) || null) : null
+          setBuildingRally(list, p, v)
+          break
+        }
+        case 'clearRally': {
+          const list = resolveIds(cmd.ids).filter(u => isProducer(u))
+          if (list.length) clearBuildingRally(list)
           break
         }
         case 'train': {
