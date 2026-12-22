@@ -1054,6 +1054,29 @@ function drawHeroFX() {
         c.beginPath(); c.ellipse(fx.x, fx.y, r * 0.78, r * 0.42, 0, 0, Math.PI * 2); c.stroke()
       }
       c.restore()
+    } else if (fx.type === 'trollWideArc') {
+      // Dramatic 220° sweeping horizontal club/warhammer shockwave arc!
+      const swFade = Math.pow(1 - f, 0.9)
+      const r = fx.r * (0.58 + 0.46 * Math.pow(f, 0.55))
+      c.save()
+      c.translate(fx.x, fx.y)
+      c.scale(1, 0.58)
+      c.rotate(fx.angle)
+      c.globalCompositeOperation = 'lighter'
+      c.globalAlpha = swFade * 0.72
+      c.strokeStyle = '#ff6a18'
+      c.lineWidth = (28 - 18 * f) * swFade
+      c.lineCap = 'round'
+      c.beginPath(); c.arc(0, 0, r * 0.90, -1.95, 1.95); c.stroke()
+      c.globalAlpha = swFade * 0.92
+      c.strokeStyle = '#ffdd88'
+      c.lineWidth = (12 - 7 * f) * swFade
+      c.beginPath(); c.arc(0, 0, r * 0.95, -1.75 + f * 0.35, 1.75); c.stroke()
+      c.globalAlpha = swFade * 0.45
+      c.strokeStyle = '#c8a878'
+      c.lineWidth = 6 * swFade
+      c.beginPath(); c.arc(0, 0, r * 1.05, 0, Math.PI * 2); c.stroke()
+      c.restore()
     } else if (fx.type === 'slash') {
       c.save(); c.translate(fx.x, fx.y); c.rotate(fx.angle); c.globalAlpha = fade
       c.strokeStyle = fx.color; c.lineWidth = 5 * fade

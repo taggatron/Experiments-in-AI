@@ -87,7 +87,7 @@ const isInvulnerable = u => !!u && u.k === 44
 const isMountedWitchKing = u => !!u && u.k === 35 && !!u.mountedFellbeast
 const isFlying = u => !!u && (u.k === 30 || isMountedWitchKing(u))
 const unitDrawW = u => !u ? 0 : isMountedWitchKing(u) ? 134 : (u.k === 2 && u.wallTowerSlotId) ? 96 : D[u.k][1]
-const unitDrawArt = u => !u ? null : (isMountedWitchKing(u) && witchKingFlyArt.naturalWidth) ? witchKingFlyArt : art[u.k]
+const unitDrawArt = u => !u ? null : (isMountedWitchKing(u) && witchKingFlyArt.naturalWidth) ? witchKingFlyArt : (u.k === 26 && u.trollVar > 0 && typeof trollVarArt !== 'undefined' && trollVarArt[u.trollVar]?.naturalWidth) ? trollVarArt[u.trollVar] : art[u.k]
 const unitSide = u => !u ? 'neutral' : u.k === 8 ? 'neutral' : u.enemy ? 'mordor' : 'gondor'
 const isOwned = (u, side = activeSide) => !!u && unitSide(u) === side
 const isHostile = (a, b) => !!a && !!b && a.k !== 8 && b.k !== 8 && a.enemy !== b.enemy
@@ -156,7 +156,9 @@ function add(k, x, y) {
   const u = { id: ++uid, k, x, y, h: D[k][2], enemy, cd: 0, facing: enemy ? 2.75 : .42, stride: 0, flash: 0 }
   if (k === 0 || k === 10 || k === 1) u.h = maxHp(u)
   if ([0, 3, 4, 5, 6, 10, 11, 12, 13, 40].includes(k)) u.queue = []
-  if (k === 28) u.cargo = []
+  if (k === 26) { u.trollVar = u.id % 3; u.wideSwingCd = 0 }
+  if (k === 28) { u.cargo = []; u.drummerAlive = true }
+  if (k === 29) u.grondTrolls = []
   if (k === 35) u.mountedFellbeast = true
   if (k === 45) {
     u.siegeCrew = typeof SIEGE_TOWER_CREW_TEMPLATE !== 'undefined' ? [...SIEGE_TOWER_CREW_TEMPLATE] : [23,23,23,23,23,23,23,23,24,24,24,24,25,25,25]
@@ -436,6 +438,8 @@ function setupBattlefield(newMode = 'mordor') {
   if (typeof resetWhiteTreeAndDenethor === 'function') resetWhiteTreeAndDenethor()
   if (typeof resetOsgiliathBridge === 'function') resetOsgiliathBridge()
   if (typeof deathFalls !== 'undefined') deathFalls.length = 0
+  if (typeof drummerFalls !== 'undefined') drummerFalls.length = 0
+  if (typeof mumakMissTexts !== 'undefined') mumakMissTexts.length = 0
   if (typeof resetRagdolls === 'function') resetRagdolls()
   if (typeof resetTrade === 'function') resetTrade()
   if (typeof resetAI === 'function') resetAI()
@@ -1082,6 +1086,8 @@ function tick(dt) {
   tickTrade(dt)
   if (typeof tickBaseUpgrades === 'function') tickBaseUpgrades(dt)
   if (typeof tickOsgiliathBridge === 'function') tickOsgiliathBridge(dt)
+  if (typeof tickGrondTrolls === 'function') tickGrondTrolls(dt)
+  if (typeof tickTrollWideSwings === 'function') tickTrollWideSwings(dt)
   tickQueues(dt)
   if (started && matchMode === 'gondor' && wave < 4 && t >= next) dispatch(wave + 1)
   updateLanding()
@@ -1195,6 +1201,28 @@ function tick(dt) {
       }
       if (u.surge > 0) speed *= 1.42
       if (u.k === 28 && u.mumakCharge && typeof tickMumakilCharge === 'function' && tickMumakilCharge(u, dt, enemies)) continue
+      if (u.k === 28 && u.mumakRampage && typeof tickMumakilRampage === 'function' && tickMumakilRampage(u, dt)) continue
+      if (u.k === 26 && u.grondId && typeof _unitMap !== 'undefined') {
+        const gr = _unitMap.get(u.grondId)
+        if (gr && gr.h > 0 && gr.k === 29 && gr.enemy === u.enemy) continue
+        else { u.grondId = null; u.grondSlot = null }
+      }
+      if (u.k === 26 && u.wideSwingPose) continue
+      if (u.k === 26 && u.grondApproachId) {
+        const gr = _unitMap.get(u.grondApproachId)
+        if (gr && gr.h > 0 && gr.k === 29 && gr.enemy === u.enemy) {
+          if (dist(u, gr) <= 98) {
+            if (attachSingleTrollToGrond(u, gr)) { u.grondApproachId = null; continue }
+          } else {
+            terrainMove(u, gr, speed * 1.15, dt, false)
+            continue
+          }
+        } else { u.grondApproachId = null }
+      }
+      if (u.k === 29 && typeof grondAttachedCount === 'function') {
+        const nt = grondAttachedCount(u)
+        if (nt > 0) speed *= (1 + 0.20 * nt)
+      }
       if (isHero(u) && typeof tickHeroPassive === 'function') tickHeroPassive(u, dt, friends, enemies)
       if (isEngineer(u) && approachSite(u, dt)) continue
       if (u.target?.h <= 0) u.target = null
@@ -1379,6 +1407,7 @@ function tick(dt) {
           if (b.id <= a.id) continue
           if (aFly !== isFlying(b)) continue
           if (a.enemy !== b.enemy && !aFly) continue
+          if ((a.k === 29 && b.grondId === a.id) || (b.k === 29 && a.grondId === b.id)) continue
           const bW = D[b.k][1]
           const anyMov = a.moving || b.moving
           const scaleR = anyMov ? (aW < 55 && bW < 55 ? .24 : .30) : .34
@@ -1390,8 +1419,8 @@ function tick(dt) {
             const stiff = (a.moving && b.moving) ? .18 : anyMov ? .26 : .38
             const push = (r - d) * stiff
             const ux = dx / d, uy = dy / d
-            const aLocked = a.k === 45 && !!a.dockedWallId
-            const bLocked = b.k === 45 && !!b.dockedWallId
+            const aLocked = (a.k === 45 && !!a.dockedWallId) || (a.k === 26 && !!a.grondId)
+            const bLocked = (b.k === 45 && !!b.dockedWallId) || (b.k === 26 && !!b.grondId)
             const aIdle = !a.moving && !a.workSite && !a.target
             const bIdle = !b.moving && !b.workSite && !b.target
             let wa = 1, wb = 1
@@ -1421,6 +1450,8 @@ function tick(dt) {
       if (u.k === 28 && u.cargo?.length && typeof deployMumakilCargo === 'function') {
         deployMumakilCargo(u, true)
       }
+      if (u.k === 26 && u.grondId) detachTrollFromGrond(u)
+      if (u.k === 29 && u.grondTrolls?.length) releaseGrondTrolls(u)
       if (u.k === 45 && typeof deploySiegeTowerWreck === 'function') {
         deploySiegeTowerWreck(u)
       }
@@ -1493,7 +1524,7 @@ function tick(dt) {
 const swordCycle = { duration: .72, contact: 14 / 23 }
 const pikeCycle = { duration: .80, contact: 14 / 23 }
 const bowCycle = { duration: .90, contact: 16.5 / 23 }
-const weaponCycles = new Map([[39,{duration:1.2,contact:.56}],[41,{duration:1.05,contact:.54}],[17,swordCycle],[23,swordCycle],[33,swordCycle],
+const weaponCycles = new Map([[39,{duration:1.2,contact:.56}],[41,{duration:1.05,contact:.54}],[26,{duration:.78,contact:.54}],[17,swordCycle],[23,swordCycle],[33,swordCycle],
   [18,pikeCycle],[24,pikeCycle],[19,bowCycle],[25,bowCycle],[32,{...bowCycle,duration:.64}]])
 
 function attackInRange(u, target, friends, enemies, rate) {
@@ -1760,16 +1791,19 @@ function performUnitAttack(u, target, friends, enemies) {
     }
     if (typeof SFX !== 'undefined') SFX.ballista(u.x, u.y)
   } else if (k === 29) {
-    // GROND: fiery wolf's-head battering ram slam!
-    u.cd = 2.05
+    // GROND: fiery wolf's-head battering ram slam (boosted +25% power & bigger blast per attached Troll!)
+    const nT = typeof grondAttachedCount === 'function' ? grondAttachedCount(u) : 0
+    const gDmg = dmg * (1 + 0.25 * nT)
+    u.cd = Math.max(1.55, 2.05 - nT * 0.08)
     u.ramAnim = t
-    dealDamage(u, target, dmg)
-    spawnExplosion(target.x, target.y - 12, !D[target.k][3] ? 68 : 42, true)
+    dealDamage(u, target, gDmg)
+    spawnExplosion(target.x, target.y - 12, (!D[target.k][3] ? 68 : 42) + nT * 9, true)
     if (typeof heroFX !== 'undefined') {
-      heroFX.push({ type: 'blast', x: target.x, y: target.y, r: 95, color: '#ff5218', start: t, dur: .65 })
+      heroFX.push({ type: 'blast', x: target.x, y: target.y, r: 95 + nT * 14, color: '#ff5218', start: t, dur: .65 })
     }
+    const splR = 78 + nT * 7
     for (const e of enemies) {
-      if (e !== target && e.h > 0 && dist(e, target) <= 78) dealDamage(u, e, dmg * .45)
+      if (e !== target && e.h > 0 && dist(e, target) <= splR) dealDamage(u, e, gDmg * .45)
     }
     if (typeof SFX !== 'undefined') SFX.grond('slam', u.x, u.y)
   } else if (k === 28) {
@@ -1848,12 +1882,19 @@ function performUnitAttack(u, target, friends, enemies) {
     }
     if (typeof SFX !== 'undefined') SFX.melee('sword', u.x, u.y)
   } else if (k === 26) {
-    // Battle Troll heavy spiked iron warhammer cleave!
+    // Battle Troll heavy spiked iron warhammer / club cleave + lethal ragdoll smash!
     u.cd = 1.35
     dealDamage(u, target, dmg)
-    if (typeof heroFX !== 'undefined') heroFX.push({ type: 'ring', x: target.x, y: target.y, r: 58, color: '#ff8a3d', start: t, dur: .4 })
+    if (target.h <= 0 && typeof launchUnitRagdoll === 'function') {
+      launchUnitRagdoll(target, { kind: 'mace', srcX: u.x, srcY: u.y, direct: true })
+    }
+    if (typeof heroFX !== 'undefined') heroFX.push({ type: 'ring', x: target.x, y: target.y, r: 62, color: '#ff8a3d', start: t, dur: .42 })
+    if (typeof spawnSmokePuff === 'function') spawnSmokePuff(target.x, target.y + 4, (Math.random() - .5) * 20, -14, 7, 22, .55, 'dust', .56)
     for (const e of enemies) {
-      if (e !== target && e.h > 0 && dist(e, target) <= 58) dealDamage(u, e, dmg * .5)
+      if (e !== target && e.h > 0 && dist(e, target) <= 62) {
+        dealDamage(u, e, dmg * .5)
+        if (e.h <= 0 && typeof launchUnitRagdoll === 'function') launchUnitRagdoll(e, { kind: 'mace', srcX: u.x, srcY: u.y, direct: false })
+      }
     }
     if (typeof SFX !== 'undefined') SFX.melee('heavy', u.x, u.y)
   } else if (k === 30) {
@@ -2981,7 +3022,7 @@ function sprite(u) {
     const wkMounted = isMountedWitchKing(u)
     const l = clamp(w * (wkMounted ? .52 : .62), isHero(u) ? 44 : 28, 120)
     const barH = wkMounted ? 13 : (isHero(u) || k === 28 ? 9 : 6)
-    const barY = y - h - (wkMounted ? 14 : 11)
+    const barY = y - h - (wkMounted ? 14 : k === 28 ? 28 : 11)
     c.fillStyle = '#12171e'; c.fillRect(u.x - l / 2 - 1, barY - 1, l + 2, barH)
     if (isHero(u)) { c.strokeStyle = '#f5cf6e'; c.lineWidth = 1 / Math.max(1, s); c.strokeRect(u.x - l / 2 - 1, barY - 1, l + 2, barH) }
     const ratio = u.build ? 1 - u.build / D[k][8] : u.transform ? 1 - u.transform.left / u.transform.total : u.h / mh
@@ -3233,6 +3274,7 @@ function draw(forceUI = true) {
     else if (o.route) drawTrader(o.route, o)
     else sprite(o)
   }
+  if (typeof drawGrondChains === 'function') drawGrondChains(c)
   if (typeof drawWallAndTrebGuides === 'function') drawWallAndTrebGuides()
 
   // Draw Level 4 Citadel Summit (Tower of Ecthelion + White Tree of Gondor + heroes/troops on Summit & Jutting Prow Deck!)
@@ -3246,6 +3288,7 @@ function draw(forceUI = true) {
   drawSalvage()
   if (typeof drawProjectiles === 'function') drawProjectiles()
   if (typeof drawRagdollsAir === 'function') drawRagdollsAir()
+  if (typeof drawDrummerFalls === 'function') drawDrummerFalls(c)
   for (let i = 0; i < airborneRagUnits.length; i++) sprite(airborneRagUnits[i])
   if (typeof drawExplosions === 'function') drawExplosions()
   if (typeof drawDenethorSpireRun === 'function') drawDenethorSpireRun(c, 'fall')
@@ -3632,7 +3675,7 @@ function hud() {
   const goodSig = [3, 4, 5, 6, 7].map(gk => hasGoodBuilding(gk) ? 1 : 0).join('')
   const heroSig = [31, 32, 33, 34, 35, 36, 41, 42, 43, 44].map(hk => units.some(v => v.k === hk && v.h > 0) ? 1 : 0).join('') + (eco.gondor.rohirrimSummoned ? 'R' : '0') + (eco.gondor.blackShipsTriggered ? 'B' : eco.gondor.baseLevel >= 5 ? String(Math.floor(t)) : '0') + (typeof blackShip !== 'undefined' && blackShip ? (blackShip.moored ? 'M' : blackShip.revealed ? 'R' : 'S') : '')
   const pCd = u && isHero(u) ? heroReady(u) : 0
-  const cargoSig = u?.k === 28 ? ((u.cargo?.length || 0) * 100 + (u.mumakCharge ? 99 : (typeof mumakChargeReady === 'function' ? mumakChargeReady(u) : 0))) : u?.k === 45 ? ((u.siegeCrew?.length || 0) * 10 + (u.dockedWallId ? 1 : 0)) : u?.k === 35 ? (u.mountedFellbeast ? 2 : 1) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0) + (typeof adjacentOpenArchSlot === 'function' && adjacentOpenArchSlot(u.wallSlotId) ? 1000 : 0)) : u?.mountedWallId ? 99 : 0
+  const cargoSig = u?.k === 28 ? ((u.cargo?.length || 0) * 100 + (u.drummerAlive === false ? 5 : 0) + (u.mumakRampage ? 3 : 0) + (u.mumakCharge ? 99 : (typeof mumakChargeReady === 'function' ? mumakChargeReady(u) : 0))) : (u?.k === 19 || u?.k === 32) ? (typeof snipeDrummerReady === 'function' ? snipeDrummerReady(u) : 0) : u?.k === 26 ? ((u.grondId ? 1000 : 0) + (trollWideSwingReady(u) * 10) + (u.wideSwingPose ? 9 : 0)) : u?.k === 29 ? (grondAttachedCount(u) * 10) : u?.k === 45 ? ((u.siegeCrew?.length || 0) * 10 + (u.dockedWallId ? 1 : 0)) : u?.k === 35 ? (u.mountedFellbeast ? 2 : 1) : u?.k === 37 ? (wallArchersOn(u).length * 10 + (trebUnitOnSlot('treb_' + u.wallSlotId) ? 1 : 0) + (adjacentOpenTowerSlot(u.wallSlotId) ? 100 : 0) + (typeof adjacentOpenArchSlot === 'function' && adjacentOpenArchSlot(u.wallSlotId) ? 1000 : 0)) : u?.mountedWallId ? 99 : 0
   const twSig = (u?.k === 2 || u?.k === 14) ? (u.rapidUntil > t ? 'A' : (u.rapidCd || 0) > t ? Math.ceil(u.rapidCd - t) : 'R') : ''
   const rallySig = (u && isProducer(u) && u.rally) ? (u.rally.x + ',' + u.rally.y + ',' + (u.rally.targetId || 0)) : ''
   const formSig = (eco[side].formation || 'line') + ':' + (sel.some(v => D[v.k][3] && !isEngineer(v) && !isHero(v) && isOwned(v, side)) ? 1 : 0) + ':' + (sel.find(v => isHero(v) && isOwned(v, side))?.id || 0)
@@ -3857,11 +3900,51 @@ function hud() {
       const nCrew = u.siegeCrew?.length || 0
       btn('<span class="badge">Assault</span><img alt="" data-unit="45" src="' + art[45].src + '">' + (u.dockedWallId ? 'Docked on Wall' : 'Storm Outer Wall') + '<span>' + nCrew + '/15 Orcs ready</span>', () => orderSiegeTowerNearestWall(u), 'Order Trolls to push this Siege Tower against the nearest Minas Tirith outer wall and lower the drawbridge!', 'card power' + (u.dockedWallId ? ' active' : ''), !!u.dockedWallId)
     }
+    // ---- BATTLE TROLL [Q] WIDE SWING & GROND CHAIN-TOW ATTACH (k=26) ----
+    if (k === 26 && isOwned(u, side)) {
+      const selTrolls = sel.filter(v => v.k === 26 && isOwned(v, side) && v.h > 0)
+      const wsCd = Math.min(...selTrolls.map(trollWideSwingReady))
+      const wsActive = selTrolls.some(v => !!v.wideSwingPose)
+      btn('<span class="badge">[Q] Power</span><img alt="" data-unit="26" src="' + unitDrawArt(u).src + '">Wide Swing<span>' + (wsActive ? 'SWINGING!' : wsCd ? 'Ready ' + wsCd + 's' : 'READY · Q') + '</span>', () => triggerTrollWideSwing(selTrolls), 'Massive 220° sweeping club/hammer cleave · heavy AoE damage, stun & sends infantry flying (14s cooldown)', 'card power' + (wsActive ? ' active' : '') + (wsCd > 0 && !wsActive ? ' locked' : ''), wsCd > 0 && !wsActive)
+      const anyAtt = selTrolls.some(v => !!v.grondId)
+      const openGrond = units.find(v => v.k === 29 && isOwned(v, side) && v.h > 0 && grondAttachedCount(v) < GROND_MAX_TROLLS)
+      if (anyAtt) {
+        btn('<span class="badge">GROND</span><img alt="" data-unit="29" src="' + art[29].src + '">Detach GROND<span>Free trolls</span>', () => { for (const tr of selTrolls) detachTrollFromGrond(tr); cache = '' }, 'Release selected Battle Trolls from GROND\'s tow chains')
+      } else if (openGrond) {
+        btn('<span class="badge">Tow</span><img alt="" data-unit="29" src="' + art[29].src + '">Attach GROND<span>' + grondAttachedCount(openGrond) + '/' + GROND_MAX_TROLLS + ' · +spd/+pwr</span>', () => attachTrollsToGrond(selTrolls, openGrond), 'Hitch selected Battle Trolls to GROND\'s chains (+20% speed & +25% slam power per troll, up to 4!)', 'card')
+      }
+    }
+    // ---- GROND RAM: ATTACHED TROLL TOW TEAM CONTROLS (k=29) ----
+    if (k === 29 && isOwned(u, side)) {
+      const nt = grondAttachedCount(u)
+      btn('<span class="badge">Tow ' + nt + '/' + GROND_MAX_TROLLS + '</span><img alt="" data-unit="26" src="' + art[26].src + '">' + (nt >= GROND_MAX_TROLLS ? 'Full Crew' : 'Summon Trolls') + '<span>+' + (nt * 20) + '% Spd · +' + (nt * 25) + '% Pwr</span>', () => {
+        const free = units.filter(v => v.k === 26 && isOwned(v, side) && v.h > 0 && !v.grondId).sort((a, b) => dist(a, u) - dist(b, u)).slice(0, GROND_MAX_TROLLS - nt)
+        if (!free.length) { say('Train Battle Trolls nearby or right-click a Troll onto GROND!'); return }
+        attachTrollsToGrond(free, u)
+      }, 'Call up to ' + (GROND_MAX_TROLLS - nt) + ' nearby free Battle Trolls to heave GROND\'s chains (+20% speed & +25% slam power per troll!)', 'card' + (nt >= GROND_MAX_TROLLS ? ' active' : ''), nt >= GROND_MAX_TROLLS)
+      if (nt > 0) {
+        btn('Release Trolls', () => releaseGrondTrolls(u), 'Unhitch all ' + nt + ' Battle Trolls from GROND\'s tow chains')
+      }
+    }
     // ---- HERO SPECIAL POWER CARD [Q] ----
     const selHero = sel.find(v => isHero(v) && isOwned(v, side))
     if (selHero && typeof HERO_INFO !== 'undefined') {
       const hk = selHero.k, info = HERO_INFO[hk], cd = heroReady(selHero)
       btn('<span class="badge">[Q] Power</span><img alt="" data-unit="' + hk + '" src="' + art[hk].src + '">' + info.powerName + '<span>' + (cd ? 'Ready ' + cd + 's' : 'READY · Click / Q') + '</span>', () => triggerHeroPowerMode(selHero), info.powerDesc, 'card power' + (mode === 'power' ? ' active' : ''), cd > 0)
+    }
+    // ---- GONDOR ARCHER & LEGOLAS: SNIPE MÛMAKIL DRUMMER ([Q] Archers / [E] Legolas) ----
+    if (side === 'gondor' && typeof shootMumakilDrummer === 'function') {
+      const snipers = sel.filter(v => (v.k === 19 || v.k === 32) && isOwned(v, 'gondor') && v.h > 0)
+      if (snipers.length) {
+        const isLeg = snipers.some(v => v.k === 32) && !sel.some(v => v.k === 19)
+        const minCd = Math.min(...snipers.map(snipeDrummerReady))
+        const chancePct = Math.round(snipeDrummerChance(isLeg ? snipers.find(v => v.k === 32) : snipers[0]) * 100)
+        const keyTag = isLeg ? '[E] Snipe' : '[Q] Snipe'
+        btn('<span class="badge">' + keyTag + '</span><img alt="" src="' + haradDrummerArt.src + '">Snipe Drummer<span>' + (minCd ? 'Ready ' + minCd + 's' : chancePct + '% · ' + (isLeg ? 'E' : 'Q')) + '</span>',
+          () => shootMumakilDrummer(snipers),
+          'Aim high at the Haradrim War-Drummer atop the nearest enemy Mûmakil (' + chancePct + '% chance per shot). Killing him sends the Mûmakil veering blindly, trampling nearby troops on both sides!',
+          'card power' + (minCd > 0 ? ' locked' : ''), minCd > 0)
+      }
     }
     // ---- TACTICAL TROOP FORMATIONS (Hero Power slot when 1 normal troop type OR mixed troop types are selected!) ----
     const hasNormalTroops = sel.some(v => D[v.k][3] && !isEngineer(v) && !isHero(v) && isOwned(v, side))
@@ -4166,6 +4249,197 @@ function cycleSelectionFormation() {
   const next = FORMATIONS[(idx + 1) % FORMATIONS.length]
   applyFormationToSelection(next.id)
   return true
+}
+
+const GROND_MAX_TROLLS = 4
+const GROND_SLOT_OFFSETS = [
+  [ 50, -52], // Front-Left tow chain
+  [ 50,  52], // Front-Right tow chain
+  [-24, -58], // Rear-Left heave chain
+  [-24,  58]  // Rear-Right heave chain
+]
+
+function grondAttachedTrolls(gr) {
+  if (!gr || gr.k !== 29) return []
+  return units.filter(u => u.k === 26 && u.h > 0 && u.grondId === gr.id)
+}
+function grondAttachedCount(gr) {
+  if (!gr || gr.k !== 29) return 0
+  let n = 0
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i]
+    if (u.k === 26 && u.h > 0 && u.grondId === gr.id) n++
+  }
+  return n
+}
+function grondSlotWorld(gr, slotIdx) {
+  const [fwd, lat] = GROND_SLOT_OFFSETS[slotIdx % 4]
+  const f = gr.facing ?? Math.PI
+  const fx = Math.cos(f), fy = Math.sin(f)
+  const px = -fy, py = fx
+  return { x: gr.x + fx * fwd + px * lat, y: gr.y + (fy * fwd + py * lat) * .68 }
+}
+function attachSingleTrollToGrond(tr, gr) {
+  if (!tr || !gr || tr.k !== 26 || gr.k !== 29 || tr.enemy !== gr.enemy || tr.h <= 0 || gr.h <= 0) return false
+  if (tr.grondId === gr.id) return true
+  const cur = grondAttachedTrolls(gr)
+  if (cur.length >= GROND_MAX_TROLLS) return false
+  const used = new Set(cur.map(v => v.grondSlot))
+  let slot = 0; while (used.has(slot) && slot < GROND_MAX_TROLLS) slot++
+  tr.grondId = gr.id; tr.grondSlot = slot; tr.grondApproachId = null
+  tr.goal = null; tr.target = null; tr.weaponPose = null
+  if (typeof spawnSpark === 'function') {
+    for (let i = 0; i < 6; i++) spawnSpark(tr.x, tr.y - 20, (Math.random() - .5) * 40, -18 - Math.random() * 24, .32, 1.4)
+  }
+  cache = ''
+  return true
+}
+function attachTrollsToGrond(trolls, gr) {
+  let ok = 0, heading = 0
+  for (const tr of trolls) {
+    if (tr.k !== 26 || tr.h <= 0 || tr.enemy !== gr.enemy) continue
+    if (dist(tr, gr) <= 105) {
+      if (attachSingleTrollToGrond(tr, gr)) ok++
+    } else if (grondAttachedCount(gr) + heading < GROND_MAX_TROLLS) {
+      tr.grondId = null; tr.grondSlot = null; tr.grondApproachId = gr.id
+      tr.goal = { x: gr.x, y: gr.y }; tr.target = null; heading++
+    }
+  }
+  if (activeSide === unitSide(gr)) {
+    if (ok) say(ok + ' Battle Troll' + (ok > 1 ? 's' : '') + ' chained to GROND! (+' + (grondAttachedCount(gr) * 20) + '% Speed · +' + (grondAttachedCount(gr) * 25) + '% Power)')
+    else if (heading) say('Battle Troll' + (heading > 1 ? 's' : '') + ' rushing to haul GROND!')
+    else say('GROND already has ' + GROND_MAX_TROLLS + '/' + GROND_MAX_TROLLS + ' trolls attached!')
+  }
+  if (ok && typeof SFX !== 'undefined') SFX.grond('horn', gr.x, gr.y)
+  cache = ''
+}
+function detachTrollFromGrond(tr) {
+  if (!tr || !tr.grondId) return
+  tr.grondId = null; tr.grondSlot = null; tr.grondApproachId = null
+  cache = ''
+}
+function releaseGrondTrolls(gr) {
+  if (!gr) return
+  for (const u of units) if (u.grondId === gr.id) { u.grondId = null; u.grondSlot = null }
+  if (activeSide === unitSide(gr)) say('GROND tow chains released!')
+  cache = ''
+}
+function tickGrondTrolls(dt) {
+  for (let i = 0; i < units.length; i++) {
+    const tr = units[i]
+    if (tr.k !== 26 || !tr.grondId) continue
+    const gr = _unitMap.get(tr.grondId)
+    if (!gr || gr.h <= 0 || gr.k !== 29 || gr.enemy !== tr.enemy) { tr.grondId = null; tr.grondSlot = null; continue }
+    const pt = grondSlotWorld(gr, tr.grondSlot || 0)
+    const lerp = Math.min(1, dt * 8.5)
+    tr.x += (pt.x - tr.x) * lerp
+    tr.y += (pt.y - tr.y) * lerp
+    tr.facing = gr.facing
+    tr.moving = !!gr.moving
+    if (gr.moving) tr.stride = (tr.stride || 0) + (24 * (1 + 0.20 * grondAttachedCount(gr))) * dt
+  }
+}
+function drawGrondChains(ctx) {
+  ctx.save()
+  for (let i = 0; i < units.length; i++) {
+    const tr = units[i]
+    if (tr.k !== 26 || tr.h <= 0 || !tr.grondId) continue
+    const gr = _unitMap.get(tr.grondId)
+    if (!gr || gr.h <= 0) continue
+    const gOff = terrainOffset(gr), tOff = terrainOffset(tr)
+    const f = gr.facing ?? Math.PI
+    const latSgn = ((tr.grondSlot || 0) % 2 === 0) ? -1 : 1
+    const fwdSgn = (tr.grondSlot || 0) < 2 ? 28 : -18
+    const ax = gr.x + Math.cos(f) * fwdSgn - Math.sin(f) * latSgn * 24
+    const ay = gr.y + gOff + Math.sin(f) * fwdSgn * .62 + Math.cos(f) * latSgn * 14 - 22
+    const bx = tr.x + Math.cos(f) * 8
+    const by = tr.y + tOff - 28
+    const mx = (ax + bx) * .5, my = (ay + by) * .5 + (gr.moving ? 5 : 10)
+    // Heavy forged iron link shadow
+    ctx.strokeStyle = 'rgba(10, 8, 6, 0.85)'
+    ctx.lineWidth = 6.2
+    ctx.setLineDash([])
+    ctx.beginPath(); ctx.moveTo(ax, ay + 2); ctx.quadraticCurveTo(mx, my + 2, bx, by + 2); ctx.stroke()
+    // Taut forged steel chain links catching GROND's fiery wolf-mouth ember glow!
+    ctx.strokeStyle = '#9a938a'
+    ctx.lineWidth = 3.8
+    ctx.setLineDash([6, 3])
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.quadraticCurveTo(mx, my, bx, by); ctx.stroke()
+    ctx.strokeStyle = gr.moving ? 'rgba(255, 168, 74, 0.80)' : 'rgba(224, 218, 208, 0.58)'
+    ctx.lineWidth = 1.6
+    ctx.setLineDash([2, 7])
+    ctx.beginPath(); ctx.moveTo(ax, ay - 0.5); ctx.quadraticCurveTo(mx, my - 0.5, bx, by - 0.5); ctx.stroke()
+  }
+  ctx.setLineDash([])
+  ctx.restore()
+}
+
+function trollWideSwingReady(u) {
+  return u ? Math.ceil(Math.max(0, (u.wideSwingCd || 0) - t)) : 0
+}
+function triggerTrollWideSwing(trolls) {
+  const list = Array.isArray(trolls) ? trolls : [trolls]
+  let fired = 0
+  for (const tr of list) {
+    if (!tr || tr.k !== 26 || tr.h <= 0 || tr.wideSwingPose || trollWideSwingReady(tr) > 0) continue
+    const enemies = units.filter(v => isHostile(tr, v) && v.h > 0 && !isFlying(v) && !v.mountedWallId)
+    const foe = (tr.target && isHostile(tr, tr.target) && tr.target.h > 0) ? tr.target : nearest(tr, enemies, 180)
+    const ang = foe ? Math.atan2(foe.y - tr.y, foe.x - tr.x) : (tr.facing ?? Math.PI)
+    tr.facing = ang
+    tr.wideSwingCd = t + 14.0
+    tr.wideSwingPose = { start: t, dur: 0.95, contact: 0.46, hitDone: false, angle: ang }
+    tr.weaponPose = null
+    fired++
+  }
+  if (fired && typeof SFX !== 'undefined') SFX.melee('heavy', list[0].x, list[0].y)
+  if (fired && list[0] && unitSide(list[0]) === activeSide) say('Battle Troll unleashes WIDE SWING!')
+  cache = ''
+  return fired > 0
+}
+function tickTrollWideSwings(dt) {
+  for (let i = 0; i < units.length; i++) {
+    const tr = units[i]
+    if (!tr.wideSwingPose) continue
+    const p = tr.wideSwingPose
+    const age = t - p.start
+    if (!p.hitDone && age >= p.contact) {
+      p.hitDone = true
+      const R = 128
+      const enemies = units.filter(v => isHostile(tr, v) && v.h > 0 && !isFlying(v) && !v.mountedWallId)
+      if (typeof heroFX !== 'undefined') {
+        heroFX.push({ type: 'trollWideArc', x: tr.x, y: tr.y + terrainOffset(tr) - 8, angle: p.angle, r: R, start: t, dur: .52 })
+      }
+      for (let ei = 0; ei < enemies.length; ei++) {
+        const e = enemies[ei]
+        const d = dist(tr, e)
+        if (d > R + D[e.k][1] * .28) continue
+        const bearing = Math.atan2(e.y - tr.y, e.x - tr.x)
+        const ad = Math.abs(Math.atan2(Math.sin(bearing - p.angle), Math.cos(bearing - p.angle)))
+        if (ad <= 1.98) { // 227° sweeping arc!
+          const amt = D[e.k][3] ? (D[e.k][2] <= 180 ? 165 : 125) : 95
+          dealDamage(tr, e, amt)
+          if (e.h > 0 && D[e.k][3] && e.k !== 29 && e.k !== 28) e.stun = Math.max(e.stun || 0, 1.6)
+          if (e.h <= 0 && typeof launchUnitRagdoll === 'function') {
+            launchUnitRagdoll(e, { kind: 'mace', srcX: tr.x, srcY: tr.y, direct: true })
+          }
+        }
+      }
+      if (typeof spawnSmokePuff === 'function') {
+        for (let k = 0; k < 6; k++) {
+          const sa = p.angle + (k / 5 - .5) * 3.4
+          spawnSmokePuff(tr.x + Math.cos(sa) * 58, tr.y + Math.sin(sa) * 34, Math.cos(sa) * 42, Math.sin(sa) * 20 - 16, 8, 26, .68, 'road', .62)
+        }
+      }
+      if (typeof spawnSpark === 'function') {
+        for (let k = 0; k < 10; k++) {
+          const sa = p.angle + (Math.random() - .5) * 3.2
+          spawnSpark(tr.x + Math.cos(sa) * 44, tr.y + Math.sin(sa) * 28 - 10, Math.cos(sa) * (60 + Math.random() * 60), -30 - Math.random() * 45, .38, 1.8)
+        }
+      }
+      if (typeof SFX !== 'undefined') SFX.grond('impact', tr.x, tr.y)
+    }
+    if (age >= p.dur) { tr.wideSwingPose = null; cache = '' }
+  }
 }
 
 function triggerTowerVolley(u) {
@@ -4614,8 +4888,16 @@ function order(p, v) {
     formSlots = computeFormationSlots(moveFormTroops, p, moveAng, formId)
     formationMarks = { pts: [...formSlots.values()], t, side: activeSide }
   }
+  // Right-clicking friendly GROND with Battle Trolls selected hitches them to GROND's iron tow chains!
+  if (v && v.k === 29 && isOwned(v, activeSide) && group.some(u => u.k === 26)) {
+    const trolls = group.filter(u => u.k === 26 && isOwned(u, activeSide))
+    attachTrollsToGrond(trolls, v)
+    mode = ''
+    return
+  }
   group.forEach((u, i) => {
     u.boardTarget = null; u.siegeBoardTarget = null
+    if (u.k === 26) { if (u.grondId) detachTrollFromGrond(u); u.grondApproachId = null }
     if (u.k === 45) { u.dockedWallId = null; u.dockAngle = null; u.siegeTargetWallId = null; u.siegeTargetSpot = null; u.siegePhase = null; u.bridgeSlammed = false }
     // If troop is on a wall and ordered to a street/ground destination (or ground melee foe), walk cleanly down the nearest interior stone stairs!
     if (u.mountedWallId && !(v && isHostile(u, v) && (RANGED_TYPES.has(u.k) || (v.mountedWallId && v.wallRing === u.wallRing)))) {
@@ -5258,6 +5540,8 @@ onkeydown = e => {
     } else {
       const tw = sel.find(u => (u.k === 2 || u.k === 14) && isOwned(u, activeSide) && !u.build)
       const mm = sel.find(u => u.k === 28 && isOwned(u, activeSide) && u.h > 0)
+      const trolls = sel.filter(u => u.k === 26 && isOwned(u, activeSide) && u.h > 0)
+      const gArchers = sel.filter(u => u.k === 19 && isOwned(u, 'gondor') && u.h > 0)
       if (tw) triggerTowerVolley(tw)
       else if (mm) {
         if (mode === 'mumakCharge') {
@@ -5266,12 +5550,18 @@ onkeydown = e => {
           for (const m2 of sel.filter(u => u.k === 28 && isOwned(u, activeSide) && u.h > 0)) castMumakilCharge(m2, tgt)
           mode = ''
         } else triggerMumakilChargeMode(mm)
+      } else if (trolls.length && typeof triggerTrollWideSwing === 'function') {
+        triggerTrollWideSwing(trolls)
+      } else if (gArchers.length && typeof shootMumakilDrummer === 'function') {
+        shootMumakilDrummer(gArchers)
       }
     }
   }
   if (e.code === 'KeyE' && !e.repeat && !paused && !suppressShortcut) {
     for (const mm of sel.filter(u => u.k === 28 && isOwned(u, activeSide))) deployMumakilCargo(mm)
     for (const wl of sel.filter(u => u.k === 37 && isOwned(u, activeSide) && !u.build)) { dismountWallArchers(wl, 0); cache = '' }
+    const leg = sel.filter(u => u.k === 32 && isOwned(u, 'gondor') && u.h > 0)
+    if (leg.length && typeof shootMumakilDrummer === 'function') shootMumakilDrummer(leg)
   }
   if (e.code === 'KeyR' && !e.repeat && !paused) {
     const mm = sel.find(u => u.k === 28 && isOwned(u, activeSide))

@@ -828,8 +828,14 @@ function tickMordorAI() {
         const bldTgt = pickSmartCombatTarget(u, foes.filter(f => !D[f.k][3]), 1400) || primaryObj
         if (bldTgt) { u.target = bldTgt; u.goal = null }
       } else if (u.k === 29 && gate) {
-        // Grond charges straight for the Great Gate while escorted by the wave!
+        // Grond charges straight for the Great Gate while escorted by the wave & chained Battle Trolls!
         u.target = gate; u.goal = null
+        if (typeof grondAttachedCount === 'function' && grondAttachedCount(u) < 2 && typeof attachTrollsToGrond === 'function') {
+          const freeTrolls = mUnits.filter(tr => tr.k === 26 && !tr.grondId && !tr.grondApproachId && dist(tr, u) < 340).slice(0, 2 - grondAttachedCount(u))
+          if (freeTrolls.length) attachTrollsToGrond(freeTrolls, u)
+        }
+      } else if (u.k === 26 && (u.grondId || u.grondApproachId)) {
+        // Keep chained Battle Trolls focused on hauling GROND!
       } else {
         const smartTgt = pickSmartCombatTarget(u, foes, 620) || primaryObj
         if (smartTgt) { u.target = smartTgt; u.goal = null }

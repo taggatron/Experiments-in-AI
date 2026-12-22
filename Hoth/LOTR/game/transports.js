@@ -5,6 +5,9 @@
 // deployed onto the battlefield at any time with [E] or the HUD Deploy button!
 const MUMAKIL_CAP = 6
 const BOARDABLE_TYPES = new Set([22, 23, 24, 25]) // Orc Pioneer, Orc Warrior, Mordor Pikeman, Orc Archer
+const haradDrummerArt = img('harad_drummer.webp')
+let drummerFalls = []
+let mumakMissTexts = []
 
 function isMumakil(u) { return !!u && u.k === 28 }
 function canBoardMumakil(u, mumak) {
@@ -150,20 +153,293 @@ function howdahSeat(u, i, cx, topY, w, h) {
   }
 }
 
+function mumakDrummerAnchor(u) {
+  const w = D[28][1], h = w * ((art[28]?.naturalHeight || 494) / (art[28]?.naturalWidth || 395))
+  const flip = Math.cos(u.facing ?? Math.PI) > 0
+  const fDir = flip ? -1 : 1
+  const topY = u.y + h * .26 + terrainOffset(u) - h
+  return { x: u.x + fDir * w * .095, y: topY + h * .102, topY, w, h, flip, fDir }
+}
+
 function drawMumakilCargoVisuals(u, cx, topY, w, h) {
-  if (!isMumakil(u) || !u.cargo?.length) return
+  if (!isMumakil(u)) return
   c.save()
-  const count = u.cargo.length
-  // Draw tiny Orc helmet silhouettes & glowing ember arrow tips along the howdah parapet!
-  for (let i = 0; i < count; i++) {
-    const { x: px, y: py } = howdahSeat(u, i, cx, topY, w, h)
-    c.fillStyle = '#1d1614'
-    c.beginPath(); c.arc(px, py, 3.6, 0, Math.PI * 2); c.fill()
-    c.strokeStyle = u.cargo[i].k === 25 ? '#ff9c38' : '#b8bec4'
-    c.lineWidth = 1.4
-    c.beginPath(); c.moveTo(px - 3, py + 2); c.lineTo(px + 3, py - 4); c.stroke()
+  const flip = Math.cos(u.facing ?? Math.PI) > 0
+  const fDir = flip ? -1 : 1
+
+  // 1. Haradrim War-Drummer / Oliphaunt Mahout riding the upper watchtower crow's nest!
+  if (u.drummerAlive !== false && haradDrummerArt?.naturalWidth) {
+    const dw = w * .195
+    const dh = dw * haradDrummerArt.height / haradDrummerArt.width
+    const beat = Math.sin(t * (u.mumakCharge ? 13.5 : 7.8) + u.id)
+    const beatPop = Math.max(0, beat)
+    const dx = cx + fDir * w * .095
+    const dy = topY + h * .148
+    // Subtle golden war-drum soundwave pulse radiating on each drum downbeat!
+    if (beatPop > .68) {
+      const rp = (beatPop - .68) / .32
+      c.save()
+      c.globalAlpha = (1 - rp) * .38
+      c.strokeStyle = '#ffcf6a'
+      c.lineWidth = 1.8
+      c.beginPath(); c.ellipse(dx, dy - dh * .36, dw * (.52 + rp * .55), dh * (.22 + rp * .24), 0, 0, Math.PI * 2); c.stroke()
+      c.restore()
+    }
+    c.save()
+    // Clip cleanly along the upper bamboo balcony rail so the drummer stands INSIDE the watchtower!
+    c.beginPath()
+    c.rect(dx - dw * .85, topY - dh * .95, dw * 1.7, (dy - (topY - dh * .95)) - 1)
+    c.clip()
+    c.translate(dx, dy + Math.abs(beat) * 1.4 - dh * .08)
+    if (flip) c.scale(-1, 1)
+    c.rotate(beat * .055)
+    paintSprite(c, haradDrummerArt, -dw * .5, -dh * .82, dw, dh)
+    c.restore()
+    // Thin front bamboo balcony crossbar painted over the drummer's lower harness for true 3D depth!
+    c.fillStyle = '#5a4124'
+    c.fillRect(dx - dw * .52, dy - 3.5, dw * 1.04, 4.2)
+    c.fillStyle = '#8b683c'
+    c.fillRect(dx - dw * .52, dy - 3.5, dw * 1.04, 1.4)
+  }
+
+  // 2. Furious crimson rampage aura when the drummer has been shot and the Mûmakil veers blindly!
+  if (u.mumakRampage) {
+    const rp = .75 + .25 * Math.sin(t * 16 + u.id)
+    c.save()
+    c.globalCompositeOperation = 'lighter'
+    c.globalAlpha = .45 * rp
+    if (typeof drawCachedGlow === 'function') {
+      drawCachedGlow(c, cx - fDir * w * .12, topY + h * .56, w * .38 * rp, '#ff2a10', '#ffd066')
+    }
+    c.restore()
+    c.save()
+    c.font = 'bold 12px Georgia'; c.textAlign = 'center'
+    c.lineWidth = 3; c.strokeStyle = '#1a0a06'; c.fillStyle = '#ff6a32'
+    c.strokeText('RAMPAGING!', cx, topY - 36); c.fillText('RAMPAGING!', cx, topY - 36)
+    c.restore()
+  }
+
+  // 3. Garrisoned Orc helmets & ember arrow tips along the lower howdah parapet
+  if (u.cargo?.length) {
+    const count = u.cargo.length
+    for (let i = 0; i < count; i++) {
+      const { x: px, y: py } = howdahSeat(u, i, cx, topY, w, h)
+      c.fillStyle = '#1d1614'
+      c.beginPath(); c.arc(px, py, 3.6, 0, Math.PI * 2); c.fill()
+      c.strokeStyle = u.cargo[i].k === 25 ? '#ff9c38' : '#b8bec4'
+      c.lineWidth = 1.4
+      c.beginPath(); c.moveTo(px - 3, py + 2); c.lineTo(px + 3, py - 4); c.stroke()
+    }
   }
   c.restore()
+}
+
+function drawDrummerFalls(ctx) {
+  let w = 0
+  for (let i = 0; i < drummerFalls.length; i++) {
+    const d = drummerFalls[i]
+    const age = t - d.start
+    if (age >= d.dur) continue
+    drummerFalls[w++] = d
+    const g = 520
+    const px = d.x + d.vx * age
+    const py = d.y + d.vy * age + 0.5 * g * age * age
+    const groundY = d.groundY
+    const hit = py >= groundY
+    const drawY = hit ? groundY : py
+    const rot = hit ? d.landRot : d.rot + age * d.spin
+    const fade = clamp((d.dur - age) / 1.1, 0, 1)
+    if (haradDrummerArt?.naturalWidth) {
+      const dw = 42, dh = dw * haradDrummerArt.height / haradDrummerArt.width
+      ctx.save()
+      ctx.globalAlpha = fade
+      ctx.translate(px, drawY)
+      ctx.rotate(rot)
+      paintSprite(ctx, haradDrummerArt, -dw * .5, -dh * .5, dw, dh)
+      ctx.restore()
+    }
+  }
+  drummerFalls.length = w
+  let mw = 0
+  for (let i = 0; i < mumakMissTexts.length; i++) {
+    const mt = mumakMissTexts[i]
+    const age = t - mt.start
+    if (age >= 1.15) continue
+    mumakMissTexts[mw++] = mt
+    ctx.save()
+    ctx.globalAlpha = clamp(1 - age / 1.15, 0, 1)
+    ctx.font = 'bold 13px Georgia'; ctx.textAlign = 'center'
+    ctx.lineWidth = 3; ctx.strokeStyle = '#18100c'; ctx.fillStyle = mt.color || '#f4ead2'
+    ctx.strokeText(mt.txt, mt.x, mt.y - age * 28)
+    ctx.fillText(mt.txt, mt.x, mt.y - age * 28)
+    ctx.restore()
+  }
+  mumakMissTexts.length = mw
+}
+
+function snipeDrummerReady(u) {
+  return u ? Math.ceil(Math.max(0, (u.snipeCd || 0) - t)) : 0
+}
+function snipeDrummerChance(u) {
+  return u?.k === 32 ? 0.65 : 0.28
+}
+
+function killMumakilDrummer(mumak, shooter) {
+  if (!isMumakil(mumak) || mumak.h <= 0 || mumak.drummerAlive === false) return false
+  mumak.drummerAlive = false
+  const anc = mumakDrummerAnchor(mumak)
+  const sideDir = Math.cos(mumak.facing ?? Math.PI) >= 0 ? -1 : 1
+  drummerFalls.push({
+    x: anc.x, y: anc.y,
+    groundY: mumak.y + terrainOffset(mumak) + 10,
+    vx: sideDir * (42 + Math.random() * 28), vy: -125 - Math.random() * 45,
+    rot: 0, spin: sideDir * 7.2, landRot: sideDir * 1.48,
+    start: t, dur: 4.0
+  })
+  const bonusDmg = shooter?.k === 32 ? 180 : 95
+  dealDamage(shooter || mumak, mumak, bonusDmg)
+  mumakMissTexts.push({ x: anc.x, y: anc.y - 18, txt: 'DRUMMER DOWN!', color: '#ff7038', start: t })
+  if (typeof heroFX !== 'undefined') heroFX.push({ type: 'ring', x: anc.x, y: anc.y, r: 85, color: '#ff4218', start: t, dur: .65 })
+  if (typeof spawnSpark === 'function') {
+    for (let i = 0; i < 12; i++) spawnSpark(anc.x, anc.y, (Math.random() - .5) * 90, -25 - Math.random() * 65, .42, 1.8)
+  }
+  triggerMumakilRampage(mumak)
+  if (typeof SFX !== 'undefined') SFX.mumakil('trumpet', mumak.x, mumak.y)
+  say('DRUMMER SHOT! The blinded Mûmakil veers blindly and tramples nearby troops!')
+  cache = ''
+  return true
+}
+
+function triggerMumakilRampage(u) {
+  if (!isMumakil(u) || u.h <= 0) return
+  const turnSign = Math.random() < 0.5 ? 1 : -1
+  // Sharp veer off course (often swinging wildly into Mordor's own battle line!)
+  const veerAng = (u.facing ?? Math.PI) + turnSign * (1.15 + Math.random() * 0.95)
+  u.mumakCharge = null
+  u.target = null; u.goal = null
+  u.mumakRampage = {
+    start: t, end: t + 9.5,
+    ang: veerAng,
+    veerPhase: Math.random() * 6.28,
+    veerFreq: 1.8 + Math.random() * 1.0,
+    trampleAt: t, dustAt: t,
+    hitCd: new Map()
+  }
+  cache = ''
+}
+
+function tickMumakilRampage(u, dt) {
+  const r = u.mumakRampage
+  if (!r) return false
+  if (t >= r.end || u.h <= 0) {
+    u.mumakRampage = null
+    cache = ''
+    return false
+  }
+  // Wild erratic sinusoidal steering!
+  r.ang += Math.sin(t * r.veerFreq + r.veerPhase) * dt * 1.35
+  const spd = D[28][3] * 2.35
+  let nx = clamp(u.x + Math.cos(r.ang) * spd * dt, 60, MW - 60)
+  let ny = clamp(u.y + Math.sin(r.ang) * spd * dt, 60, MH - 60)
+  const canStep = (px, py) => openGround[tileXY(px, py)] && !(typeof mtInGateFlankSolid === 'function' && mtInGateFlankSolid(px, py))
+  if (!canStep(nx, ny)) {
+    // Bounce/veer wildly away from walls, cliffs, or River Anduin!
+    r.ang += (Math.random() < 0.5 ? 1 : -1) * (1.8 + Math.random() * 0.9)
+    nx = clamp(u.x + Math.cos(r.ang) * spd * dt, 60, MW - 60)
+    ny = clamp(u.y + Math.sin(r.ang) * spd * dt, 60, MH - 60)
+    if (!canStep(nx, ny)) { nx = u.x; ny = u.y }
+  }
+  const moved = Math.hypot(nx - u.x, ny - u.y)
+  u.x = nx; u.y = ny
+  u.facing = r.ang
+  u.moving = true
+  u.stride = (u.stride || 0) + moved * 1.55
+
+  if (t >= r.dustAt) {
+    r.dustAt = t + 0.085
+    if (typeof spawnSmokePuff === 'function') {
+      spawnSmokePuff(u.x - Math.cos(r.ang) * 26 + (Math.random() - .5) * 32, u.y + terrainOffset(u) + 12,
+        -Math.cos(r.ang) * 24, -14 - Math.random() * 14, 11, 34, 0.72, 'road', 0.68)
+    }
+  }
+  if (t >= r.trampleAt) {
+    r.trampleAt = t + 0.20
+    const rad = 88
+    for (let i = 0; i < units.length; i++) {
+      const e = units[i]
+      if (e === u || e.h <= 0 || e.k === 8 || isFlying(e) || e.mountedWallId) continue
+      if (dist(u, e) > rad + D[e.k][1] * .24) continue
+      const lastHit = r.hitCd.get(e.id) || -9
+      if (t - lastHit < 0.85) continue
+      r.hitCd.set(e.id, t)
+      const isCav = typeof CAVALRY_TYPES !== 'undefined' && CAVALRY_TYPES.has(e.k)
+      const dmg = !D[e.k][3] ? 135 : isCav ? 130 : 95
+      // Direct friendly-or-foe blind stampede damage!
+      e.h -= dmg
+      e.flash = 1
+      e._lastHit = { x: u.x, y: u.y, power: 1.6 }
+      if (e.h > 0 && D[e.k][3] && e.k !== 28 && e.k !== 29) e.stun = Math.max(e.stun || 0, 1.8)
+      if (e.h <= 0 && typeof launchUnitRagdoll === 'function') {
+        launchUnitRagdoll(e, { kind: 'tusk', srcX: u.x, srcY: u.y, direct: true })
+      }
+      if (typeof spawnSmokePuff === 'function') {
+        spawnSmokePuff(e.x, e.y + 6, (Math.random() - .5) * 32, -16, 7, 22, .52, 'road', .56)
+      }
+    }
+    if (typeof SFX !== 'undefined' && Math.random() < 0.35) SFX.mumakil('stomp', u.x, u.y)
+  }
+  return true
+}
+
+function shootMumakilDrummer(archers, explicitTarget = null) {
+  const list = (Array.isArray(archers) ? archers : [archers]).filter(a => a && a.h > 0 && (a.k === 19 || a.k === 32))
+  if (!list.length) return false
+  let fired = 0
+  for (const a of list) {
+    if (snipeDrummerReady(a) > 0) continue
+    const rangeBonus = a.k === 32 ? 495 : 420
+    const mList = units.filter(m => m.k === 28 && m.h > 0 && m.enemy !== a.enemy && m.drummerAlive !== false)
+    const target = (explicitTarget && explicitTarget.k === 28 && explicitTarget.h > 0 && explicitTarget.drummerAlive !== false && dist(a, explicitTarget) <= rangeBonus)
+      ? explicitTarget
+      : nearest(a, mList, rangeBonus)
+    if (!target) continue
+    const chance = snipeDrummerChance(a)
+    a.snipeCd = t + (a.k === 32 ? 10.0 : 14.0)
+    a.facing = Math.atan2(target.y - a.y, target.x - a.x)
+    a.swingTime = t
+    const anc = mumakDrummerAnchor(target)
+    const ox = a.x + (Math.cos(a.facing) < 0 ? -10 : 10)
+    const oy = a.y + terrainOffset(a) - 24
+    const shot = {
+      kind: 'arrow',
+      from: { x: ox, y: oy },
+      to: { x: anc.x, y: anc.y - 12 },
+      color: a.k === 32 ? '#98f2ff' : '#fff2a0',
+      flaming: true,
+      dur: clamp(dist(a, target) / 520, .30, .72),
+      onImpact: () => {
+        if (target.h <= 0 || !units.includes(target)) return
+        if (target.drummerAlive !== false && Math.random() < chance) {
+          killMumakilDrummer(target, a)
+        } else {
+          dealDamage(a, target, a.k === 32 ? 45 : 20)
+          const a2 = mumakDrummerAnchor(target)
+          mumakMissTexts.push({ x: a2.x, y: a2.y - 14, txt: target.drummerAlive === false ? 'HIT!' : 'MISS', color: '#f0e2b6', start: t })
+          if (typeof spawnSpark === 'function') spawnSpark(a2.x, a2.y, (Math.random() - .5) * 45, -24, .28, 1.4)
+        }
+      }
+    }
+    spawnProjectile(shot)
+    if (typeof SFX !== 'undefined') SFX.bow(ox, oy, true)
+    fired++
+  }
+  if (fired) {
+    say(fired + ' archer' + (fired > 1 ? 's' : '') + ' aim high for the Mûmakil drummer!')
+    cache = ''
+    return true
+  }
+  say('Move closer to an enemy Mûmakil with a live drummer!')
+  return false
 }
 
 // ---- MÛMAKIL BARBED TUSK-BEAM CHARGE & SWING SPECIAL ABILITY [Q] ----
@@ -371,11 +647,12 @@ function tickMumakilCharge(u, dt, enemies) {
 
 function cargoSummary(m) {
   const cCd = mumakChargeReady(m)
+  const drumTxt = m?.mumakRampage ? ' · RAMPAGING!' : m?.drummerAlive === false ? ' · Drummer DOWN' : ' · Drummer active'
   const chargeTxt = m?.mumakCharge ? ' · CHARGING!' : cCd > 0 ? ' · Charge ' + cCd + 's' : ' · Tusk-Beam Charge [Q] READY'
-  if (!m?.cargo?.length) return 'Empty (0/' + MUMAKIL_CAP + ')' + chargeTxt + ' · [R] Board'
+  if (!m?.cargo?.length) return 'Empty (0/' + MUMAKIL_CAP + ')' + drumTxt + chargeTxt + ' · [R] Board'
   const arch = m.cargo.filter(p => p.k === 25).length
   const melee = m.cargo.length - arch
-  return 'Cargo ' + m.cargo.length + '/' + MUMAKIL_CAP + (arch ? ' · ' + arch + ' Archer' + (arch > 1 ? 's' : '') : '') + (melee ? ' · ' + melee + ' melee' : '') + chargeTxt + ' · [E] Deploy'
+  return 'Cargo ' + m.cargo.length + '/' + MUMAKIL_CAP + (arch ? ' · ' + arch + ' Archer' + (arch > 1 ? 's' : '') : '') + (melee ? ' · ' + melee + ' melee' : '') + drumTxt + chargeTxt + ' · [E] Deploy'
 }
 
 // ---- MORDOR SIEGE TOWER (k=45): TROLL-PUSHED, 15 AUTO-LOADED ORCS, ANIMATED WALL-TOP DRAWBRIDGE! ----

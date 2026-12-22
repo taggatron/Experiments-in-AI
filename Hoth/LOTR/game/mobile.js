@@ -89,6 +89,9 @@ const sauronStartSheet = img('sauron_start.webp'), sauronStopSheet = img('sauron
 const balrogWhipSheet = img('balrog_whip.webp')
 const catapultFireSheet = img('catapult_fire.webp')
 const mumakChargeSheet = img('mumakil_charge.webp')
+const trollVarArt = [null, img('26_v1.webp'), img('26_v2.webp')]
+const trollWalkSheets = [null, img('troll_walk_1.webp'), img('troll_walk_2.webp')]
+const trollSwingSheets = [img('troll_swing_0.webp'), img('troll_swing_1.webp'), img('troll_swing_2.webp')]
 
 // Multi-angle Mordor Siege Tower directional sprite bank (SW/W/NW/N + horizontal mirror = full 8-way 90° wall assault!)
 const ballistaAssets = {
@@ -377,6 +380,61 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
       }
       ctx.restore()
     }
+    ctx.restore(); return
+  }
+  if (k === 26) {
+    // BATTLE TROLL (3 Variants: Olog-hai Hammer, Black Gate Iron Club, Hill-Troll Timber Club)
+    // Dramatic 12-frame overhead club swing + [Q] Wide Swing cleave + natural weighty walk + GROND tow lean!
+    const tv = u.trollVar || 0
+    const walk = movementWeight(u, simT)
+    const gait = (u.stride || 0) / footStride.get(26) + u.id * .137
+    const widePose = u.wideSwingPose
+    const widePh = widePose ? (simT - widePose.start) / widePose.dur : -1
+    const wideActive = widePh >= 0 && widePh < 1
+    const wPose = u.weaponPose
+    const atkPh = wPose ? (simT - wPose.start) / wPose.duration : -1
+    const atkActive = !wideActive && atkPh >= 0 && atkPh < 1
+    const swingPh = wideActive ? widePh : atkActive ? atkPh : (swingAge >= 0 && swingAge < .78 ? swingAge / .78 : -1)
+    const varArt = tv > 0 && trollVarArt[tv]?.naturalWidth ? trollVarArt[tv] : a
+    const swingSheet = trollSwingSheets[tv]
+    const walkSheet = tv > 0 && trollWalkSheets[tv]?.naturalWidth ? trollWalkSheets[tv] : motionArt(26)
+    const towing = !!u.grondId
+    if (towing) {
+      // Gritty forward straining lean while hauling GROND's iron chains!
+      ctx.rotate(u.enemy ? -0.085 : 0.085)
+    }
+    if (wideActive) {
+      // Dramatic sweeping twist & slight power-cleave expansion on [Q] Wide Swing!
+      const swEnv = Math.sin(widePh * Math.PI)
+      ctx.translate((u.enemy ? -1 : 1) * swEnv * 8, Math.sin(widePh * Math.PI * 2) * 1.5)
+      ctx.rotate((u.enemy ? -1 : 1) * Math.sin((widePh - .38) * Math.PI * 1.4) * .09 * swEnv)
+    }
+    const drawTroll = () => {
+      if (swingPh >= 0 && swingPh < 1 && swingSheet?.naturalWidth) {
+        const fi = Math.min(11, Math.round(clamp(swingPh, 0, 1) * 11))
+        const sw = swingSheet.width / 6, sh = swingSheet.height / 2
+        const padX = .50, padY = .42
+        ctx.drawImage(swingSheet, (fi % 6) * sw, Math.floor(fi / 6) * sh, sw, sh,
+          -w * (.5 + padX), -h * (1 + padY), w * (1 + 2 * padX), h * (1 + 2 * padY))
+      } else if (walk > .08 && walkSheet?.naturalWidth) {
+        const fi = Math.floor(((gait % 1) + 1) % 1 * 24)
+        const sw = walkSheet.width / 6
+        const sh = walkSheet.height / (tv === 0 ? 6 : 4)
+        const pad = .30
+        ctx.drawImage(walkSheet, (fi % 6) * sw, Math.floor(fi / 6) * sh, sw, sh,
+          -w * (.5 + pad), -h * (1 + pad), w * (1 + 2 * pad), h * (1 + 2 * pad))
+      } else {
+        paintSprite(ctx, varArt, -w / 2, -h, w, h)
+      }
+    }
+    drawTroll()
+    if (wideActive && widePh > .36 && widePh < .68 && typeof drawCachedGlow === 'function') {
+      const gf = Math.sin(clamp((widePh - .36) / .32, 0, 1) * Math.PI)
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .42 * gf
+      drawCachedGlow(ctx, (u.enemy ? -1 : 1) * w * .38, -h * .42, w * .52 * gf, '#ff7820', '#fff4ba')
+      ctx.restore()
+    }
+    drawHitFlashSprite(ctx, varArt, -w / 2, -h, w, h, u.flash)
     ctx.restore(); return
   }
   if (footStride.has(k)) {
