@@ -97,34 +97,43 @@ def build_gondor_wagon():
     # =========================================================================
     # 1. SURGICAL SEGMENTATION (measured directly on qc_gondor_wagon_grid.jpg!)
     # =========================================================================
-    # A. Two crisp near-side 3/4 isometric spoked wooden wheels (cx%, cy%, rx%, ry%, tilt_deg)
-    rear_w_spec = (11.55, 54.0, 8.75, 12.6, -15.5)
-    front_w_spec = (39.65, 71.7, 7.25, 10.6, -16.5)
+    # A. Two crisp near-side 3/4 isometric spoked wooden wheels!
+    # Keep the outer 3D shaded iron tire rims stationary (correct top-lit bevel + zero wobble!),
+    # and rotate ONLY the inner wooden spokes + hub smoothly inside the rim!
+    rear_w_spec = (11.55, 53.8, 9.65, 13.35, -14.0)
+    front_w_spec = (39.65, 71.5, 8.05, 11.20, -14.5)
+    # Shift inner spoke disk slightly LEFT (-1.0%) & tighter so the 3D shaded outer tire side-wall stays 100% stationary!
+    rear_inner_spec = (10.45, 53.9, 6.85, 10.65, -15.5)
+    front_inner_spec = (38.80, 71.6, 5.75, 8.95, -16.0)
     rear_w_m = ellipse_mask_arr((w, h), *rear_w_spec, blur=1.0)
     front_w_m = ellipse_mask_arr((w, h), *front_w_spec, blur=1.0)
-    rear_wheel = apply_mask(base, rear_w_m)
-    front_wheel = apply_mask(base, front_w_m)
+    rear_in_m = ellipse_mask_arr((w, h), *rear_inner_spec, blur=0.9)
+    front_in_m = ellipse_mask_arr((w, h), *front_inner_spec, blur=0.9)
+    # Stationary outer iron tires (outer ring minus inner spoke cavity)
+    rear_rim = apply_mask(base, np.clip(rear_w_m - rear_in_m * 0.96, 0.0, 1.0))
+    front_rim = apply_mask(base, np.clip(front_w_m - front_in_m * 0.96, 0.0, 1.0))
+    # Rotating inner spoked wooden wheel disks
+    rear_spokes = apply_mask(base, rear_in_m)
+    front_spokes = apply_mask(base, front_in_m)
 
     # B. Wagon + Cargo + Canopy + Shafts vs Draft Horse!
-    # Keep the wooden draft shaft attached neatly to the wagon frame (crossing into horse's collar around x=82%)
     wagon_reg = poly_mask_arr((w, h), [
         (0.0, 0.0), (72.0, 0.0), (72.0, 56.5), (63.5, 57.5), (61.2, 69.8),
         (59.5, 74.5), (49.5, 74.5), (48.0, 86.0), (0.0, 86.0)
     ], blur=1.0)
     wagon_raw = apply_mask(base, wagon_reg)
 
-    # Erase near wheels from wagon chassis cleanly (1.03x margin so zero ghost rim pixels remain!)
+    # Erase full wheel area completely from wagon chassis (1.06x so ZERO ghost sliver remains!)
     wheel_erase = np.clip(
-        ellipse_mask_arr((w, h), rear_w_spec[0], rear_w_spec[1], rear_w_spec[2] * 1.03, rear_w_spec[3] * 1.03, rear_w_spec[4], blur=1.1) +
-        ellipse_mask_arr((w, h), front_w_spec[0], front_w_spec[1], front_w_spec[2] * 1.03, front_w_spec[3] * 1.03, front_w_spec[4], blur=1.1),
+        ellipse_mask_arr((w, h), rear_w_spec[0], rear_w_spec[1], rear_w_spec[2] * 1.06, rear_w_spec[3] * 1.06, rear_w_spec[4], blur=1.0) +
+        ellipse_mask_arr((w, h), front_w_spec[0], front_w_spec[1], front_w_spec[2] * 1.06, front_w_spec[3] * 1.06, front_w_spec[4], blur=1.0),
         0.0, 1.0
     )
     wagon_body = erase_mask(wagon_raw, wheel_erase)
 
-    # Draft shaft rod kept as its own tiny rigid strip so it connects smoothly between wagon & bobbing horse collar!
-    shaft_m = capsule_mask((w, h), pt((54.0, 69.2)), pt((83.5, 72.8)), w * 0.015, w * 0.015, blur=0.9)
-    # Keep horse's belly/leg areas clean from shaft erase
-    shaft_lyr = apply_mask(base, shaft_m * poly_mask_arr((w, h), [(53.0, 66.0), (83.5, 69.5), (83.5, 75.5), (53.0, 72.5)], blur=0.7))
+    # Thin clean wooden shaft rod connecting wagon frame to horse harness collar (no belly/leg leakage!)
+    shaft_m = capsule_mask((w, h), pt((52.5, 69.2)), pt((79.5, 72.3)), w * 0.0085, w * 0.0075, blur=0.6)
+    shaft_lyr = apply_mask(base, shaft_m)
 
     # C. Pulling Horse full layer (complement of wagon region, minus left shaft edge)
     horse_all = erase_mask(base, wagon_reg)
@@ -200,7 +209,7 @@ def build_gondor_wagon():
     ld = ImageDraw.Draw(lp)
     panels = [
         ('wagon_body', [wagon_body]),
-        ('wheels+shaft', [rear_wheel, front_wheel, shaft_lyr]),
+        ('wheels+shaft', [rear_rim, rear_spokes, front_rim, front_spokes, shaft_lyr]),
         ('horse_body', [horse_body]),
         ('horse_legs', [hl_up, hl_lo, hr_up, hr_lo, fl_up, fl_lo, fr_up, fr_lo]),
         ('head+tail', [head_lyr, tail_lyr]),
@@ -320,9 +329,11 @@ def build_gondor_wagon():
         # Wooden draft shaft pivots smoothly with wagon bob
         out.alpha_composite(place_rigid(shaft_lyr, pt((54.0, 69.2)), pt((54.0, 69.2)) + w_bob * 0.65, w_pitch * 0.6))
 
-        # --- 4. Two Large Near-Side Elliptical Rolling Spoked Wooden Wheels (clockwise!) ---
-        out.alpha_composite(place_iso_wheel(front_wheel, front_w_spec, w_bob * 0.25, theta_front))
-        out.alpha_composite(place_iso_wheel(rear_wheel, rear_w_spec, w_bob * 0.25, theta_rear))
+        # --- 4. Two Large Near-Side Elliptical Rolling Spoked Wooden Wheels (stationary shaded iron rim + spinning spokes!) ---
+        out.alpha_composite(place_iso_wheel(front_spokes, front_inner_spec, w_bob * 0.22, theta_front))
+        out.alpha_composite(place_rigid(front_rim, wagon_piv, wagon_piv + w_bob * 0.22, 0.0))
+        out.alpha_composite(place_iso_wheel(rear_spokes, rear_inner_spec, w_bob * 0.22, theta_rear))
+        out.alpha_composite(place_rigid(rear_rim, wagon_piv, wagon_piv + w_bob * 0.22, 0.0))
 
         sheet.paste(out, ((f % 6) * fw, (f // 6) * fh))
 

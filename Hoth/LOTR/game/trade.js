@@ -30,7 +30,7 @@ const due = r => Math.ceil(r.period - r.elapsed - 1e-8)
 
 function resetTrade() {
   tracking = null
-  for (const r of activeRoutesAll()) { r.hired = false; r.elapsed = 0; r.trips = 0 }
+  for (const r of activeRoutesAll()) { r.hired = false; r.elapsed = 0; r.trips = 0; r._dustAt = 0; r._wheelDustAt = 0; r._hoofDustAt = 0 }
 }
 
 function hireRoute(r, silent = false) {
@@ -125,11 +125,24 @@ function paintMordorWagonFrame(ctx, phase, x, y, w, h, moving = true) {
   }
 }
 
+function paintGondorWagonFrame(ctx, phase, x, y, w, h, moving = true) {
+  if (moving && typeof gondorWagonMotion !== 'undefined' && gondorWagonMotion?.naturalWidth) {
+    const frame = Math.floor(((phase % 1) + 1) % 1 * 24)
+    const sw = gondorWagonMotion.width / 6, sh = gondorWagonMotion.height / 4
+    const pad = .125
+    ctx.drawImage(gondorWagonMotion, (frame % 6) * sw, Math.floor(frame / 6) * sh, sw, sh,
+      x - w * pad, y - h * pad, w * (1 + 2 * pad), h * (1 + 2 * pad))
+  } else if (typeof wagonArt !== 'undefined' && wagonArt?.naturalWidth) {
+    paintSprite(ctx, wagonArt, x, y, w, h)
+  }
+}
+
 function drawTrader(r, p) {
   const isMordorWagon = !r.air && !r.water && r.side === 'mordor'
+  const isGondorWagon = !r.air && !r.water && r.side === 'gondor'
   const spriteImg = r.air ? (r.side === 'mordor' ? art[30] : eagleArt) : r.water ? corsairArt : isMordorWagon ? mordorWagonArt : wagonArt
   if (!spriteImg?.naturalWidth) return
-  const w = r.air ? 120 : r.water ? 145 : isMordorWagon ? 138 : 92
+  const w = r.air ? 120 : r.water ? 145 : isMordorWagon ? 138 : 104
   const h = w * spriteImg.height / spriteImg.width
   c.save()
   if (r.water) drawWaterWake(p.x, p.y + 18, -Math.cos(p.heading), -Math.sin(p.heading), .72)
@@ -141,6 +154,8 @@ function drawTrader(r, p) {
     c.restore()
   } else if (isMordorWagon) {
     ellipse(p.x + (flip ? -4 : 4), p.y + h * .20, w * .45, h * .16, 'rgba(10,14,12,.34)')
+  } else if (isGondorWagon) {
+    ellipse(p.x + (flip ? -6 : 6), p.y + h * .13, w * .43, h * .14, 'rgba(10,16,12,.30)')
   } else ellipse(p.x + 6, p.y + h * .22, w * .4, h * .18, 'rgba(10,18,22,.32)')
   c.translate(p.x, p.y + (r.water ? Math.sin(t * 3.5) * 3 : r.air ? Math.cos(beat * Math.PI * 2 - .35) * 2.5 : 0))
   if (flip) c.scale(-1, 1)
@@ -163,10 +178,56 @@ function drawTrader(r, p) {
       c.restore()
     }
     // Subtle Pelennor road dust puffs kicked up behind the twin destriers & iron war-wagon wheels!
-    if (p.moving && typeof spawnSmokePuff === 'function' && (!r._dustAt || t - r._dustAt > 0.16)) {
+    if (p.moving && typeof spawnSmokePuff === 'function' && (!r._dustAt || t < r._dustAt || t - r._dustAt > 0.16)) {
       r._dustAt = t
       const backDir = Math.cos(p.heading) >= 0 ? -1 : 1
       spawnSmokePuff(p.x + backDir * w * .22 + (Math.random() - .5) * 14, p.y + h * .14, backDir * 14, -8 - Math.random() * 8, 5, 16, 0.72, 'dust', 0.34)
+    }
+  } else if (isGondorWagon) {
+    const phase = (p.dist || 0) / 86
+    paintGondorWagonFrame(c, phase, -w / 2, -h * .72, w, h, !!p.moving)
+    // Dynamic warm Pelennor road dust kicked up by BOTH wagon wheels & the running horse hooves!
+    if (p.moving && typeof spawnSmokePuff === 'function') {
+      const fDir = flip ? -1 : 1
+      const backX = -fDir
+      const cosH = Math.cos(p.heading), sinH = Math.sin(p.heading)
+      if (!r._wheelDustAt || t < r._wheelDustAt || t - r._wheelDustAt > 0.048) {
+        r._wheelDustAt = t
+        // Rear spoked wooden wheel dust plume (continuous billowing trail along wheel rut)
+        const rearWX = p.x + fDir * (-w * .36)
+        const rearWY = p.y - h * .05
+        spawnSmokePuff(
+          rearWX + (Math.random() - .5) * 6, rearWY + (Math.random() - .5) * 3,
+          -cosH * (10 + Math.random() * 14) + (Math.random() - .5) * 8,
+          -sinH * 8 - (6 + Math.random() * 8),
+          5.0, 17 + Math.random() * 6, 0.78 + Math.random() * .24, 'road', 0.84
+        )
+        // Front near spoked wheel dust puff
+        const frontWX = p.x + fDir * (-w * .08)
+        const frontWY = p.y + h * .09
+        spawnSmokePuff(
+          frontWX + (Math.random() - .5) * 5, frontWY + (Math.random() - .5) * 3,
+          -cosH * (8 + Math.random() * 10) + (Math.random() - .5) * 6,
+          -sinH * 6 - (5 + Math.random() * 6),
+          4.0, 13 + Math.random() * 4.5, 0.60 + Math.random() * .20, 'road', 0.74
+        )
+      }
+      if (!r._hoofDustAt || t < r._hoofDustAt || t - r._hoofDustAt > 0.06) {
+        r._hoofDustAt = t
+        // Running horse hooves alternating kick-up bursts (hind & fore hoof contact soles)
+        const strideIdx = Math.floor(((phase % 1) + 1) % 1 * 4)
+        const hoofOff = strideIdx === 0 ? [.16, .15] : strideIdx === 1 ? [.33, .17] : strideIdx === 2 ? [.25, .13] : [.38, .26]
+        const hx = p.x + fDir * (w * hoofOff[0])
+        const hy = p.y + h * hoofOff[1]
+        spawnSmokePuff(
+          hx + (Math.random() - .5) * 5, hy + (Math.random() - .5) * 3,
+          backX * (10 + Math.random() * 14), -(6 + Math.random() * 9),
+          3.4, 11.0 + Math.random() * 4.0, 0.50 + Math.random() * .16, 'road', 0.80
+        )
+        if (typeof spawnSpark === 'function' && Math.random() < 0.5) {
+          spawnSpark(hx, hy - 1, backX * (18 + Math.random() * 24), -(14 + Math.random() * 18), 0.24, 1.2)
+        }
+      }
     }
   } else paintSprite(c, spriteImg, -w / 2, -h * .72, w, h)
   c.restore()
@@ -209,8 +270,10 @@ function buildTradeDOM(side) {
   for (const r of factionRoutes(side)) {
     const row = document.createElement('article')
     const isMordorWagon = dark && !r.air && !r.water
-    row.innerHTML = (isMordorWagon ? '<canvas class="mwagonPreview" width="216" height="152" aria-hidden="true"></canvas>' : '<img alt="">') + '<div><small>' + r.name + '</small><h3>' + r.craft + '</h3><strong>+' + r.pay + ' gold every ' + r.period + 's</strong><div id="status-' + r.id + '"></div></div><button id="hire-' + r.id + '"></button>'
-    if (!isMordorWagon) row.querySelector('img').src = (r.air ? (dark ? art[30] : eagleArt) : r.water ? corsairArt : wagonArt).src
+    const isGondorWagon = !dark && !r.air && !r.water
+    const useCanvas = isMordorWagon || isGondorWagon
+    row.innerHTML = (useCanvas ? '<canvas class="' + (isMordorWagon ? 'mwagonPreview' : 'gwagonPreview') + '" width="216" height="152" aria-hidden="true"></canvas>' : '<img alt="">') + '<div><small>' + r.name + '</small><h3>' + r.craft + '</h3><strong>+' + r.pay + ' gold every ' + r.period + 's</strong><div id="status-' + r.id + '"></div></div><button id="hire-' + r.id + '"></button>'
+    if (!useCanvas) row.querySelector('img').src = (r.air ? (dark ? art[30] : eagleArt) : r.water ? corsairArt : wagonArt).src
     row.querySelector('button').onclick = () => {
       if (!r.hired) return hireRoute(r)
       board.close(); tour = null; tracking = r; zoom = 1.5; followTrade(); view()
@@ -221,7 +284,23 @@ function buildTradeDOM(side) {
 }
 
 function drawTradePreviews() {
-  if (!board.open || boardSide !== 'mordor') return
+  if (!board.open) return
+  const anim = !(typeof reducedIconMotion !== 'undefined' && reducedIconMotion.matches)
+  const nowS = performance.now() * .001
+  if (boardSide === 'gondor') {
+    const cvs = board.querySelectorAll('canvas.gwagonPreview')
+    if (!cvs.length || !wagonArt?.naturalWidth) return
+    const fit = .84 * Math.min(216 / wagonArt.naturalWidth, 152 / wagonArt.naturalHeight)
+    const w = fit * wagonArt.naturalWidth, h = fit * wagonArt.naturalHeight
+    const x = (216 - w) / 2, y = (152 - h) / 2
+    cvs.forEach((cv, idx) => {
+      const ctx = cv.getContext('2d')
+      ctx.clearRect(0, 0, cv.width, cv.height)
+      paintGondorWagonFrame(ctx, nowS * .9 + idx * .31, x, y, w, h, anim)
+    })
+    return
+  }
+  if (boardSide !== 'mordor') return
   const cv = board.querySelector('canvas.mwagonPreview')
   if (!cv || !mordorWagonArt?.naturalWidth) return
   const ctx = cv.getContext('2d')
@@ -229,8 +308,6 @@ function drawTradePreviews() {
   const fit = .84 * Math.min(cv.width / mordorWagonArt.naturalWidth, cv.height / mordorWagonArt.naturalHeight)
   const w = fit * mordorWagonArt.naturalWidth, h = fit * mordorWagonArt.naturalHeight
   const x = (cv.width - w) / 2, y = (cv.height - h) / 2
-  const anim = !(typeof reducedIconMotion !== 'undefined' && reducedIconMotion.matches)
-  const nowS = performance.now() * .001
   const phase = nowS * .85
   paintMordorWagonFrame(ctx, phase, x, y, w, h, anim)
   if (typeof drawCachedGlow === 'function') {

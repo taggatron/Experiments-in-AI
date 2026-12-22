@@ -91,6 +91,43 @@ const catapultFireSheet = img('catapult_fire.webp')
 const mumakChargeSheet = img('mumakil_charge.webp')
 
 // Multi-angle Mordor Siege Tower directional sprite bank (SW/W/NW/N + horizontal mirror = full 8-way 90° wall assault!)
+const ballistaAssets = {
+  21: {
+    e:  { img: img('21_e.webp'),  aspect: 400 / 316, wMul: 1.08 },
+    se: { img: null,              aspect: 400 / 380, wMul: 1.00 },
+    s:  { img: img('21_s.webp'),  aspect: 400 / 354, wMul: 1.03 },
+    ne: { img: img('21_ne.webp'), aspect: 400 / 350, wMul: 1.04 },
+    n:  { img: img('21_n.webp'),  aspect: 400 / 367, wMul: 1.02 }
+  },
+  27: {
+    w:  { img: img('27_w.webp'),  aspect: 400 / 278, wMul: 1.12 },
+    sw: { img: null,              aspect: 400 / 345, wMul: 1.00 },
+    s:  { img: img('27_s.webp'),  aspect: 400 / 286, wMul: 1.08 },
+    nw: { img: img('27_nw.webp'), aspect: 400 / 364, wMul: 1.02 },
+    n:  { img: img('27_n.webp'),  aspect: 400 / 373, wMul: 0.98 }
+  }
+}
+
+const BALLISTA_OCTANTS = ['e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne']
+function ballistaView(k, ang) {
+  const defAng = k === 21 ? 0.42 : 2.75
+  let a = Number.isFinite(ang) ? ang : defAng
+  const idx = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8
+  const oct = BALLISTA_OCTANTS[idx]
+  if (k === 21) {
+    if (oct === 'w')  return { oct, flip: true,  useBase: false, ...ballistaAssets[21].e }
+    if (oct === 'nw') return { oct, flip: true,  useBase: false, ...ballistaAssets[21].ne }
+    if (oct === 'sw') return { oct, flip: true,  useBase: true,  ...ballistaAssets[21].se, img: art[21] }
+    if (oct === 'se') return { oct, flip: false, useBase: true,  ...ballistaAssets[21].se, img: art[21] }
+    return { oct, flip: false, useBase: false, ...ballistaAssets[21][oct] }
+  }
+  if (oct === 'e')  return { oct, flip: true,  useBase: false, ...ballistaAssets[27].w }
+  if (oct === 'ne') return { oct, flip: true,  useBase: false, ...ballistaAssets[27].nw }
+  if (oct === 'se') return { oct, flip: true,  useBase: true,  ...ballistaAssets[27].sw, img: art[27] }
+  if (oct === 'sw') return { oct, flip: false, useBase: true,  ...ballistaAssets[27].sw, img: art[27] }
+  return { oct, flip: false, useBase: false, ...ballistaAssets[27][oct] }
+}
+
 const siegeTowerAssets = {
   sw: { closed: null, open: img('45_open.png'),    motionKey: '45',    aspect: 436 / 512, hMul: 1.00, yShift:  0, hingeFx: -0.312, hingeFy: 0.680, g1: [-0.440, 0.927], g2: [-0.262, 0.870] },
   w:  { closed: img('45_w.png'),  open: img('45_w_open.png'),  motionKey: '45_w',  aspect: 438 / 512, hMul: 1.00, yShift:  0, hingeFx: -0.361, hingeFy: 0.627, g1: [-0.422, 0.946], g2: [-0.420, 0.850] },
@@ -577,9 +614,23 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
   }
 
   if (k === 21 || k === 27) {
-    ctx.translate(actionImpulse(swingAge, .035, .42) * (u.enemy ? 4 : -4), moving ? Math.sin(phase * 2.1) * .65 : 0)
-    paintMotionFrame(ctx, k, (u.stride || 0) / (w * .56), -w / 2, -h, w, h)
-    drawHitFlashSprite(ctx, a, -w / 2, -h, w, h, u.flash)
+    // True 8-way 3D rotating Siege Ballista: undo binary flip, apply exact directional octant, recoil & wheel bob!
+    const v = ballistaView(k, u.facing)
+    const kick = actionImpulse(swingAge, .035, .42) * 6.5
+    const fAng = Number.isFinite(u.facing) ? u.facing : (u.enemy ? 2.75 : .42)
+    const bobY = moving ? Math.sin(phase * 2.4) * 1.0 : 0
+    if (flip) ctx.scale(-1, 1)
+    ctx.translate(-Math.cos(fAng) * kick, -Math.sin(fAng) * kick * .55 + bobY)
+    if (v.flip) ctx.scale(-1, 1)
+    const dw = w * v.wMul
+    const dh = dw / v.aspect
+    const src = (v.img && v.img.naturalWidth) ? v.img : a
+    if (v.useBase && moving) {
+      paintMotionFrame(ctx, k, (u.stride || 0) / (dw * .56), -dw / 2, -dh, dw, dh)
+    } else {
+      paintSprite(ctx, src, -dw / 2, -dh, dw, dh)
+    }
+    drawHitFlashSprite(ctx, src, -dw / 2, -dh, dw, dh, u.flash)
     ctx.restore(); return
   }
 

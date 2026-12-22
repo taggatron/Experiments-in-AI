@@ -11,7 +11,7 @@ function yieldRate(u, side = activeSide) {
 
 function turn(u, p, dt) {
   const angle = Math.atan2(p.y - u.y, p.x - u.x) - u.facing
-  const limit = dt * (u.k === 28 || u.k === 29 ? 2.2 : u.k === 30 ? 5.5 : 8.5)
+  const limit = dt * (u.k === 28 || u.k === 29 ? 2.2 : (u.k === 21 || u.k === 27) ? 3.2 : u.k === 30 ? 5.5 : 8.5)
   u.facing += clamp(Math.atan2(Math.sin(angle), Math.cos(angle)), -limit, limit)
 }
 
@@ -108,6 +108,7 @@ function getVfxSprites() {
     smokeGrey: makeCloudSet('rgba(136,130,120,0.44)', 'rgba(112,106,96,0.22)', 'rgba(98,92,84,0)'),
     smokeWarm: makeCloudSet('rgba(255,148,48,0.54)', 'rgba(182,78,24,0.26)', 'rgba(64,34,20,0)'),
     smokeDust: makeCloudSet('rgba(156,140,108,0.56)', 'rgba(116,102,76,0.30)', 'rgba(92,80,58,0)'),
+    smokeRoad: makeCloudSet('rgba(216,188,136,0.88)', 'rgba(170,142,98,0.52)', 'rgba(130,108,74,0)'),
     flame,
     shadow: shadowCv
   }
@@ -473,7 +474,7 @@ function drawProjectiles() {
       const env = f < 0.12 ? f / 0.12 : Math.pow(1 - (f - 0.12) / 0.88, 1.35)
       const a = sf.alpha * env
       if (a < 0.02) continue
-      const set = sf.style === 'warm' ? vfx.smokeWarm : sf.style === 'dust' ? vfx.smokeDust : sf.style === 'grey' ? vfx.smokeGrey : vfx.smokeDark
+      const set = sf.style === 'warm' ? vfx.smokeWarm : sf.style === 'road' ? vfx.smokeRoad : sf.style === 'dust' ? vfx.smokeDust : sf.style === 'grey' ? vfx.smokeGrey : vfx.smokeDark
       c.globalAlpha = a
       c.drawImage(set[sf.variant], sf.x - r, sf.y - r, r * 2, r * 2)
     }

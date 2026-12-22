@@ -7,7 +7,7 @@ const art = Array.from({ length: 47 }, (_, i) => img(i + '.png'))
 const siegeTowerOpenArt = img('45_open.png')
 const chasmFrontRimArt = img('chasm_front_rim.png')
 const witchKingFlyArt = img('35_fly.png')
-const eagleArt = img('eagle.png'), wagonArt = img('wagon.png'), mordorWagonArt = img('mordor_wagon.png'), mordorWagonMotion = img('motion_mordor_wagon.webp'), corsairArt = img('corsair.png'), ironIconArt = img('iron-ingot.png')
+const eagleArt = img('eagle.png'), wagonArt = img('wagon.png'), gondorWagonMotion = img('motion_wagon.webp'), mordorWagonArt = img('mordor_wagon.png'), mordorWagonMotion = img('motion_mordor_wagon.webp'), corsairArt = img('corsair.png'), ironIconArt = img('iron-ingot.png')
 
 // Unit & Building Database D[k]:
 // [0:name, 1:drawWidth, 2:maxHP, 3:moveSpeed, 4:range, 5:damage, 6:goldCost, 7:ironCost, 8:buildSecs]
@@ -1497,6 +1497,10 @@ const weaponCycles = new Map([[39,{duration:1.2,contact:.56}],[41,{duration:1.05
 function attackInRange(u, target, friends, enemies, rate) {
   const cycle = weaponCycles.get(u.k)
   const strike = isHero(u) ? heroAttack : performUnitAttack
+  if ((u.k === 21 || u.k === 27) && target) {
+    const aimDiff = Math.atan2(target.y - u.y, target.x - u.x) - u.facing
+    if (Math.abs(Math.atan2(Math.sin(aimDiff), Math.cos(aimDiff))) > 0.36) return
+  }
   if (!cycle) { if (u.cd <= 0) strike(u, target, friends, enemies); return }
   const duel = isSwordDuel(u, target)
   if (swordDefending(u, t) || (duel && !facesSwordsman(u, target))) return
@@ -1736,8 +1740,11 @@ function performUnitAttack(u, target, friends, enemies) {
     if (target.h <= 0 && typeof launchUnitRagdoll === 'function') {
       launchUnitRagdoll(target, { kind: 'bolt', srcX: u.x, srcY: u.y, direct: true })
     }
+    const fAng = Number.isFinite(u.facing) ? u.facing : (u.enemy ? 2.75 : .42)
     spawnProjectile({
-      kind: 'bolt', from: { x: u.x, y: u.y + terrainOffset(u) - 28 }, to: { x: target.x, y: target.y + terrainOffset(target) - 12 },
+      kind: 'bolt',
+      from: { x: u.x + Math.cos(fAng) * 34, y: u.y + terrainOffset(u) - 24 + Math.sin(fAng) * 18 },
+      to: { x: target.x, y: target.y + terrainOffset(target) - 12 },
       color: u.enemy ? '#ff5c24' : '#d8e6f5', flaming: true,
       dur: clamp(dist(u, target) / 560, .28, .72)
     })
