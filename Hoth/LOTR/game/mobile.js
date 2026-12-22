@@ -48,7 +48,7 @@ function paintMotionFrame(ctx, k, phase, x, y, w, h, action = false, silhouette 
     if (!silhouette) paintSprite(ctx, k === 'eagle' ? eagleArt : art[k], x, y, w, h)
     return
   }
-  const combat = weaponCycles.has(k)
+  const combat = weaponCycles.has(k) && k !== 26 && k !== 29
   const frame = action ? 24 + Math.round(clamp(phase, 0, 1) * (combat ? 23 : 11)) : Math.floor((phase - Math.floor(phase)) * 24)
   if (silhouette) sheet = flightShadowSheet(k, sheet)
   const sw = sheet.width / 6, sh = sheet.height / (combat ? 8 : footStride.has(k) ? 6 : 4)
@@ -92,6 +92,25 @@ const mumakChargeSheet = img('mumakil_charge.webp')
 const trollVarArt = [null, img('26_v1.webp'), img('26_v2.webp')]
 const trollWalkSheets = [null, img('troll_walk_1.webp'), img('troll_walk_2.webp')]
 const trollSwingSheets = [img('troll_swing_0.webp'), img('troll_swing_1.webp'), img('troll_swing_2.webp')]
+const grondRamSW = img('grond_ram.webp')
+const grondRamW  = img('grond_ram_w.webp')
+const grondAssets = {
+  w:  { img: img('29_w.webp'),  aspect: 440 / 330, wMul: 1.24, glow: [-0.36, -0.56, 0.20] },
+  sw: { img: null,              aspect: 439 / 451, wMul: 1.00, glow: [-0.34, -0.47, 0.22] },
+  s:  { img: img('29_s.webp'),  aspect: 366 / 440, wMul: 0.90, glow: [ 0.00, -0.40, 0.22] },
+  nw: { img: img('29_nw.webp'), aspect: 429 / 440, wMul: 0.96, glow: [-0.38, -0.68, 0.16] },
+  n:  { img: img('29_n.webp'),  aspect: 357 / 440, wMul: 0.92, glow: [ 0.00, -0.58, 0.00] }
+}
+function grondView(ang) {
+  let a = Number.isFinite(ang) ? ang : 2.75
+  const idx = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8
+  const oct = BALLISTA_OCTANTS[idx]
+  if (oct === 'e')  return { oct, flip: true,  useBase: false, ...grondAssets.w }
+  if (oct === 'ne') return { oct, flip: true,  useBase: false, ...grondAssets.nw }
+  if (oct === 'se') return { oct, flip: true,  useBase: true,  ...grondAssets.sw, img: art[29] }
+  if (oct === 'sw') return { oct, flip: false, useBase: true,  ...grondAssets.sw, img: art[29] }
+  return { oct, flip: false, useBase: false, ...grondAssets[oct] }
+}
 
 // Multi-angle Mordor Siege Tower directional sprite bank (SW/W/NW/N + horizontal mirror = full 8-way 90° wall assault!)
 const ballistaAssets = {
@@ -541,19 +560,47 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
   }
 
   if (k === 29) {
+    // GROND: Full 8-way 3D directional rotation + articulated sliding wolf-head ram-bash animation!
+    const v = grondView(u.facing)
+    const fAng = Number.isFinite(u.facing) ? u.facing : 2.75
+    const wPose = u.weaponPose
+    const wpPh = wPose ? (simT - wPose.start) / wPose.duration : -1
     const ramAge = simT - (u.ramAnim ?? -10)
-    const ramCycle = ramAge >= 0 && ramAge < .72 ? ramAge / .72 : -1
-    let ramX = 0, ramTilt = 0
-    if (ramCycle >= 0) {
-      ramX = 4 * actionImpulse(ramCycle, .24, .48) - 6 * actionImpulse(ramCycle - .24, .14, .76)
-      ramTilt = ramX * .002
+    const ramCycle = wpPh >= 0 && wpPh < 1 ? wpPh : (ramAge >= 0 && ramAge < 1.05 ? ramAge / 1.05 : -1)
+    const bashing = ramCycle >= 0 && ramCycle < 1
+    const dw = w * v.wMul
+    const dh = dw / v.aspect
+    const src = (v.img && v.img.naturalWidth) ? v.img : a
+    const ramSheet = v.useBase ? grondRamSW : (v.oct === 'w' || v.oct === 'e') ? grondRamW : null
+    if (flip) ctx.scale(-1, 1)
+    // World-space thrust/drawback for angles without a side-cutout sheet (NW/NE/N/S)
+    let thrustX = 0, thrustY = 0
+    if (bashing && (!ramSheet || !ramSheet.naturalWidth)) {
+      const th = ramCycle < .38 ? -Math.sin((ramCycle / .38) * Math.PI * .5) * 9 : Math.sin(clamp((ramCycle - .38) / .24, 0, 1) * Math.PI) * 14
+      thrustX = Math.cos(fAng) * th
+      thrustY = Math.sin(fAng) * th * .62
     }
-    ctx.translate(ramX, moving ? Math.sin(phase * 1.9) * 1.8 : 0)
-    ctx.rotate(ramTilt)
-    paintMotionFrame(ctx, k, (u.stride || 0) / (w * .56), -w / 2, -h, w, h)
-    drawHitFlashSprite(ctx, a, -w / 2, -h, w, h, u.flash)
-    const firePulse = .78 + .22 * Math.sin(simT * 14 + u.id) + (ramCycle >= 0 ? .5 : 0)
-    drawCachedGlow(ctx, -w * .34, -h * .47, w * .26 * firePulse, '#ff7b1a', '#fff7cc')
+    ctx.translate(thrustX, thrustY + (moving && !bashing ? Math.sin(phase * 1.9) * 1.6 : 0))
+    if (v.flip) ctx.scale(-1, 1)
+    if (bashing && ramSheet?.naturalWidth) {
+      const fi = Math.min(11, Math.round(clamp(ramCycle, 0, 1) * 11))
+      const sw = ramSheet.width / 6, sh = ramSheet.height / 2
+      const padX = .34, padY = .14
+      ctx.drawImage(ramSheet, (fi % 6) * sw, Math.floor(fi / 6) * sh, sw, sh,
+        -dw * (.5 + padX), -dh * (1 + padY), dw * (1 + 2 * padX), dh * (1 + 2 * padY))
+    } else if (v.useBase && moving && !bashing) {
+      paintMotionFrame(ctx, 29, (u.stride || 0) / (dw * .56), -dw / 2, -dh, dw, dh)
+    } else {
+      paintSprite(ctx, src, -dw / 2, -dh, dw, dh)
+    }
+    drawHitFlashSprite(ctx, src, -dw / 2, -dh, dw, dh, u.flash)
+    // Roaring furnace jaw fire glow positioned cleanly inside GROND's wolf mouth for all 8 angles!
+    const [gx, gy, gr] = v.glow
+    if (gr > 0) {
+      const slideShift = bashing && ramSheet ? (ramCycle < .38 ? (ramCycle / .38) * .08 : ramCycle < .62 ? -.09 : 0) : 0
+      const firePulse = .78 + .22 * Math.sin(simT * 14 + u.id) + (bashing && ramCycle > .38 && ramCycle < .68 ? .75 : 0)
+      drawCachedGlow(ctx, (gx + slideShift) * dw, gy * dh, dw * gr * firePulse, '#ff7b1a', '#fff7cc')
+    }
     ctx.restore(); return
   }
 

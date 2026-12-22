@@ -205,10 +205,24 @@ def bake_ram_bash(img: Image.Image, out_path: Path, is_west: bool) -> list[Image
     ch = round(h * (1.0 + 2.0 * pad_y))
     ox, oy = round(w * pad_x), round(h * pad_y)
 
-    # Ram slide offset in px along forward axis (negative = pulled BACK inside gantry, positive = SLAMMED FORWARD into gate!)
+    # Ram slide offset in px along forward axis: crisp 68px total travel, ZERO neck detachment gap!
     times   = [0.0, 0.16, 0.30, 0.38, 0.48, 0.56, 0.65, 0.78, 0.90, 1.0]
-    ram_fwd = [0.0, -28.0, -46.0, -48.0, 32.0, 56.0, 48.0, 18.0, -6.0, 0.0]
-    cage_x  = [0.0,   2.5,   4.0,   4.5, -3.0, -7.5, -5.0, -1.5,  0.5, 0.0]
+    ram_fwd = [0.0, -22.0, -34.0, -35.0, 22.0, 34.0, 28.0, 12.0, -4.0, 0.0]
+    cage_x  = [0.0,   2.0,   3.0,   3.5, -2.5, -6.0, -4.0, -1.0,  0.5, 0.0]
+
+    # Extend a solid dark charred-oak ram log neck segment directly behind the sliding wolf head
+    # so even at peak slam (+34px) the ram stays seamlessly attached inside the timber gantry tunnel!
+    ram_ext = ram_layer.copy()
+    edr = ImageDraw.Draw(ram_ext)
+    if is_west:
+        edr.rectangle([int(0.32 * w), int(0.29 * h), int(0.84 * w), int(0.47 * h)], fill=(42, 34, 28, 255))
+        edr.line([(int(0.32 * w), int(0.34 * h)), (int(0.84 * w), int(0.34 * h))], fill=(72, 58, 46, 255), width=3)
+    else:
+        edr.polygon([px((0.40 * 100, 0.25 * 100)), px((0.86 * 100, 0.24 * 100)),
+                     px((0.86 * 100, 0.44 * 100)), px((0.40 * 100, 0.50 * 100))], fill=(40, 32, 26, 255))
+    # Composite original crisp wolf mane & log bark right over the dark backing log!
+    ram_ext.alpha_composite(ram_layer)
+    ram_layer = ram_ext
 
     def sample(vals, u):
         for i in range(len(times) - 1):

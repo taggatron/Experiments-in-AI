@@ -1524,7 +1524,7 @@ function tick(dt) {
 const swordCycle = { duration: .72, contact: 14 / 23 }
 const pikeCycle = { duration: .80, contact: 14 / 23 }
 const bowCycle = { duration: .90, contact: 16.5 / 23 }
-const weaponCycles = new Map([[39,{duration:1.2,contact:.56}],[41,{duration:1.05,contact:.54}],[26,{duration:.78,contact:.54}],[17,swordCycle],[23,swordCycle],[33,swordCycle],
+const weaponCycles = new Map([[39,{duration:1.2,contact:.56}],[41,{duration:1.05,contact:.54}],[26,{duration:.78,contact:.54}],[29,{duration:1.05,contact:.50}],[17,swordCycle],[23,swordCycle],[33,swordCycle],
   [18,pikeCycle],[24,pikeCycle],[19,bowCycle],[25,bowCycle],[32,{...bowCycle,duration:.64}]])
 
 function attackInRange(u, target, friends, enemies, rate) {
@@ -1795,7 +1795,7 @@ function performUnitAttack(u, target, friends, enemies) {
     const nT = typeof grondAttachedCount === 'function' ? grondAttachedCount(u) : 0
     const gDmg = dmg * (1 + 0.25 * nT)
     u.cd = Math.max(1.55, 2.05 - nT * 0.08)
-    u.ramAnim = t
+    u.ramAnim = t - 0.52
     dealDamage(u, target, gDmg)
     spawnExplosion(target.x, target.y - 12, (!D[target.k][3] ? 68 : 42) + nT * 9, true)
     if (typeof heroFX !== 'undefined') {
@@ -4252,11 +4252,12 @@ function cycleSelectionFormation() {
 }
 
 const GROND_MAX_TROLLS = 4
+// All 4 Battle Trolls brace & push solidly from the REAR / REAR-FLANKS of GROND (clear of the flaming wolf jaw!)
 const GROND_SLOT_OFFSETS = [
-  [ 50, -52], // Front-Left tow chain
-  [ 50,  52], // Front-Right tow chain
-  [-24, -58], // Rear-Left heave chain
-  [-24,  58]  // Rear-Right heave chain
+  [-68, -42], // Rear-Left outer push
+  [-68,  42], // Rear-Right outer push
+  [-88, -18], // Rear-Center-Left heave
+  [-88,  18]  // Rear-Center-Right heave
 ]
 
 function grondAttachedTrolls(gr) {
@@ -4349,12 +4350,13 @@ function drawGrondChains(ctx) {
     const gOff = terrainOffset(gr), tOff = terrainOffset(tr)
     const f = gr.facing ?? Math.PI
     const latSgn = ((tr.grondSlot || 0) % 2 === 0) ? -1 : 1
-    const fwdSgn = (tr.grondSlot || 0) < 2 ? 28 : -18
-    const ax = gr.x + Math.cos(f) * fwdSgn - Math.sin(f) * latSgn * 24
-    const ay = gr.y + gOff + Math.sin(f) * fwdSgn * .62 + Math.cos(f) * latSgn * 14 - 22
-    const bx = tr.x + Math.cos(f) * 8
+    const isOuter = (tr.grondSlot || 0) < 2
+    // Anchor heavy forged iron push-chains/braces directly to GROND's REAR timber bumper!
+    const ax = gr.x - Math.cos(f) * 38 - Math.sin(f) * latSgn * (isOuter ? 28 : 12)
+    const ay = gr.y + gOff - Math.sin(f) * 38 * .64 + Math.cos(f) * latSgn * (isOuter ? 16 : 8) - 22
+    const bx = tr.x + Math.cos(f) * 14
     const by = tr.y + tOff - 28
-    const mx = (ax + bx) * .5, my = (ay + by) * .5 + (gr.moving ? 5 : 10)
+    const mx = (ax + bx) * .5, my = (ay + by) * .5 + (gr.moving ? 3 : 7)
     // Heavy forged iron link shadow
     ctx.strokeStyle = 'rgba(10, 8, 6, 0.85)'
     ctx.lineWidth = 6.2

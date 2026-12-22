@@ -12,7 +12,7 @@ required = {'ground_macro.webp', 'ground_mini.webp', 'mt_mindolluin.webp', 'grou
 required.update(f'{i}.png' for i in range(47))
 required.update({'sauron_lift.webp', 'sauron_strike.webp', 'sauron_follow.webp', 'sauron_start.webp', 'sauron_stop.webp', 'balrog_whip.webp', 'catapult_fire.webp', 'mumakil_charge.webp', '35_fly.png', 'motion_35_fly.webp', 'guard_17.webp', 'guard_23.webp', 'ground_materials.webp', 'ground_coverage.png'})
 required.update(f'motion_{k}.webp' for k in (*range(16, 37), 39, 41, 42, 43, 44, 45, '45_w', '45_nw', '45_n', 46, 'eagle'))
-required.update({'21_e.webp', '21_ne.webp', '21_n.webp', '21_s.webp', '27_w.webp', '27_nw.webp', '27_n.webp', '27_s.webp', 'osg_bridge_span.webp', 'homestead_1.webp', 'homestead_2.webp', 'homestead_3.webp', 'homestead_4.webp', '26_v1.webp', '26_v2.webp', 'troll_walk_1.webp', 'troll_walk_2.webp', 'troll_swing_0.webp', 'troll_swing_1.webp', 'troll_swing_2.webp', 'harad_drummer.webp'})
+required.update({'21_e.webp', '21_ne.webp', '21_n.webp', '21_s.webp', '27_w.webp', '27_nw.webp', '27_n.webp', '27_s.webp', 'osg_bridge_span.webp', 'homestead_1.webp', 'homestead_2.webp', 'homestead_3.webp', 'homestead_4.webp', '26_v1.webp', '26_v2.webp', 'troll_walk_1.webp', 'troll_walk_2.webp', 'troll_swing_0.webp', 'troll_swing_1.webp', 'troll_swing_2.webp', 'harad_drummer.webp', '29_w.webp', '29_nw.webp', '29_n.webp', '29_s.webp', 'grond_ram.webp', 'grond_ram_w.webp'})
 missing = required - assets.keys()
 assert not missing, f'Missing sprites: {sorted(missing)}'
 
