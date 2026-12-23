@@ -727,7 +727,6 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
       drawCachedGlow(ctx, sgX, sgY, 9.5 + 1.8 * gp, '#fff2c2', '#ffffff')
       ctx.restore()
     }
-    if (k === 35) drawCachedGlow(ctx, -w * .36, -h * .68, 17 + 3 * Math.sin(simT * 7 + u.id), '#ff731e', '#fff9d6')
     ctx.restore(); return
   }
 

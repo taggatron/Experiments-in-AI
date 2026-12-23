@@ -2,7 +2,7 @@
 const MW = 7200, MH = 4000, mx = 420 / MW, my = 240 / MH
 const $ = id => document.getElementById(id)
 const field = $('field'), c = field.getContext('2d', { alpha: false }), m = $('map').getContext('2d', { alpha: false })
-const ASSET_VER = '20261223a'
+const ASSET_VER = '20261223b'
 const img = src => Object.assign(new Image(), { src: typeof embeddedArt === 'undefined' ? (src + (src.includes('?') ? '&' : '?') + 'v=' + ASSET_VER) : embeddedArt[src] })
 const art = Array.from({ length: 47 }, (_, i) => img(i + '.png'))
 const siegeTowerOpenArt = img('45_open.png')
@@ -70,7 +70,7 @@ const D = [
   ['Sauron', 92, 4200, 53, 76, 480, 0, 0, 0],                      // 39
   // Tier IV Shadow & Flame (40..41)
   ['Fiery Chasm',          216, 1550,  0,   0,   0, 260, 145, 14], // 40 Required for Mordor Lv 4 · Summons Balrog!
-  ['Balrog',               124, 2200, 56,  86, 140, 520, 260, 14], // 41 Mordor Lv 4 Hero · Emerges from Chasm · Fire Whip [Q]
+  ['Balrog',               156, 2200, 56,  86, 140, 520, 260, 14], // 41 Mordor Lv 4 Hero · Emerges from Chasm · Fire Whip [Q]
   // Gondor Lv 4 Rohirrim Heroes & Lv 5 + 12:00 Black Ships Army of the Dead (42..44)
   ['Éomer',                 86,  540, 96,  68,  36,   0,   0,  0], // 42 Gondor Lv 4 Rohirrim Hero · Forth Eorlingas! [Q]
   ['Éowyn',                 82,  440, 94,  62,  30,   0,   0,  0], // 43 Gondor Lv 4 Rohirrim Hero · Bane of Witch-king · I Am No Man! [Q]
