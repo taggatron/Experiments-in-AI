@@ -12,9 +12,9 @@ const MT_BW = 2100, MT_BH = 1920, MT_OX = MT_BW / 2, MT_OY = MT_BH / 2 + 235
 // Photorealistic pre-rendered architectural layers, 2x-supersampled double-height wall atlas,
 // aligned animated Great Gatehouse & wall-integrated Gondor Watchtowers!
 const mtArt = {
-  base: img('mt_base.png'),
-  prow: img('mt_prow.png'),
-  walls: img('mt_walls.png'),
+  base: img('mt_base.webp'),
+  prow: img('mt_prow.webp'),
+  walls: img('mt_walls.webp'),
   white: img('mt_stone_white.jpg'),
   black: img('mt_stone_black.jpg'),
   pave: img('mt_pave.jpg'),

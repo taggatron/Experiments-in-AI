@@ -1020,6 +1020,7 @@ function drawHeroFX() {
       if (fx.x + pad < vr.x0 || fx.x - pad > vr.x1 || fx.y + pad < vr.y0 || fx.y - pad > vr.y1) continue
     }
     const f = clamp((t - fx.start) / fx.dur, 0, 1), fade = 1 - f
+    if (typeof drawEnhancementHeroFX === 'function' && drawEnhancementHeroFX(fx, f, fade)) continue
     if (fx.type === 'ring' || fx.type === 'forceWave') {
       const r = fx.r * (.15 + .85 * ease(f))
       c.globalAlpha = fade * .86; c.strokeStyle = fx.color; c.lineWidth = (fx.type === 'forceWave' ? 7 : 4) * (1 - f * .45)

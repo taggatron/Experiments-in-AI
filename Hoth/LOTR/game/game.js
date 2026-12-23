@@ -2,7 +2,7 @@
 const MW = 7200, MH = 4000, mx = 420 / MW, my = 240 / MH
 const $ = id => document.getElementById(id)
 const field = $('field'), c = field.getContext('2d', { alpha: false }), m = $('map').getContext('2d', { alpha: false })
-const ASSET_VER = '20261222n'
+const ASSET_VER = '20261223a'
 const img = src => Object.assign(new Image(), { src: typeof embeddedArt === 'undefined' ? (src + (src.includes('?') ? '&' : '?') + 'v=' + ASSET_VER) : embeddedArt[src] })
 const art = Array.from({ length: 47 }, (_, i) => img(i + '.png'))
 const siegeTowerOpenArt = img('45_open.png')
@@ -158,7 +158,7 @@ function maxHp(u) {
   if (u.k === 2 && u.wallTowerSlotId) return Math.round(700 * (1 + (gondorFortressBoost - 1) * 0.8))
   if (u.k === 1 && u.archSlotId) return Math.round(1200 * gondorFortressBoost)
   if (u.k === 1) return Math.round(D[1][2] * gondorFortressBoost)
-  return D[u.k][2]
+  return Math.round(D[u.k][2] * (D[u.k][3] && typeof vetHpBonusMul === 'function' ? vetHpBonusMul(u) : 1))
 }
 
 function add(k, x, y) {
@@ -453,6 +453,7 @@ function setupBattlefield(newMode = 'mordor') {
   if (typeof resetRagdolls === 'function') resetRagdolls()
   if (typeof resetTrade === 'function') resetTrade()
   if (typeof resetAI === 'function') resetAI()
+  if (typeof resetEnhancements === 'function') resetEnhancements()
 
   // ---- EXPANDED MULTI-LEVEL MINAS TIRITH (1/3 down from top, slightly left of centre!) ----
   base = add(0, MT.x, MT.y - 24)
@@ -1063,8 +1064,10 @@ function dealDamage(attacker, target, rawAmt, options) {
   }
 
   if (options?.fatal) amt = target.h
+  if (attacker && typeof vetDamageMul === 'function') amt *= vetDamageMul(attacker)
   target.h = Math.max(0, target.h - amt)
   target.flash = 1
+  if (typeof recordDamageTelemetry === 'function') recordDamageTelemetry(attacker, target, amt)
   if (target.h > 0 && D[tk][3] && amt > 6 && typeof SFX !== 'undefined' && SFX.voice && Math.random() < (tk === 26 ? 0.36 : 0.22)) {
     SFX.voice(target, 'hurt')
   }
@@ -1115,6 +1118,7 @@ function tick(dt) {
   if (typeof tickOsgiliathBridge === 'function') tickOsgiliathBridge(dt)
   if (typeof tickGrondTrolls === 'function') tickGrondTrolls(dt)
   if (typeof tickTrollWideSwings === 'function') tickTrollWideSwings(dt)
+  if (typeof tickEnhancements === 'function') tickEnhancements(dt)
   tickQueues(dt)
   if (started && matchMode === 'gondor' && wave < 4 && t >= next) dispatch(wave + 1)
   updateLanding()
@@ -3257,11 +3261,13 @@ function draw(forceUI = true) {
   c.drawImage(bgCache, 0, 0)
 
   // Restore world camera transform & fast hardware-bilinear filtering for dynamic entities!
-  c.setTransform(d, 0, 0, d, 0, 0); c.translate(W / 2, (H + T - B) / 2); c.scale(s, s); c.translate(-cam.x, -cam.y)
+  const _shk = typeof getCameraShakeOffset === 'function' ? getCameraShakeOffset() : { x: 0, y: 0 }
+  c.setTransform(d, 0, 0, d, 0, 0); c.translate(W / 2 + _shk.x, (H + T - B) / 2 + _shk.y); c.scale(s, s); c.translate(-cam.x, -cam.y)
   c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'low'
   if (typeof drawLakeSparkles === 'function') drawLakeSparkles()
   drawTracks()
   if (typeof drawCraters === 'function') drawCraters()
+  if (typeof drawBattlefieldWrecks === 'function') drawBattlefieldWrecks(c)
   drawWorkOrders()
 
   // Show Minas Tirith multi-level terrace highlights when placing a Good city building!
@@ -3432,6 +3438,7 @@ function draw(forceUI = true) {
   if (typeof drawHeroFX === 'function') drawHeroFX()
   drawAir()
   drawRallyPoints()
+  if (typeof drawEnhancementOverlays === 'function') drawEnhancementOverlays(c)
 
   if (mark && t - mark.t < .8) ellipse(mark.x, mark.y, 20, 10, 'transparent', activeSide === 'mordor' ? '#ff7a33' : '#70dcff')
   if (formationMarks && t - formationMarks.t < 1.35) {
@@ -3551,6 +3558,7 @@ function draw(forceUI = true) {
     c.restore()
   }
   drawEmbers(d)
+  if (typeof drawWeatherAtmosphere === 'function') drawWeatherAtmosphere(c, W, H)
   drawUnitIcons()
   drawLongPressRing()
   const nowMs = performance.now()
@@ -3798,7 +3806,7 @@ function hud() {
     else if (u.k === 2 && u.wallTowerSlotId) det = 'Built into Level ' + (u.wallTowerLvl || 1) + ' Wall · ' + maxHp(u) + ' HP · +' + mtRangeBonus(u) + ' range · Flaming Volley [Q]'
     else if (u.k === 1 && u.archSlotId) det = 'Level ' + (u.archLvl || 2) + ' Archway Gate · ' + maxHp(u) + ' HP · Blocks enemy ascent · Auto-opens for Gondor'
     else if (u.mountedWallId) det = 'On Level ' + mtLevelAt(u) + (u.mountedArchId ? ' Archway Bridge' : ' Wall') + (mtRangeBonus(u) ? ' · +' + mtRangeBonus(u) + ' range' : '') + ' · 45% cover · Right-click wall/arch to walk · [G] Dismount'
-    else det = unitDescription(k) + (inTrench(u) ? ' · In Cover' : '') + (u.stun > 0 ? ' · Stunned' : '')
+    else det = unitDescription(k) + (inTrench(u) ? ' · In Cover' : '') + (u.stun > 0 ? ' · Stunned' : '') + (typeof fellowshipTallyText === 'function' ? fellowshipTallyText(u) : '')
   }
   put('details', det)
 
@@ -4048,7 +4056,7 @@ function hud() {
       const anyAtt = selTrolls.some(v => !!v.grondId)
       const openGrond = units.find(v => v.k === 29 && isOwned(v, side) && v.h > 0 && grondAttachedCount(v) < GROND_MAX_TROLLS)
       if (anyAtt) {
-        btn('<span class="badge">GROND</span><img alt="" data-unit="29" src="' + art[29].src + '">Detach GROND<span>Free trolls</span>', () => { for (const tr of selTrolls) detachTrollFromGrond(tr); cache = '' }, 'Release selected Battle Trolls from GROND\'s tow chains')
+        btn('<span class="badge">GROND</span><img alt="" data-unit="29" src="' + art[29].src + '">Detach GROND<span>Free trolls</span>', () => { for (const tr of selTrolls) detachTrollFromGrond(tr); cache = '' }, 'Release selected Battle Trolls from GROND\'s tow chains', 'card')
       } else if (openGrond) {
         btn('<span class="badge">Tow</span><img alt="" data-unit="29" src="' + art[29].src + '">Attach GROND<span>' + grondAttachedCount(openGrond) + '/' + GROND_MAX_TROLLS + ' · +spd/+pwr</span>', () => attachTrollsToGrond(selTrolls, openGrond), 'Hitch selected Battle Trolls to GROND\'s chains (+20% speed & +25% slam power per troll, up to 4!)', 'card')
       }
@@ -4141,6 +4149,11 @@ function hud() {
     }
     if (D[k][3]) {
       btn(isEngineer(u) ? 'Assign' : 'Move', () => { mode = mode === 'go' ? '' : 'go'; if (mode) say('Tap destination or target') }, 'Issue move/attack order')
+      if (!isEngineer(u) && isOwned(u, side)) {
+        btn(mode === 'attackMove' ? 'Cancel A-Move' : 'Attack-Move', () => { mode = mode === 'attackMove' ? '' : 'attackMove'; if (mode) say('Click spot to march & engage enemies [A]') }, 'March and engage hostile units en route [A]', mode === 'attackMove' ? 'active' : '')
+        const stLbl = (u.stance === 'hold' ? 'Hold' : u.stance === 'siege' ? 'Anti-Siege' : 'Aggressive')
+        btn('Stance: ' + stLbl, () => { if (typeof cycleUnitStance === 'function') cycleUnitStance(sel) }, 'Cycle unit stance: Aggressive / Hold Ground / Anti-Siege [Z]')
+      }
       btn('Stop', () => {
         if (typeof MP !== 'undefined' && MP.isGuest()) {
           MP.sendCommand({ type: 'stop', ids: sel.filter(v => isOwned(v, side)).map(v => v.id) })
@@ -4754,6 +4767,7 @@ function recordUnitDestroyed(u) {
   else ks.troopsKilled++
   const val = (k === 0 || k === 10) ? 1200 : (k === 28 || k === 29 || k === 45 || k === 1) ? 650 : HERO_TYPES.has(k) ? 600 : Math.max(40, Math.round(D[k][6] + D[k][7] * 1.6))
   ks.killScore += val
+  if (typeof recordEnhKill === 'function') recordEnhKill(u)
 }
 
 function battleRank(total, won, side) {
@@ -4813,7 +4827,8 @@ function renderScoreCard(sc) {
     + '<div class="scoreStats"><div class="scoreStat"><small>Enemies Slain</small><b>' + st.kills + '</b><i>' + st.troopsKilled + ' troops · ' + st.beastsKilled + ' beasts · ' + st.structuresKilled + ' buildings</i></div>'
     + '<div class="scoreStat"><small>Force Preservation</small><b>' + p.surviving + ' left · ' + p.hqPct + '% HQ</b><i>' + st.losses + ' lost · ' + st.trained + ' trained</i></div>'
     + '<div class="scoreStat"><small>Stronghold &amp; Tier</small><b>' + st.built + ' built · Lv ' + p.baseLevel + '</b><i>HQ Tier ' + p.baseLevel + '/' + (p.side === 'mordor' ? 4 : 5) + '</i></div>'
-    + '<div class="scoreStat"><small>Tribute Gathered</small><b>◉ ' + fmtNum(st.goldEarned) + ' &nbsp; ◈ ' + fmtNum(st.ironEarned) + '</b><i>Gold &amp; Forged Iron</i></div></div></div>'
+    + '<div class="scoreStat"><small>Tribute Gathered</small><b>◉ ' + fmtNum(st.goldEarned) + ' &nbsp; ◈ ' + fmtNum(st.ironEarned) + '</b><i>Gold &amp; Forged Iron</i></div></div>'
+    + (typeof renderChronicleExtras === 'function' ? renderChronicleExtras() : '') + '</div>'
 }
 
 function panel() {
@@ -4846,6 +4861,7 @@ function panel() {
       ? '<button id="leaveOnlineBtn">Leave Online Match</button>'
       : '<button id="onlineMenuBtn">🌐 Online 2P Battle</button><button id="reset">Restart current mode</button><button id="startMidBattle">Start in Middle of Battle</button>')
   dlg.showModal()
+  if (end && typeof drawChronicleTimeline === 'function') drawChronicleTimeline()
   for (const b of dlg.querySelectorAll('[data-mode]')) b.onclick = () => startMatch(b.dataset.mode)
   for (const b of dlg.querySelectorAll('[data-diff]')) b.onclick = () => {
     if (typeof setAIDifficulty === 'function') setAIDifficulty(b.dataset.diff)
@@ -4920,6 +4936,7 @@ function validSite(p, k) {
 }
 
 function order(p, v) {
+  if (mode === 'attackMove' && typeof issueAttackMove === 'function') { issueAttackMove(p); return }
   if (mode === 'strafe') { requestStrafe(p, activeSide); return }
   if (mode === 'barge') { if (callBarge(activeSide, p)) mode = ''; return }
   if (mode === 'power') {
