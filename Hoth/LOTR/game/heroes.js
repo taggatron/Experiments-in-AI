@@ -560,15 +560,15 @@ function castHeroPower(u, rawTarget) {
     }
     if (unitSide(u) === activeSide) say(smoteBalrog ? 'Gandalf the White: You shall not pass! Flame of Udûn smitten!' : 'Gandalf the White: Light of Valinor — Go back to the Shadow!')
   } else if (u.k === 41) {
-    // BALROG: FIRE WHIP! Multi-thonged whip of roaring flame that engulfs every struck unit until death
-    // and sets every struck building ablaze until it burns down to smoldering ash!
+    // BALROG: FIRE WHIP! Cinematic multi-thonged whip of Khazad-dûm flame with real volcanic plumes & molten blast crater!
     u.whipCastStart = t
     u.weaponPose = null
     const flipW = Math.cos(u.facing) > 0
-    const ax = u.x + (flipW ? -10 : 12)
-    const ay = u.y + terrainOffset(u) - 34
+    const ax = u.x + (flipW ? 28 : -28)
+    const ay = u.y + terrainOffset(u) - 42
     const tyOff = ty + terrainOffset({ x: tx, y: ty })
-    heroFX.push({ type: 'fireWhip', ax, ay, x: tx, y: tyOff, r: info.radius, color: '#ff5210', start: t, dur: 1.08, seed: u.id + t * 3.1 })
+    heroFX.push({ type: 'fireWhip', unit: u, ax, ay, x: tx, y: tyOff, r: info.radius, color: '#ff5210', start: t, dur: 1.38, seed: u.id + t * 3.1, shook: false })
+    if (typeof addCameraShake === 'function') addCameraShake(8.5, 0.45)
     const segDx = tx - u.x, segDy = ty - u.y, segLen2 = Math.max(1, segDx * segDx + segDy * segDy)
     const corrR = info.corridorR || 56
     let hitUnits = 0, hitBuildings = 0
@@ -1603,71 +1603,225 @@ function drawHeroFX() {
       }
       c.restore()
     } else if (fx.type === 'fireWhip') {
-      // BALROG'S ICONIC MULTI-THONGED FIRE WHIP OF UDÛN!
-      // Sweeps outward in a violent sinusoidal plasma-fire lash (0..0.38), cracks in a blazing inferno ring (0.34..0.72), and recoils!
+      // CINEMATIC BALROG FIRE WHIP OF UDÛN — Photorealistic roaring flame plumes, dark-braided molten whip cord,
+      // splintering cat-o'-nine-tails embers, & cracked molten-magma blast crater (zero cartoonish flat strokes!).
       c.save()
-      const dx = fx.x - fx.ax, dy = fx.y - fx.ay
+      const bu = fx.unit && fx.unit.h > 0 ? fx.unit : null
+      const flipW = bu ? Math.cos(bu.facing) > 0 : (fx.x > fx.ax)
+      // Anchor cleanly to Balrog's forward-lashing clawed arm (not his head!)
+      const ox = bu ? bu.x + (flipW ? 26 : -26) : fx.ax
+      const oy = bu ? bu.y + terrainOffset(bu) - 28 : fx.ay
+      const dx = fx.x - ox, dy = fx.y - oy
       const len = Math.max(1, Math.hypot(dx, dy))
       const nx = -dy / len, ny = dx / len
-      const reach = f < 0.36 ? ease(f / 0.36) : f < 0.72 ? 1.0 : 1.0 - ease((f - 0.72) / 0.28) * 0.45
-      const whipAlpha = f < 0.72 ? 1.0 : clamp(1 - (f - 0.72) / 0.28, 0, 1)
-      const segs = 26
-      const waveAmp = (f < 0.42 ? 32 : 18) * (1 - f * 0.45)
+      const angWhip = Math.atan2(dy, dx)
 
-      c.globalCompositeOperation = 'lighter'
-      c.lineCap = 'round'; c.lineJoin = 'round'
+      // Wait until f >= 0.22 (right as balrog_whip.webp transitions off coiled back-pose into forward lash!)
+      const lashF = clamp((f - 0.20) / 0.24, 0, 1)
+      const reach = f < 0.20 ? 0 : f < 0.44 ? ease(lashF) : f < 0.78 ? 1.0 : 1.0 - ease((f - 0.78) / 0.22) * 0.30
+      const whipAlpha = f < 0.20 ? 0 : f < 0.72 ? clamp((f - 0.20) / 0.08, 0, 1) : clamp(1 - (f - 0.72) / 0.28, 0, 1)
+      const flameImg = typeof balrogWhipFlamesArt !== 'undefined' && balrogWhipFlamesArt?.naturalWidth ? balrogWhipFlamesArt : null
+      const burstImg = typeof balrogWhipBurstArt !== 'undefined' && balrogWhipBurstArt?.naturalWidth ? balrogWhipBurstArt : null
 
-      // Draw 3 intertwined writhing thongs of fire (outer crimson-orange flame + bright orange core + incandescent yellow-white core!)
-      for (let thong = 0; thong < 3; thong++) {
-        const pts = []
-        const phaseOff = thong * 2.09 + fx.seed
-        const freq = thong === 0 ? 7.2 : thong === 1 ? 9.6 : 11.4
-        const ampMul = thong === 0 ? 1.0 : thong === 1 ? 0.62 : 0.44
-        for (let i = 0; i <= segs; i++) {
-          const u = (i / segs) * reach
-          const env = Math.sin(clamp(u / Math.max(0.05, reach), 0, 1) * Math.PI)
-          const crack = Math.sin(u * freq - f * 24 + phaseOff) * waveAmp * ampMul * env
-          const arcLift = -Math.sin(u * Math.PI) * 38 * (1 - f * 0.4)
-          pts.push([fx.ax + dx * u + nx * crack, fx.ay + dy * u + ny * crack + arcLift])
+      if (f >= 0.38 && !fx.shook) {
+        fx.shook = true
+        if (typeof addCameraShake === 'function') addCameraShake(11.5, 0.52)
+      }
+
+      // 1. Organic scattered ground-ember & scorch footprints along the whipped corridor (NO straight geometric bar!)
+      if (f >= 0.28) {
+        const scF = clamp((f - 0.28) / 0.18, 0, 1) * clamp((1 - f) * 2.6, 0, 1)
+        c.save()
+        for (let gi = 1; gi <= 7; gi++) {
+          const gf = gi / 8
+          const gx = ox + dx * gf + Math.sin(gi * 2.9 + fx.seed) * 14
+          const gy = oy + dy * gf + 22 * (1 - gf) + Math.cos(gi * 2.1 + fx.seed) * 7
+          const gr = 18 + (gi % 3) * 8
+          c.globalAlpha = scF * 0.28
+          const gg = c.createRadialGradient(gx, gy, 2, gx, gy, gr)
+          gg.addColorStop(0, 'rgba(26, 8, 3, 0.9)')
+          gg.addColorStop(0.6, 'rgba(90, 24, 6, 0.4)')
+          gg.addColorStop(1, 'rgba(20, 6, 3, 0)')
+          c.fillStyle = gg
+          c.beginPath(); c.ellipse(gx, gy, gr * 1.25, gr * 0.58, 0, 0, Math.PI * 2); c.fill()
         }
-        // Broad fiery outer plasma halo
-        c.globalAlpha = whipAlpha * (thong === 0 ? 0.56 : 0.38)
-        c.strokeStyle = thong === 0 ? '#ff3a08' : '#ff6a14'
-        c.lineWidth = (thong === 0 ? 18 : 11) * whipAlpha
-        c.beginPath()
-        for (let i = 0; i < pts.length; i++) i === 0 ? c.moveTo(pts[i][0], pts[i][1]) : c.lineTo(pts[i][0], pts[i][1])
-        c.stroke()
+        c.restore()
+      }
 
-        // Mid molten orange strand
-        c.globalAlpha = whipAlpha * (thong === 0 ? 0.88 : 0.66)
-        c.strokeStyle = '#ff9824'
-        c.lineWidth = (thong === 0 ? 8.5 : 4.8) * whipAlpha
-        c.stroke()
+      // 2. Photorealistic cracked-magma & fire blast crater expanding on whip crack (f >= 0.38)!
+      if (f >= 0.36) {
+        const bf = clamp((f - 0.36) / 0.64, 0, 1)
+        const bEnvIn = clamp(bf / 0.14, 0, 1)
+        const bFade = Math.pow(1 - bf, 0.76)
+        const bScale = 0.38 + 0.72 * ease(Math.min(1, bf * 1.45))
+        // Dark charred scorch crater underneath the molten fire ring
+        c.save()
+        c.globalAlpha = bFade * bEnvIn * 0.62
+        const sg = c.createRadialGradient(fx.x, fx.y + 4, fx.r * 0.08, fx.x, fx.y + 4, fx.r * 1.18 * bScale)
+        sg.addColorStop(0, 'rgba(14, 5, 2, 0.94)')
+        sg.addColorStop(0.58, 'rgba(48, 14, 5, 0.54)')
+        sg.addColorStop(1, 'rgba(18, 5, 2, 0)')
+        c.fillStyle = sg
+        c.beginPath(); c.ellipse(fx.x, fx.y + 4, fx.r * 1.18 * bScale, fx.r * 0.62 * bScale, 0, 0, Math.PI * 2); c.fill()
+        c.restore()
 
-        // White-hot incandescent whip filament
-        if (thong === 0) {
-          c.globalAlpha = whipAlpha * 0.96
-          c.strokeStyle = '#fff8cf'
-          c.lineWidth = 3.2 * whipAlpha
-          c.stroke()
+        if (burstImg) {
+          const rw = fx.r * 2.62 * bScale
+          const rh = rw * (burstImg.height / burstImg.width)
+          c.save()
+          c.globalCompositeOperation = 'lighter'
+          c.globalAlpha = bFade * bEnvIn * 0.98
+          c.drawImage(burstImg, fx.x - rw * 0.5, fx.y - rh * 0.50, rw, rh)
+          // Counter-pulsing inner molten flare for living volcanic boil
+          c.globalAlpha = bFade * bEnvIn * 0.38
+          c.translate(fx.x, fx.y)
+          c.scale(-1.03, 0.97)
+          c.drawImage(burstImg, -rw * 0.45, -rh * 0.46, rw * 0.90, rh * 0.90)
+          c.restore()
         }
       }
 
-      // Glowing fire-lash tip & blazing ground ignition ring when whip cracks on target!
-      const tipX = fx.ax + dx * reach, tipY = fx.ay + dy * reach
-      c.globalAlpha = whipAlpha * 0.92
-      drawCachedGlow(c, tipX, tipY, 36 + 22 * Math.sin(f * Math.PI), '#ff5410', '#fff8ce')
-      if (f >= 0.28) {
-        const bf = clamp((f - 0.28) / 0.72, 0, 1)
-        const bFade = 1 - bf
-        const r = fx.r * (0.22 + 0.86 * ease(bf))
-        c.globalAlpha = bFade * 0.58
-        drawCachedGlow(c, fx.x, fx.y - 12, r * 1.15, '#ff480c', '#fff4ba')
-        c.globalAlpha = bFade * 0.92
-        c.strokeStyle = '#ff7418'; c.lineWidth = 6 * bFade
-        c.beginPath(); c.ellipse(fx.x, fx.y, r, r * 0.54, 0, 0, Math.PI * 2); c.stroke()
-        c.strokeStyle = '#ffe896'; c.lineWidth = 2.6 * bFade
-        c.beginPath(); c.ellipse(fx.x, fx.y, r * 0.78, r * 0.42, 0, 0, Math.PI * 2); c.stroke()
+      // Helper: draw sleek tapered variable-width braided lash polygon
+      const drawTaperedWhip = (pts, wBase, wTip, fillRgba) => {
+        const n = pts.length - 1
+        if (n < 1) return
+        const lx = [], ly = [], rx = [], ry = []
+        for (let i = 0; i <= n; i++) {
+          const pPrev = pts[Math.max(0, i - 1)], pNext = pts[Math.min(n, i + 1)]
+          const tx = pNext[0] - pPrev[0], ty = pNext[1] - pPrev[1]
+          const tl = Math.max(0.001, Math.hypot(tx, ty))
+          const pnx = -ty / tl, pny = tx / tl
+          const frac = i / n
+          const halfW = (wBase * (1 - frac) + wTip * frac) * (0.35 + 0.65 * Math.pow(1 - frac, 0.65)) * (i === n ? 0.12 : 1)
+          lx.push(pts[i][0] + pnx * halfW); ly.push(pts[i][1] + pny * halfW)
+          rx.push(pts[i][0] - pnx * halfW); ry.push(pts[i][1] - pny * halfW)
+        }
+        c.fillStyle = fillRgba
+        c.beginPath()
+        c.moveTo(lx[0], ly[0])
+        for (let i = 1; i <= n; i++) c.lineTo(lx[i], ly[i])
+        for (let i = n; i >= 0; i--) c.lineTo(rx[i], ry[i])
+        c.closePath()
+        c.fill()
+      }
+
+      if (reach > 0.02 && whipAlpha > 0.02) {
+        const segs = 34
+        const mainPts = []
+        const waveAmp = (f < 0.46 ? 42 : 18) * (1 - f * 0.40)
+        for (let i = 0; i <= segs; i++) {
+          const sFrac = i / segs
+          const u = sFrac * reach
+          const env = Math.sin(clamp(sFrac, 0, 1) * Math.PI)
+          const wave = Math.sin(sFrac * 7.6 - f * 26.0 + fx.seed) * waveAmp * env * (0.50 + 0.68 * sFrac)
+          const lift = -Math.sin(sFrac * Math.PI) * (44 * (1 - f * 0.45))
+          mainPts.push([ox + dx * u + nx * wave, oy + dy * u + ny * wave + lift])
+        }
+
+        // 3. REALISTIC BRAIDED MOLTEN-IRON & CHARRED-MAGMA WHIP CORD (normal-blend dark braided spine + fiery edge!)
+        c.save()
+        // Dark volcanic braided sinew core (gives true physical movie weight — prevents flat neon-yellow cartoon strip!)
+        drawTaperedWhip(mainPts, 7.2 * whipAlpha, 1.6 * whipAlpha, `rgba(48,12,4,${(whipAlpha * 0.88).toFixed(3)})`)
+        c.globalCompositeOperation = 'lighter'
+        // Warm crimson-orange fiery glow sheath around the cord
+        drawTaperedWhip(mainPts, 10.5 * whipAlpha, 2.2 * whipAlpha, `rgba(235,62,12,${(whipAlpha * 0.44).toFixed(3)})`)
+        // Two thin molten braided strands twisting tightly around the dark spine
+        for (let b = 0; b < 2; b++) {
+          const bPts = []
+          const signB = b === 0 ? 1 : -1
+          for (let i = 0; i <= segs; i++) {
+            const sFrac = i / segs
+            const twist = Math.sin(sFrac * 20.0 - f * 30.0 + b * 3.14 + fx.seed) * (5.8 * (1 - sFrac * 0.6)) * signB
+            bPts.push([mainPts[i][0] + nx * twist, mainPts[i][1] + ny * twist])
+          }
+          drawTaperedWhip(bPts, 3.6 * whipAlpha, 0.9 * whipAlpha, `rgba(255,118,22,${(whipAlpha * 0.76).toFixed(3)})`)
+        }
+        // Razor-thin incandescent molten filament right down the center (never blows out into solid yellow!)
+        drawTaperedWhip(mainPts, 2.4 * whipAlpha, 0.7 * whipAlpha, `rgba(255,234,174,${(whipAlpha * 0.88).toFixed(3)})`)
+
+        // 4 splintering cat-o'-nine-tails fiery lashes fanning gracefully from the last 32% of the whip!
+        const forkBase = mainPts[Math.floor(segs * 0.68)]
+        for (let fk = 0; fk < 4; fk++) {
+          const fPts = [forkBase]
+          const spread = (fk - 1.5) * 0.32
+          const fLen = len * reach * (0.26 + (fk % 2) * 0.08)
+          const fAng = angWhip + spread + Math.sin(f * 22 + fk * 2.1 + fx.seed) * 0.16
+          for (let j = 1; j <= 8; j++) {
+            const jf = j / 8
+            const curl = Math.sin(jf * 5.0 - f * 28 + fk * 1.7) * 12 * jf
+            fPts.push([
+              forkBase[0] + Math.cos(fAng) * fLen * jf - Math.sin(fAng) * curl,
+              forkBase[1] + Math.sin(fAng) * fLen * jf + Math.cos(fAng) * curl - Math.sin(jf * Math.PI) * 10
+            ])
+          }
+          drawTaperedWhip(fPts, 3.4 * whipAlpha, 0.6 * whipAlpha, `rgba(245,84,14,${(whipAlpha * 0.74).toFixed(3)})`)
+          drawTaperedWhip(fPts, 1.3 * whipAlpha, 0.35 * whipAlpha, `rgba(255,238,186,${(whipAlpha * 0.86).toFixed(3)})`)
+        }
+        c.restore()
+
+        // 4. Dense overlapping REAL photorealistic volcanic flame tongues (balrog_whip_flames.webp) clothing the whip!
+        if (flameImg) {
+          const fw = flameImg.width / 2, fh = flameImg.height / 2
+          c.save()
+          c.globalCompositeOperation = 'lighter'
+          const spineCount = 18
+          for (let si = 1; si <= spineCount; si++) {
+            const sFrac = si / (spineCount + 0.5)
+            const pIdx = Math.min(segs, Math.floor(sFrac * segs))
+            const pt = mainPts[pIdx]
+            const quad = (si + Math.floor(t * 15 + fx.seed)) & 3
+            const pw = (24 + (si % 3) * 8) * (1.12 - sFrac * 0.42) * (0.80 + 0.25 * Math.sin(f * Math.PI))
+            const ph = pw * 1.44
+            const lean = (Math.sin(t * 13 + si * 1.7) * 0.24) + (flipW ? -0.22 : 0.22)
+            c.save()
+            c.translate(pt[0], pt[1] + 5)
+            c.rotate(lean)
+            c.globalAlpha = whipAlpha * (0.64 + 0.24 * Math.sin(si * 2.3 + t * 18))
+            c.drawImage(flameImg, (quad % 2) * fw, Math.floor(quad / 2) * fh, fw, fh, -pw * 0.5, -ph * 0.82, pw, ph)
+            c.restore()
+          }
+          // Roaring 9-plume volcanic fire ring erupting around the blast crater on impact (f >= 0.36)!
+          if (f >= 0.36) {
+            const bf = clamp((f - 0.36) / 0.64, 0, 1)
+            const pEnv = Math.sin(Math.min(1, bf * 1.15) * Math.PI) * Math.pow(1 - bf, 0.45)
+            const rRing = fx.r * (0.34 + 0.56 * ease(Math.min(1, bf * 1.6)))
+            for (let pi = 0; pi < 9; pi++) {
+              const pa = (pi / 9) * 6.283 + fx.seed * 0.5 + bf * 0.45
+              const px = fx.x + Math.cos(pa) * rRing
+              const py = fx.y + Math.sin(pa) * rRing * 0.52
+              const quad = (pi + Math.floor(t * 11)) & 3
+              const pw = (44 + (pi % 3) * 14) * (0.72 + 0.44 * pEnv)
+              const ph = pw * (1.42 + 0.32 * pEnv)
+              c.save()
+              c.translate(px, py + 8)
+              c.rotate(Math.cos(pa) * 0.16)
+              c.globalAlpha = clamp(pEnv * 0.90, 0, 1)
+              c.drawImage(flameImg, (quad % 2) * fw, Math.floor(quad / 2) * fh, fw, fh, -pw * 0.5, -ph * 0.90, pw, ph)
+              c.restore()
+            }
+          }
+          c.restore()
+        }
+
+        // 5. Soft natural incandescent bloom & high-velocity scattering cinders (NO geometric crosshair!)
+        const tipPt = mainPts[segs]
+        c.save()
+        c.globalCompositeOperation = 'lighter'
+        const crackPeak = f >= 0.36 && f <= 0.58 ? Math.sin(((f - 0.36) / 0.22) * Math.PI) : 0
+        c.globalAlpha = whipAlpha * (0.64 + 0.28 * crackPeak)
+        drawCachedGlow(c, tipPt[0], tipPt[1], 28 + 38 * crackPeak, '#ff5410', '#fff4cc')
+        for (let ei = 0; ei < 22; ei++) {
+          const ep = (f * 1.55 + ei * 0.06) % 1
+          const sIdx = Math.min(segs, Math.floor(((ei * 7) % 22) / 22 * segs))
+          const sp = mainPts[sIdx]
+          const driftA = angWhip + ((ei % 2 ? 1 : -1) * (0.55 + (ei % 4) * 0.24))
+          const ex = sp[0] + Math.cos(driftA) * ep * 56
+          const ey = sp[1] + Math.sin(driftA) * ep * 30 - ep * 42 + ep * ep * 26
+          c.globalAlpha = whipAlpha * Math.sin(ep * Math.PI) * 0.92
+          c.fillStyle = ei % 3 === 0 ? '#fff4c4' : '#ff8224'
+          c.beginPath(); c.arc(ex, ey, 1.4 + (ei % 3) * 0.65, 0, Math.PI * 2); c.fill()
+        }
+        c.restore()
       }
       c.restore()
     } else if (fx.type === 'trollWideArc') {

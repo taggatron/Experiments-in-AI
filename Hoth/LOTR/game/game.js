@@ -2,7 +2,7 @@
 const MW = 7200, MH = 4000, mx = 420 / MW, my = 240 / MH
 const $ = id => document.getElementById(id)
 const field = $('field'), c = field.getContext('2d', { alpha: false }), m = $('map').getContext('2d', { alpha: false })
-const ASSET_VER = '20261223b'
+const ASSET_VER = '20261225a'
 const img = src => Object.assign(new Image(), { src: typeof embeddedArt === 'undefined' ? (src + (src.includes('?') ? '&' : '?') + 'v=' + ASSET_VER) : embeddedArt[src] })
 const art = Array.from({ length: 47 }, (_, i) => img(i + '.png'))
 const siegeTowerOpenArt = img('45_open.png')
@@ -16,6 +16,8 @@ const crowArt = img('crow.png')
 const eowynFootArt = img('eowyn_foot.png')
 const morgulRingArt = img('morgul_ring.webp')
 const morgulPlumesArt = img('morgul_plumes.webp')
+const balrogWhipFlamesArt = img('balrog_whip_flames.webp')
+const balrogWhipBurstArt = img('balrog_whip_burst.webp')
 const eagleArt = img('eagle.png'), wagonArt = img('wagon.png'), gondorWagonMotion = img('motion_wagon.webp'), mordorWagonArt = img('mordor_wagon.png'), mordorWagonMotion = img('motion_mordor_wagon.webp'), corsairArt = img('corsair.png'), ironIconArt = img('iron-ingot.png')
 
 // Unit & Building Database D[k]:

@@ -349,12 +349,12 @@ function drawMobile(ctx, u, x, y, w, h, simT) {
     const beat = pose ? (simT - pose.start) / pose.duration : -1
     const swinging = beat >= 0 && beat < 1
     const whipAge = simT - (u.whipCastStart ?? -10)
-    const whipping = whipAge >= 0 && whipAge < 1.05
+    const whipping = whipAge >= 0 && whipAge < 1.38
     const walk = movementWeight(u, simT)
     const gait = (u.stride || 0) / 44 + u.id * .137
     const drawBalrog = () => {
       if (whipping && balrogWhipSheet.naturalWidth) {
-        const wf = Math.round(clamp(whipAge / 1.05, 0, 1) * 11)
+        const wf = Math.round(clamp(whipAge / 1.38, 0, 1) * 11)
         const sw = balrogWhipSheet.width / 6, sh = balrogWhipSheet.height / 2
         ctx.drawImage(balrogWhipSheet, (wf % 6) * sw, Math.floor(wf / 6) * sh, sw, sh,
           -w * 1.15, -h * 1.30, w * 2.30, h * 1.60)
