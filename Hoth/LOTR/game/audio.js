@@ -637,7 +637,7 @@
       S.muted = !S.muted
       if (S.master) S.master.gain.value = S.muted ? 0 : S.vol
       const btn = $('mute')
-      if (btn) { btn.setAttribute('aria-pressed', String(S.muted)); btn.textContent = S.muted ? '🔇' : '🔊' }
+      if (btn) btn.setAttribute('aria-pressed', String(S.muted))
     },
 
     // Primary character voice API: select | order | attack | charge | hurt | death | wide | spawn

@@ -2924,18 +2924,30 @@ let _bgKey = '', _bgCachedKey = '', _lastCamMoveMs = -999, _lastMiniMs = -999, _
 const isCompactScreen = () => innerWidth <= 720 || innerHeight <= 520
 function syncHeaderVars() {
   const hdr = document.querySelector('header')
-  if (hdr) document.documentElement.style.setProperty('--header-h', Math.round(hdr.getBoundingClientRect().height || 50) + 'px')
+  const hh = hdr ? Math.round(hdr.getBoundingClientRect().height || 50) : 50
+  document.documentElement.style.setProperty('--header-h', hh + 'px')
   const vb = $('versusBar'), ob = $('onlineBadge')
   const vh = (vb && !vb.hidden) ? Math.round(vb.getBoundingClientRect().height || 0)
     : (ob && !ob.hidden) ? Math.round(ob.getBoundingClientRect().height || 0) : 0
   document.documentElement.style.setProperty('--versus-h', vh + 'px')
+  if (typeof T === 'number' && W && H && T !== hh + vh) {
+    T = hh + vh
+    _bgKey = ''
+    if (typeof view === 'function') view()
+  }
 }
 function resize() {
   W = innerWidth; H = innerHeight
-  syncHeaderVars()
   const hdr = document.querySelector('header')
-  T = Math.round(hdr?.getBoundingClientRect().height || 62)
+  const hh = Math.round(hdr?.getBoundingClientRect().height || 62)
+  document.documentElement.style.setProperty('--header-h', hh + 'px')
+  const vb = $('versusBar'), ob = $('onlineBadge')
+  const vh = (vb && !vb.hidden) ? Math.round(vb.getBoundingClientRect().height || 0)
+    : (ob && !ob.hidden) ? Math.round(ob.getBoundingClientRect().height || 0) : 0
+  document.documentElement.style.setProperty('--versus-h', vh + 'px')
+  T = hh + vh
   B = $('info').parentElement.offsetHeight
+  if (typeof positionEventBanner === 'function') positionEventBanner()
   // Cap Retina DPR at 1.5x (44% fewer pixels than 2x on MacBook Retina/phones with razor-sharp detail & locked 60 FPS!)
   const d = Math.min(devicePixelRatio || 1, 1.5)
   field.width = Math.round(W * d); field.height = Math.round(H * d)
@@ -3779,6 +3791,8 @@ function hud() {
   const sameKind = sel.length > 1 && sel.every(v => v.k === k)
   put('name', sel.length > 1 ? (sameKind ? sel.length + ' ' + D[k][0] + (k === 44 ? ' Clusters' : 's') : sel.length + ' units') : u ? (u.k === 1 && u.archSlotId ? 'Level ' + (u.archLvl || 2) + ' Archway Gate' : u.k === 30 && u.isNineNazgul ? 'Nazgûl of the Nine' : isMountedWitchKing(u) ? (u.fellbeastGrounded ? 'Witch-king (Grounded Mount)' : 'Witch-king (Fellbeast)') : D[k][0]) : 'No selection')
   put('side', !u ? (activeSide === 'mordor' ? 'Armies of Sauron' : 'Gondor & Rohan') : u.enemy ? 'Armies of Sauron' : k === 8 ? 'Resources' : 'Gondor & Rohan')
+  const showBar = allInvuln || (total > 0 && k !== 8)
+  if ($('bar')) $('bar').classList.toggle('empty', !showBar)
   $('hp').style.width = allInvuln ? '100%' : (total ? 100 * hp / total : 0) + '%'
   $('hp').style.background = allInvuln ? '#42ff9e' : (sel.length === 1 && isMountedWitchKing(u)) ? '#c848ff' : '#67ca98'
   put('health', allInvuln ? '∞ / ∞ HP · Immortal Oathbreakers' : (total && k !== 8 ? hp + ' / ' + total + ' HP' + (sel.length === 1 && isMountedWitchKing(u) ? ' · Fellbeast (2nd bar on foot)' : sel.length === 1 && u?.k === 35 ? ' · On Foot (2nd bar)' : '') : ''))
@@ -4899,7 +4913,8 @@ function hit(p) {
     const w = unitDrawW(u), a = unitDrawArt(u), h = a?.naturalWidth ? w * a.height / a.width : 48
     const lift = isFlying(u) ? 72 : 0
     const y = u.y + terrainOffset(u) - lift
-    return Math.abs(pt.x - u.x) < Math.max(18 / s, w * .48) && pt.y > y - h * .76 - 14 / s && pt.y < y + h * .3 + 12 / s
+    const tp = lastPointerType === 'touch' ? 6 / s : 0
+    return Math.abs(pt.x - u.x) < Math.max(18 / s + tp, w * .48 + tp * .5) && pt.y > y - h * .76 - 14 / s - tp && pt.y < y + h * .3 + 12 / s + tp
   })
   if (direct) return direct
   return typeof hitWallSegment === 'function' ? hitWallSegment(pt) : null
@@ -5264,12 +5279,19 @@ if ($('mapToggle')) {
     $('mapToggle').setAttribute('aria-pressed', String(!hidden))
   }
 }
-if ($('objToggle')) {
-  $('objToggle').onclick = () => {
-    const col = document.body.classList.toggle('aside-collapsed')
+function toggleAsidePanel() {
+  const col = document.body.classList.toggle('aside-collapsed')
+  if ($('objToggle')) {
     $('objToggle').setAttribute('aria-expanded', String(!col))
     $('objToggle').textContent = col ? '▸' : '▾'
   }
+  if (typeof positionEventBanner === 'function') positionEventBanner()
+}
+if ($('objToggle')) {
+  $('objToggle').onclick = e => { e.stopPropagation(); toggleAsidePanel() }
+}
+if ($('asideHead')) {
+  $('asideHead').onclick = () => { if (isCompactScreen()) toggleAsidePanel() }
 }
 function cancelDrag() { clearLongPress(); drag = null; cursor() }
 

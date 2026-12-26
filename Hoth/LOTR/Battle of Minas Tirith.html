@@ -64,13 +64,13 @@ footer{bottom:0;height:var(--dock);border-width:2px 0 0;padding:12px 18px;gap:18
 #portrait,.card :is(img,canvas,svg.formIcon){object-fit:contain;background:radial-gradient(#5c7388,#202d3a 76%);border:1px solid var(--edge)}
 body.mordor #portrait,body.mordor .card :is(img,canvas,svg.formIcon){background:radial-gradient(#66423d,#1e1112 76%)}
 #portrait{width:130px;height:122px}#info{width:236px;line-height:1.48}#info h2{margin:3px 0;font-size:19.5px}
-#bar{background:#090d11;height:7px;margin:6px 0 3px}#hp{height:100%;background:#67ca98}
+#bar{background:#090d11;height:7px;margin:6px 0 3px}#bar.empty{visibility:hidden}#hp{height:100%;background:#67ca98}
 #details,#health{font-size:12.5px;color:#cad4de}
 section{border-left:1px solid #59616a;padding-left:18px;flex:1;min-width:0}
 body.mordor section{border-left-color:#5a3730}
 #actions{display:flex;gap:7px;margin-top:7px;overflow-x:auto;padding-bottom:2px}
 #actions button{flex-shrink:0}
-button.card{position:relative;padding:4px 5px;width:110px;font-size:11.6px;text-align:center}
+button.card{position:relative;padding:4px 5px;width:110px;font-size:11.6px;text-align:center;overflow:hidden}
 #actions button img{max-width:100%;max-height:52px;object-fit:contain}
 #actions:has(> :nth-child(6)){gap:5px}
 #actions:has(> :nth-child(6)) button.card{width:95px;font-size:10.8px;padding:4px 3px}
@@ -78,21 +78,29 @@ button.card{position:relative;padding:4px 5px;width:110px;font-size:11.6px;text-
 #actions:has(> :nth-child(8)) button.card{width:73px;font-size:9.8px;padding:3px 2px}
 #actions:has(> :nth-child(8)) .card span{font-size:9.0px}
 .card :is(img,canvas,svg.formIcon){display:block;width:100%;height:52px;margin-bottom:4px;border:0}
-.card span{display:block;color:var(--gold);font-size:10.8px;margin-top:2px;white-space:nowrap}
-.card .badge{position:absolute;top:3px;left:3px;background:#0e1722e6;border:1px solid var(--edge);color:#ffe4a6;font:bold 8.8px Arial;padding:1px 4px;letter-spacing:.4px;text-transform:uppercase;border-radius:2px}
+.card span{display:block;color:var(--gold);font-size:10.8px;margin-top:2px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.card .badge{position:absolute;top:3px;left:3px;background:#0e1722e6;border:1px solid var(--edge);color:#ffe4a6;font:bold 8.8px Arial;padding:1px 4px;letter-spacing:.4px;text-transform:uppercase;border-radius:2px;max-width:calc(100% - 6px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.mordor .card .badge{background:#210e0ee6;color:#ffd096}
 .card.hero{border-color:#dfb54c;background:linear-gradient(180deg,#382f1e,#1e222a)}
 .card.power{border-color:#5ce0ff;background:linear-gradient(180deg,#1a3b4e,#122430)}
 body.mordor .card.power{border-color:#ff6a33;background:linear-gradient(180deg,#4c2017,#241110)}
 .card.upgrade{border-color:#7fd49d;background:linear-gradient(180deg,#1d382f,#162428)}
 .card.locked{opacity:.52;filter:grayscale(.48)}
-#notice{position:absolute;bottom:calc(var(--dock) + 16px);left:50%;transform:translateX(-50%);padding:10px 18px;pointer-events:none;z-index:6;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis;font-weight:bold;letter-spacing:.2px}
+#notice{position:absolute;bottom:calc(var(--dock) + 16px);left:50%;transform:translateX(-50%);padding:10px 18px;pointer-events:none;z-index:6;white-space:nowrap;width:max-content;max-width:92vw;overflow:hidden;text-overflow:ellipsis;font-weight:bold;letter-spacing:.2px}
 #zoom{position:absolute;right:18px;bottom:calc(var(--dock) + 15px);z-index:4;display:flex;gap:4px}
-#zoom button,header>button{min-width:39px;background:#152230;color:#fff;font-size:18px}
+#zoom button,header>button{min-width:39px;background:#152230;color:#fff;font-size:18px;display:inline-flex;align-items:center;justify-content:center}
+#zoom button[hidden],header>button[hidden]{display:none}
+#zoom button svg,header>button svg{width:18px;height:18px;display:block;pointer-events:none}
+#mute[aria-pressed="true"] .ico-on,#mute:not([aria-pressed="true"]) .ico-off{display:none}
 body.mordor #zoom button,body.mordor header>button{background:#281515}
 #cancelMode{position:fixed;left:18px;bottom:calc(var(--dock) + 15px);z-index:5;min-height:36px;padding:0 12px;background:#4a1e24ee;border:1px solid #ff8a78;color:#ffe5e0;font:bold 12px Arial;border-radius:4px}
 #cancelMode[hidden]{display:none}
 #mute[aria-pressed="true"]{opacity:.58;border-color:#708090}
+#eventBanner{position:fixed;top:var(--banner-top,calc(var(--header-h,62px) + var(--versus-h,0px) + 8px));left:50%;transform:translateX(-50%) translateY(-10px);z-index:20;pointer-events:none;opacity:0;transition:opacity .28s ease,transform .28s ease;text-align:center;padding:8px 18px;border-radius:5px;border:1px solid #d4b06a;background:linear-gradient(180deg,rgba(18,13,12,.93),rgba(10,12,18,.91));box-shadow:0 8px 28px rgba(0,0,0,.62);font-family:Georgia,serif;width:max-content;max-width:min(92vw,480px)}
+#eventBanner.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#eventBanner.snap{transition:none}
+#eventBanner .eb-title{font-size:14px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;line-height:1.2}
+#eventBanner .eb-sub{font-size:11.5px;font-family:Arial,sans-serif;color:#e6dfd4;margin-top:2px;line-height:1.25}
 dialog{color:#f5efe2;width:min(540px,95vw);padding:24px;line-height:1.55;max-height:89dvh;overflow:auto}
 dialog::backdrop{background:#060c14a6}dialog button{margin:6px 6px 0 0}
 .modeGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
@@ -143,7 +151,8 @@ body.mordor .scoreCol{background:#1e1213;border-color:#53322a}
 .scoreCol .colLine b{color:#f5efe2}
 dialog.ended{width:min(560px,95vw);padding:20px 22px}
 #time{font:16px monospace}#queue{color:#ffda96;font-size:12px}
-#zoom button[aria-pressed="true"]{color:#142332;background:#e6c478}
+#zoom button[aria-pressed="true"],body.mordor #zoom button[aria-pressed="true"]{color:#142332;background:#e6c478;border-color:#fff0b8}
+body.mordor #zoom button[aria-pressed="true"]{color:#1c0b08;background:#ff9c4e;border-color:#ffd9a8}
 #shieldStatus{font-size:12.8px;margin:4px 0}
 #baseTierStatus{font-size:11.8px;color:#d6e0ea;margin:2px 0}
 button.card.active{border-color:var(--gold);box-shadow:0 0 8px #ffae4466}
@@ -265,96 +274,216 @@ body.mordor .mpRoomBox{background:#1d1010}
 #startBattleBtn.ready:hover{background:linear-gradient(180deg,#d2531f,#8a2910);border-color:#ffe19c;transform:translateY(-1px);box-shadow:0 8px 28px #ff6e2466}
 #loader.gondorTheme #startBattleBtn.ready{border-color:#f0d285;background:linear-gradient(180deg,#2c5b82,#18354e);color:#fff7e2;box-shadow:0 6px 24px #63b5ff40,inset 0 1px 0 #ffe6a655}
 #loader.gondorTheme #startBattleBtn.ready:hover{background:linear-gradient(180deg,#366d9b,#1f4464);border-color:#ffebb0}
-@media(max-width:1120px){#modeSwitch button{padding:4px 6px;font-size:10px}}
-@media(max-width:970px){#portrait,header small{display:none}footer{gap:10px;padding:8px}#map{width:165px}#info{width:165px}section{padding-left:10px}header{gap:6px;padding:6px}#stock{gap:12px}}
+@media(max-width:1120px){
+  header{gap:8px;padding:0 10px}
+  h1{font-size:15.5px;white-space:nowrap}
+  #modeSwitch button{padding:4px 6px;font-size:10px;white-space:nowrap}
+  #stock{gap:clamp(8px,2vw,24px)}
+}
+@media(max-width:1080px) and (min-width:721px) and (min-height:521px){
+  #eventBanner{left:auto;right:16px;transform:translateY(-10px);max-width:min(380px,calc(100vw - 320px))}
+  #eventBanner.show{transform:translateY(0)}
+}
+@media(max-width:970px){
+  body{--dock:146px}
+  #portrait,header small{display:none}
+  header{height:54px;gap:6px;padding:0 8px}
+  #crest{width:30px;height:30px;flex-shrink:0}
+  h1{font-size:14px}
+  #stock{gap:10px}#stock b{font-size:15.5px;gap:5px}#stock svg{width:20px;height:20px}
+  #time{font-size:13.5px}
+  header>button{min-width:34px;height:34px;padding:0 6px;font-size:16px}
+  aside{top:calc(var(--header-h,54px) + var(--versus-h,0px) + 10px);left:12px;max-width:274px;padding:9px 12px}
+  footer{gap:10px;padding:8px 10px}
+  #map{width:162px}
+  #info{width:168px;max-height:100%;overflow:hidden;line-height:1.3}
+  #info label{font-size:9.5px}
+  #info h2{font-size:16px;margin:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #details{font-size:11.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  section{padding-left:10px}
+}
+@media(max-width:860px){
+  h1{display:none}
+}
+@media(max-width:760px){
+  header>svg,#time{display:none}
+}
 /* ---- MOBILE PHONE PORTRAIT & LANDSCAPE (MAXIMIZED BATTLEFIELD VIEWPORT) ---- */
 @media(max-width:720px),(max-height:520px){
-  #objToggle,#mapToggle,#orderMode{display:inline-flex;align-items:center;justify-content:center}
-  header button{min-width:34px;min-height:32px;padding:0;font-size:14px}
-  #cancelMode,#launch,#watch,#versusBar button,#onlineBadge button,dialog button,#closeTrade,#mpCloseBtn{min-width:38px;min-height:36px}
-  #stock [role=button]{min-height:34px;display:inline-flex;align-items:center;padding:2px 4px}
+  #objToggle,#zoom #mapToggle,#zoom #orderMode{display:inline-flex;align-items:center;justify-content:center}
   header>svg,h1,header small,#time,#modeSwitch,#portrait,#info label,#details{display:none}
-  header{height:calc(38px + var(--sat));padding:var(--sat) calc(6px + var(--sar)) 0 calc(6px + var(--sal));gap:4px}
-  #stock{gap:7px;min-width:0}#stock b{font-size:12.5px;gap:2px}#stock svg{width:15px;height:15px}
-  #versusBar,#onlineBadge{top:calc(38px + var(--sat));left:var(--sal);right:var(--sar);transform:none;width:auto;flex-wrap:nowrap;justify-content:center;padding:2px 6px;gap:4px;border-radius:0;border-left:0;border-right:0}
-  #versusBar .vstats,#onlineBadge .mpRole{display:none}
-  #versusBar button.pbtn,#versusBar #swapTab,#versusBar #swapPause{min-height:34px;min-width:34px;padding:2px 5px;font-size:10px;white-space:nowrap}
+  header{height:calc(42px + var(--sat));padding:var(--sat) calc(6px + var(--sar)) 0 calc(6px + var(--sal));gap:5px}
+  header>button{width:36px;min-width:36px;height:34px;min-height:34px;padding:0;font-size:15px;border-radius:5px;flex-shrink:0}
+  header>button svg{width:16px;height:16px}
+  #cancelMode,#watch,#versusBar button,#onlineBadge button,dialog button,#closeTrade,#mpCloseBtn{min-width:36px;min-height:34px}
+  #stock{margin:0 auto 0 2px;gap:10px;min-width:0;align-items:center}
+  #stock b{font-size:13px;gap:3px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  #stock svg{width:16px;height:16px;flex-shrink:0}
+  #stock .ironIcon{width:18px;height:auto}
+  #stock [role=button]{min-height:34px;display:inline-flex;align-items:center;padding:2px 6px 2px 4px;border-radius:4px;background:rgba(255,214,130,.08)}
+  #versusBar,#onlineBadge{top:var(--header-h,42px);left:var(--sal);right:var(--sar);transform:none;width:auto;flex-wrap:nowrap;justify-content:center;padding:3px 6px;gap:5px;border-radius:0;border-left:0;border-right:0}
+  #versusBar .vstats,#versusBar .hideMob,#onlineBadge .mpRole{display:none}
+  #versusBar button.pbtn,#versusBar #swapTab,#versusBar #swapPause{min-height:32px;min-width:32px;padding:3px 7px;font-size:11px;white-space:nowrap;border-radius:4px}
   #versusBar button.pbtn{flex:1 1 0;justify-content:center;overflow:hidden;text-overflow:ellipsis}
   #versusBar #swapTab,#versusBar #swapPause{flex-shrink:0}
-  #map{position:fixed;top:calc(var(--header-h,38px) + var(--versus-h,0px) + 5px);right:calc(6px + var(--sar));width:88px;height:50px;z-index:4;background:#101b27dd;border-radius:4px;opacity:.92;box-shadow:0 2px 10px #0008}
+  #onlineBadge button{min-height:30px;padding:2px 8px;font-size:11px}
+  #map{position:fixed;top:calc(var(--header-h,42px) + var(--versus-h,0px) + 6px);right:calc(6px + var(--sar));width:96px;height:54px;z-index:4;background:#101b27e0;border-radius:5px;opacity:.94;box-shadow:0 3px 12px #0009}
   body.mobile-map-hidden #map{display:none}
-  aside{top:calc(var(--header-h,38px) + var(--versus-h,0px) + 5px);left:calc(6px + var(--sal));max-width:min(216px,calc(100vw - 106px - var(--sal) - var(--sar)));max-height:calc(100dvh - var(--header-h,38px) - var(--versus-h,0px) - var(--dock) - 56px);overflow-y:auto;padding:4px 7px;font-size:11px;line-height:1.2;border-radius:4px;background:#101a24cc;backdrop-filter:blur(5px)}
-  body.mordor aside{background:#1c1010cc}
-  body.aside-collapsed aside{padding:2px 6px}
-  body.aside-collapsed #wave,body.aside-collapsed #landing,body.aside-collapsed #objPowers{display:none !important}
-  #asideHead{gap:5px}
-  aside h2{font-size:12px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #objToggle{min-width:24px;min-height:24px;width:24px;height:24px;padding:0;font-size:11px;border-radius:3px;flex-shrink:0}
-  #asideDetails{line-height:1.18;margin-top:3px}
-  #shieldStatus,#baseTierStatus{font-size:10px;margin:1px 0;line-height:1.18}
-  #wave{font-size:10.5px;margin-top:2px;line-height:1.18}
+  aside{top:calc(var(--header-h,42px) + var(--versus-h,0px) + 6px);left:calc(6px + var(--sal));max-width:min(232px,calc(100vw - 114px - var(--sal) - var(--sar)));max-height:calc(100dvh - var(--header-h,42px) - var(--versus-h,0px) - var(--dock) - 62px);overflow-y:auto;padding:5px 8px;font-size:11px;line-height:1.24;border-radius:5px;background:rgba(14,24,34,.82);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+  body.mordor aside{background:rgba(28,15,15,.84)}
+  body.aside-collapsed aside{padding:3px 7px}
+  body.aside-collapsed #wave:not(:has(#launch)){display:none !important}
+  body.aside-collapsed #wave:has(#launch){margin-top:4px;font-size:0;line-height:0}
+  #launch{font-size:11.5px;font-weight:bold;min-height:32px;padding:4px 10px;border-color:var(--gold);color:#ffe4a0;background:linear-gradient(180deg,#2d4c68,#1a3046);border-radius:4px;width:100%;display:inline-flex;align-items:center;justify-content:center}
+  #asideHead{gap:6px;min-height:26px;cursor:pointer}
+  aside h2{font-size:12.5px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #objToggle{min-width:24px;min-height:24px;width:24px;height:24px;padding:0;font-size:11px;border-radius:4px;flex-shrink:0;background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.22)}
+  #asideDetails{line-height:1.2;margin-top:4px}
+  #shieldStatus,#baseTierStatus{font-size:10px;margin:1.5px 0;line-height:1.2}
+  #wave{font-size:10.5px;margin-top:3px;line-height:1.2}
+  #landing:not([hidden]){margin-top:4px;font-size:10.5px;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+  #watch{min-height:28px;min-width:0;padding:2px 7px;font-size:10.5px;border-radius:4px}
+  #following:not([hidden]){margin-top:4px;min-height:28px;padding:2px 7px;font-size:10.5px}
   #objPowers:not([hidden]){display:flex;flex-wrap:nowrap;gap:4px;margin-top:4px}
-  .miniPower{min-width:34px;min-height:34px;padding:2px 5px;font-size:10px}
-  .miniPower img{width:18px;height:18px}
+  .miniPower{min-width:34px;min-height:32px;padding:3px 6px;font-size:10px;border-radius:4px}
+  .miniPower img{width:20px;height:20px}
   #health,#queue{font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #zoom{position:fixed;right:calc(6px + var(--sar));bottom:calc(var(--dock) + 6px);display:flex;gap:4px;z-index:4}
+  #zoom{position:fixed;right:calc(6px + var(--sar));bottom:calc(var(--dock) + 7px);display:flex;gap:5px;z-index:4}
   #zoom #in,#zoom #out{display:none}
-  #zoom button{width:34px;min-width:34px;height:34px;min-height:34px;padding:0;font-size:15px;border-radius:5px;background:rgba(18,24,32,.74);backdrop-filter:blur(5px);display:inline-flex;align-items:center;justify-content:center}
-  body.mordor #zoom button{background:rgba(28,14,14,.74)}
-  #cancelMode{left:calc(6px + var(--sal));bottom:calc(var(--dock) + 6px);min-height:34px;padding:0 10px;font-size:11.5px;border-radius:5px}
-  #notice{bottom:calc(var(--dock) + 46px);left:50%;transform:translateX(-50%);max-width:calc(100vw - 16px);font-size:11px;padding:4px 10px}
-  body.mode-active #notice{bottom:calc(var(--dock) + 46px)}
-  #eventBanner{top:calc(var(--header-h,38px) + 4px) !important;padding:5px 12px !important}
-  dialog,dialog.ended,#mpDialog{width:min(520px,calc(100vw - 16px - var(--sal) - var(--sar)));max-height:calc(100dvh - 16px - var(--sat) - var(--sab));padding:14px 16px}
+  #zoom button{width:38px;min-width:38px;height:38px;min-height:38px;padding:0;font-size:16px;border-radius:7px;background:rgba(16,25,35,.80);border:1px solid rgba(156,178,198,.42);color:#eef3f8;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 2px 10px rgba(0,0,0,.45)}
+  #zoom button svg{width:17px;height:17px}
+  body.mordor #zoom button{background:rgba(30,15,14,.82);border-color:rgba(196,114,84,.48);color:#fbeee4}
+  #zoom #orderMode[aria-pressed="true"],#zoom #boxSelect[aria-pressed="true"]{background:#e8c26e;border-color:#fff0b8;color:#141c24;box-shadow:0 0 12px rgba(232,194,110,.55)}
+  body.mordor #zoom #orderMode[aria-pressed="true"],body.mordor #zoom #boxSelect[aria-pressed="true"]{background:#ff9c4e;border-color:#ffd9a8;color:#1c0b08;box-shadow:0 0 12px rgba(255,140,62,.55)}
+  #zoom #mapToggle[aria-pressed="true"]{background:rgba(24,38,52,.88);border-color:var(--gold);color:var(--gold)}
+  body.mordor #zoom #mapToggle[aria-pressed="true"]{background:rgba(48,22,18,.88);border-color:var(--gold);color:var(--gold)}
+  #zoom #mapToggle[aria-pressed="false"],body.mordor #zoom #mapToggle[aria-pressed="false"]{opacity:.62}
+  #cancelMode{left:calc(6px + var(--sal));bottom:calc(var(--dock) + 7px);height:38px;min-height:38px;padding:0 11px;font-size:11.5px;border-radius:7px;max-width:calc(100vw - 186px - var(--sal) - var(--sar));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 10px rgba(0,0,0,.45)}
+  #notice,body.mode-active #notice{bottom:calc(var(--dock) + 52px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 16px);font-size:11.5px;padding:5px 12px;border-radius:6px;white-space:normal;text-align:center;line-height:1.28}
+  #eventBanner{top:var(--banner-top,calc(var(--header-h,42px) + var(--versus-h,0px) + 84px));left:50%;right:auto;width:max-content;max-width:calc(100vw - 20px);padding:5px 14px}
+  #eventBanner .eb-title{font-size:12.5px;letter-spacing:.7px}
+  #eventBanner .eb-sub{font-size:10.5px}
+  dialog,dialog.ended,#mpDialog{width:min(520px,calc(100vw - 16px - var(--sal) - var(--sar)));max-height:calc(100dvh - 16px - var(--sat) - var(--sab));padding:13px 14px}
+  #panel p{font-size:11.5px;line-height:1.34;margin:5px 0 7px}
+  #panel h2{font-size:18.5px;line-height:1.18}
+  #panel .modeGrid{grid-template-columns:repeat(3,1fr);gap:6px;margin:7px 0}
+  #panel .modeGrid button{padding:6px 6px;font-size:10px;line-height:1.22;text-align:center}
+  #panel .modeGrid button strong{font-size:11.5px;margin-bottom:2px}
+  #panel .diffGrid{gap:5px;margin-bottom:7px}
+  #panel .diffGrid button{padding:5px 7px}
+  #panel #resume{width:100%;margin:7px 0 4px;padding:8px 14px;font-weight:bold;border-color:var(--gold);color:#ffe4a0}
   #trade{width:min(540px,calc(100vw - 16px - var(--sal) - var(--sar)));padding:14px}
+  #trade h2{font-size:20px;line-height:1.2;padding-right:42px}
   #routes article{grid-template-columns:56px 1fr 78px;gap:8px;padding:8px 0}
-  #routes button{min-width:40px;min-height:40px}
-  #mpDialog h2{padding-right:46px}
-  .startModeGrid,.startScenarioGrid,.mpGrid{grid-template-columns:1fr}
+  #routes button{min-width:40px;min-height:38px}
+  #mpDialog h2{font-size:20px;padding-right:44px}
+  .mpGrid{grid-template-columns:1fr}
   .startDiffGrid,.diffGrid{grid-template-columns:repeat(2,1fr)}
-  .startCard{padding:12px 13px 0;gap:9px}
-  .startFooter{position:sticky;bottom:0;background:linear-gradient(180deg,#180d0ee8,#12090afa);margin:0 -13px;padding:9px 13px calc(10px + var(--sab));z-index:2}
-  #loader.gondorTheme .startFooter{background:linear-gradient(180deg,#101b27e8,#0b131dfa)}
-  #loader h2{font-size:19px}
-  #startBattleBtn,#openOnlineBtn{width:100%;min-height:42px;padding:9px 16px;font-size:13px}
+  #loader{padding:10px}
+  .startCard{width:min(540px,100%);max-height:calc(100dvh - 16px - var(--sat) - var(--sab));padding:12px 13px 0;gap:9px}
+  .startHead{gap:10px;padding-bottom:8px}
+  .startHead svg{width:42px;height:42px}
+  #loader h2{font-size:17.5px;letter-spacing:1.3px;line-height:1.15}
+  #loader .loadSub{font-size:9.5px;letter-spacing:1.2px;margin-top:2px}
+  .startSec{gap:5px}
+  .startSecHead span{display:none}
+  .startModeGrid{grid-template-columns:repeat(3,1fr);gap:6px}
+  .startModeGrid button{padding:7px 6px;text-align:center}
+  .startModeGrid button strong{font-size:11.5px;margin-bottom:2px;line-height:1.2}
+  .startModeGrid button span{font-size:9.4px;line-height:1.22;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .startScenarioGrid{grid-template-columns:repeat(2,1fr);gap:6px}
+  .startScenarioGrid button{padding:7px 8px}
+  .startScenarioGrid button strong{font-size:11.8px;line-height:1.2}
+  .startScenarioGrid button span.scDesc{font-size:9.6px;line-height:1.24;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .startDiffGrid{gap:5px}
+  .startDiffGrid button{padding:6px 8px}
+  .startDiffGrid button strong{font-size:12px;margin-bottom:1px}
+  .startDiffGrid button i{font-size:9.8px}
+  .startFooter{position:sticky;bottom:0;background:#12090a;border-top:1px solid #ffffff22;margin:2px -13px 0;padding:9px 13px calc(10px + var(--sab));gap:7px;z-index:2}
+  #loader.gondorTheme .startFooter{background:#0c1520}
+  #loader.versusTheme .startFooter{background:#101218}
+  .startLoadRow{gap:4px}
+  #loadBarWrap{height:7px}
+  #loadStatus{font-size:11px}
+  .startBtnsRow{flex-wrap:nowrap;gap:7px}
+  #startBattleBtn{flex:1.25 1 0;min-width:0;width:auto;min-height:42px;padding:9px 10px;font-size:12.5px;letter-spacing:1px}
+  #openOnlineBtn{flex:1 1 0;min-width:0;width:auto;min-height:42px;padding:9px 8px;font-size:11.5px;letter-spacing:.5px}
 }
 @media(max-width:720px){
-  /* Pinch-to-zoom is native on phones, so hide redundant +/- buttons to uncramp the battlefield! */
-  #zoom #in,#zoom #out{display:none}
-  body{--dock:calc(98px + var(--sab))}
-  footer{flex-direction:column;align-items:stretch;padding:4px calc(6px + var(--sar)) calc(4px + var(--sab)) calc(6px + var(--sal));gap:3px}
-  #info{width:100%;display:flex;align-items:center;gap:7px;line-height:1.15;min-height:18px;flex-shrink:0}
-  #info h2{font-size:12px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;max-width:46%}
-  #bar{flex:1 1 56px;max-width:94px;height:5px;margin:0}
-  #health{font-size:10px;color:#d6d0c4;flex-shrink:0}
-  #queue{margin-left:auto;font-size:10px;max-width:32%}
+  body{--dock:calc(104px + var(--sab))}
+  footer{flex-direction:column;align-items:stretch;padding:5px calc(6px + var(--sar)) calc(5px + var(--sab)) calc(6px + var(--sal));gap:4px}
+  #info{width:100%;display:flex;align-items:center;gap:7px;line-height:1.15;min-height:19px;flex-shrink:0;padding:0 2px}
+  #info h2{font-size:12.5px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;max-width:50%}
+  #bar{flex:1 1 54px;max-width:96px;height:6px;margin:0;border-radius:3px;overflow:hidden}
+  #bar.empty{display:none}
+  #health{font-size:10.5px;color:#d6d0c4;flex-shrink:0;font-variant-numeric:tabular-nums}
+  #queue{margin-left:auto;font-size:10.5px;max-width:36%}
   section{width:100%;padding-left:0;border-left:0;min-width:0}
   #heading{display:none}
-  #actions{gap:5px;margin-top:0;padding-bottom:1px}
-  button.card{width:68px !important;min-width:68px !important;height:66px;padding:2px 2px !important;font-size:9.8px !important;line-height:1.08}
-  .card :is(img,canvas,svg.formIcon){height:28px;margin-bottom:2px}
-  .card span{font-size:8.6px !important;margin-top:1px}
-  .card .badge{font-size:7.6px;padding:1px 3px;top:2px;left:2px}
-  #actions button:not(.card){min-height:38px;height:66px;padding:4px 9px;font-size:11px}
+  #actions{gap:5px;margin-top:0;padding-bottom:1px;scrollbar-width:none;scroll-snap-type:x proximity}
+  #actions::-webkit-scrollbar{display:none}
+  button.card{width:72px !important;min-width:72px !important;height:70px;padding:3px 3px 3px !important;font-size:9.8px !important;line-height:1.08;display:inline-flex;flex-direction:column;align-items:center;justify-content:flex-start;overflow:hidden;border-radius:5px;scroll-snap-align:start}
+  .card :is(img,canvas,svg.formIcon){height:30px;margin-bottom:2px;flex-shrink:0}
+  .card span{font-size:8.6px !important;margin-top:auto}
+  .card .badge{font-size:7.4px;padding:1px 3px;top:2px;left:2px;max-width:calc(100% - 4px)}
+  #actions button:not(.card){min-height:44px;height:70px;min-width:62px;max-width:88px;padding:5px 8px;font-size:11px;font-weight:600;line-height:1.18;white-space:normal;display:inline-flex;align-items:center;justify-content:center;text-align:center;border-radius:5px;scroll-snap-align:start}
+}
+@media(max-width:370px){
+  #stock{gap:6px}#stock b{font-size:12px}
+  #map{width:84px;height:48px}
+  aside{max-width:min(216px,calc(100vw - 102px - var(--sal) - var(--sar)))}
+  #zoom{gap:4px}
+  #zoom button{width:35px;min-width:35px;height:35px;min-height:35px}
+  #cancelMode{height:35px;min-height:35px;font-size:11px;padding:0 9px;max-width:calc(100vw - 172px - var(--sal) - var(--sar))}
+  button.card{width:68px !important;min-width:68px !important}
+  .startModeGrid button strong{font-size:10.8px}
 }
 @media(max-height:520px){
-  body{--dock:calc(84px + var(--sab))}
-  footer{flex-direction:row;align-items:center;padding:4px calc(6px + var(--sar)) calc(4px + var(--sab)) calc(6px + var(--sal));gap:6px}
-  #info{width:118px;display:block;flex-shrink:0;line-height:1.18}
-  #info h2{font-size:12.5px;margin:0 0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-  #bar{margin:3px 0 2px;height:5px;max-width:none}
-  section{padding-left:6px;border-left:1px solid #ffffff1a}
+  header{height:calc(36px + var(--sat))}
+  header>button{width:32px;min-width:32px;height:30px;min-height:30px;font-size:14px}
+  #stock [role=button]{min-height:30px}
+  #map{width:100px;height:56px}
+  body{--dock:calc(76px + var(--sab))}
+  footer{flex-direction:row;align-items:center;padding:4px calc(6px + var(--sar)) calc(4px + var(--sab)) calc(6px + var(--sal));gap:7px}
+  #info{width:122px;display:block;flex-shrink:0;line-height:1.18;padding:0}
+  #info h2{font-size:12px;margin:0 0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  #bar{margin:3px 0 2px;height:5px;max-width:none;border-radius:2px;overflow:hidden}
+  #bar.empty{visibility:hidden;display:block}
+  section{width:auto;flex:1;padding-left:7px;border-left:1px solid #ffffff1c;min-width:0}
   #heading{display:none}
-  #actions{gap:5px;margin-top:0}
-  button.card{width:68px !important;min-width:68px !important;height:68px;padding:2px !important;font-size:9.6px !important;line-height:1.08}
-  .card :is(img,canvas,svg.formIcon){height:28px;margin-bottom:2px}
-  #actions button:not(.card){min-height:36px;padding:4px 10px;font-size:11px}
-  aside,body.mode-active aside{max-width:min(196px,calc(100vw - 380px - var(--sal) - var(--sar)));max-height:calc(100dvh - var(--header-h,38px) - var(--versus-h,0px) - var(--dock) - 12px);padding:2px 6px;font-size:10.5px;line-height:1.18}
+  #actions{gap:5px;margin-top:0;scrollbar-width:none}
+  #actions::-webkit-scrollbar{display:none}
+  button.card{width:72px !important;min-width:72px !important;height:64px;padding:2px 3px !important;font-size:9.5px !important;line-height:1.06;display:inline-flex;flex-direction:column;align-items:center;justify-content:flex-start;overflow:hidden;border-radius:5px}
+  .card :is(img,canvas,svg.formIcon){height:26px;margin-bottom:2px;flex-shrink:0}
+  .card span{font-size:8.4px !important;margin-top:auto}
+  #actions button:not(.card){height:64px;min-height:36px;min-width:60px;max-width:86px;padding:4px 8px;font-size:10.5px;font-weight:600;line-height:1.15;white-space:normal;display:inline-flex;align-items:center;justify-content:center;text-align:center;border-radius:5px}
+  aside,body.mode-active aside{max-width:min(236px,calc(100vw - 130px - var(--sal) - var(--sar)));max-height:calc(100dvh - var(--header-h,36px) - var(--versus-h,0px) - var(--dock) - 14px);padding:3px 7px;font-size:10.5px;line-height:1.18}
+  body.aside-collapsed aside{padding:2px 7px}
   aside h2{font-size:12px}
-  #cancelMode{left:auto;right:calc(206px + var(--sar));bottom:calc(var(--dock) + 6px);max-width:120px}
-  #notice,body.mode-active #notice{left:auto;right:calc(6px + var(--sar));transform:none;bottom:calc(var(--dock) + 46px);max-width:min(320px,calc(100vw - 220px - var(--sal) - var(--sar)))}
+  #zoom{bottom:calc(var(--dock) + 5px);gap:4px}
+  #zoom button{width:34px;min-width:34px;height:34px;min-height:34px;border-radius:6px}
+  #zoom button svg{width:16px;height:16px}
+  #cancelMode{left:auto;right:calc(166px + var(--sar));bottom:calc(var(--dock) + 5px);height:34px;min-height:34px;max-width:140px;padding:0 10px;font-size:11px}
+  #notice,body.mode-active #notice{left:auto;right:calc(6px + var(--sar));transform:none;bottom:calc(var(--dock) + 44px);width:max-content;max-width:min(340px,calc(100vw - 260px - var(--sal) - var(--sar)));text-align:right}
+  #eventBanner{top:calc(var(--header-h,36px) + var(--versus-h,0px) + 5px);left:50%;right:auto;width:max-content;max-width:min(310px,calc(100vw - 380px));padding:4px 10px}
+  #eventBanner .eb-title{font-size:11.5px;letter-spacing:.6px}
+  #eventBanner .eb-sub{font-size:9.8px}
+  #loader{padding:6px 10px}
+  .startCard{padding:8px 13px 0;gap:6px}
+  .startHead{padding-bottom:5px;gap:8px}
+  .startHead svg{width:32px;height:32px}
+  #loader h2{font-size:15.5px}
+  #loader .loadSub{font-size:9px;margin-top:1px}
+  .startModeGrid button{padding:5px 7px}
+  .startModeGrid button span{font-size:9px;-webkit-line-clamp:2}
+  .startScenarioGrid button{padding:5px 8px}
+  .startScenarioGrid button span.scDesc{font-size:9px;-webkit-line-clamp:2}
+  .startDiffGrid{grid-template-columns:repeat(4,1fr)}
+  .startDiffGrid button{padding:5px 7px}
+  .startFooter{padding:6px 13px calc(7px + var(--sab));gap:5px}
+  #startBattleBtn,#openOnlineBtn{min-height:36px;padding:6px 10px;font-size:11.5px}
 }
-@media(max-width:540px){#trade{padding:14px}#routes article{grid-template-columns:56px 1fr 74px;gap:8px;padding:9px 0}#routes h3{font-size:16px}.modeGrid,.scoreStats,.scoreVersus{grid-template-columns:1fr}}
+@media(max-width:540px){#trade{padding:14px}#routes article{grid-template-columns:56px 1fr 74px;gap:8px;padding:9px 0}#routes h3{font-size:16px}.scoreStats,.scoreVersus{grid-template-columns:1fr}}
 </style>
 <canvas id="field"></canvas>
 <header>
@@ -367,15 +496,15 @@ body.mordor .mpRoomBox{background:#1d1010}
   </div>
   <div id="stock"></div>
   <span id="time"></span>
-  <button id="mute" title="Mute sound effects (M)" aria-pressed="false">🔊</button>
-  <button id="pause" title="Pause (Space)">Ⅱ</button>
-  <button id="menu" title="Campaign, faction modes and controls">☰</button>
+  <button id="mute" title="Mute sound effects (M)" aria-label="Toggle sound" aria-pressed="false"><svg class="ico-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.8a9 9 0 0 1 0 12.4"/></svg><svg class="ico-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="m22 9-6 6M16 9l6 6"/></svg></button>
+  <button id="pause" title="Pause (Space)" aria-label="Pause">Ⅱ</button>
+  <button id="menu" title="Campaign, faction modes and controls" aria-label="Menu">☰</button>
 </header>
 <div id="versusBar" hidden>
   <button id="v-mordor" class="pbtn p1 active" title="Switch to Player 1: Armies of Sauron (Tab)">P1 Sauron <span id="vs-mordor" class="vstats"></span></button>
-  <button id="swapTab" title="Switch active commander (Tab)">⇄ Tab</button>
+  <button id="swapTab" title="Switch active commander (Tab)">⇄<span class="hideMob"> Tab</span></button>
   <button id="v-gondor" class="pbtn p2" title="Switch to Player 2: Gondor & Rohan (Tab)">P2 Gondor <span id="vs-gondor" class="vstats"></span></button>
-  <button id="swapPause" aria-pressed="false" title="Automatically pause when switching players">Pause on switch</button>
+  <button id="swapPause" aria-pressed="false" title="Automatically pause when switching players">Pause<span class="hideMob"> on switch</span></button>
 </div>
 <div id="onlineBadge" hidden></div>
 <aside>
@@ -396,12 +525,12 @@ body.mordor .mpRoomBox{background:#1d1010}
   <button hidden id="following" title="Stop following"></button>
 </aside>
 <div id="zoom">
-  <button id="orderMode" type="button" aria-label="Tap to command units" aria-pressed="false" title="Order mode: tap ground, enemies, walls or damaged buildings to move, attack or repair" hidden>⌖</button>
-  <button id="boxSelect" aria-label="Select a group" aria-pressed="false" title="Drag a selection box (Shift-drag)">⬚</button>
-  <button id="mapToggle" type="button" aria-label="Toggle minimap" aria-pressed="true" title="Show or hide minimap" hidden>🗺</button>
-  <button id="home" title="Return to Command Base (Home)">⌂</button>
-  <button id="out" title="Zoom out">−</button>
-  <button id="in" title="Zoom in">+</button>
+  <button id="orderMode" type="button" aria-label="Tap to command units" aria-pressed="false" title="Order mode: tap ground, enemies, walls or damaged buildings to move, attack or repair" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+  <button id="boxSelect" aria-label="Select a group" aria-pressed="false" title="Drag a selection box (Shift-drag)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3.2 2.4" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1.5"/></svg></button>
+  <button id="mapToggle" type="button" aria-label="Toggle minimap" aria-pressed="true" title="Show or hide minimap" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20V6.5Z"/><path d="M9 4v13.5M15 6.5V20"/></svg></button>
+  <button id="home" title="Return to Command Base (Home)" aria-label="Return to Command Base"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 3.5 21 11"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5.5h4V20"/></svg></button>
+  <button id="out" title="Zoom out" aria-label="Zoom out">−</button>
+  <button id="in" title="Zoom in" aria-label="Zoom in">+</button>
 </div>
 <button id="cancelMode" type="button" hidden>✕ Cancel</button>
 <div id="notice" hidden></div>
@@ -1217,7 +1346,7 @@ const GROUND_ROADS = [{"id": "sw_main", "hw": 50, "pairs": 2, "ts": 190, "te": 2
       S.muted = !S.muted
       if (S.master) S.master.gain.value = S.muted ? 0 : S.vol
       const btn = $('mute')
-      if (btn) { btn.setAttribute('aria-pressed', String(S.muted)); btn.textContent = S.muted ? '🔇' : '🔊' }
+      if (btn) btn.setAttribute('aria-pressed', String(S.muted))
     },
 
     // Primary character voice API: select | order | attack | charge | hurt | death | wide | spawn
@@ -4647,18 +4776,30 @@ let _bgKey = '', _bgCachedKey = '', _lastCamMoveMs = -999, _lastMiniMs = -999, _
 const isCompactScreen = () => innerWidth <= 720 || innerHeight <= 520
 function syncHeaderVars() {
   const hdr = document.querySelector('header')
-  if (hdr) document.documentElement.style.setProperty('--header-h', Math.round(hdr.getBoundingClientRect().height || 50) + 'px')
+  const hh = hdr ? Math.round(hdr.getBoundingClientRect().height || 50) : 50
+  document.documentElement.style.setProperty('--header-h', hh + 'px')
   const vb = $('versusBar'), ob = $('onlineBadge')
   const vh = (vb && !vb.hidden) ? Math.round(vb.getBoundingClientRect().height || 0)
     : (ob && !ob.hidden) ? Math.round(ob.getBoundingClientRect().height || 0) : 0
   document.documentElement.style.setProperty('--versus-h', vh + 'px')
+  if (typeof T === 'number' && W && H && T !== hh + vh) {
+    T = hh + vh
+    _bgKey = ''
+    if (typeof view === 'function') view()
+  }
 }
 function resize() {
   W = innerWidth; H = innerHeight
-  syncHeaderVars()
   const hdr = document.querySelector('header')
-  T = Math.round(hdr?.getBoundingClientRect().height || 62)
+  const hh = Math.round(hdr?.getBoundingClientRect().height || 62)
+  document.documentElement.style.setProperty('--header-h', hh + 'px')
+  const vb = $('versusBar'), ob = $('onlineBadge')
+  const vh = (vb && !vb.hidden) ? Math.round(vb.getBoundingClientRect().height || 0)
+    : (ob && !ob.hidden) ? Math.round(ob.getBoundingClientRect().height || 0) : 0
+  document.documentElement.style.setProperty('--versus-h', vh + 'px')
+  T = hh + vh
   B = $('info').parentElement.offsetHeight
+  if (typeof positionEventBanner === 'function') positionEventBanner()
   // Cap Retina DPR at 1.5x (44% fewer pixels than 2x on MacBook Retina/phones with razor-sharp detail & locked 60 FPS!)
   const d = Math.min(devicePixelRatio || 1, 1.5)
   field.width = Math.round(W * d); field.height = Math.round(H * d)
@@ -5502,6 +5643,8 @@ function hud() {
   const sameKind = sel.length > 1 && sel.every(v => v.k === k)
   put('name', sel.length > 1 ? (sameKind ? sel.length + ' ' + D[k][0] + (k === 44 ? ' Clusters' : 's') : sel.length + ' units') : u ? (u.k === 1 && u.archSlotId ? 'Level ' + (u.archLvl || 2) + ' Archway Gate' : u.k === 30 && u.isNineNazgul ? 'Nazgûl of the Nine' : isMountedWitchKing(u) ? (u.fellbeastGrounded ? 'Witch-king (Grounded Mount)' : 'Witch-king (Fellbeast)') : D[k][0]) : 'No selection')
   put('side', !u ? (activeSide === 'mordor' ? 'Armies of Sauron' : 'Gondor & Rohan') : u.enemy ? 'Armies of Sauron' : k === 8 ? 'Resources' : 'Gondor & Rohan')
+  const showBar = allInvuln || (total > 0 && k !== 8)
+  if ($('bar')) $('bar').classList.toggle('empty', !showBar)
   $('hp').style.width = allInvuln ? '100%' : (total ? 100 * hp / total : 0) + '%'
   $('hp').style.background = allInvuln ? '#42ff9e' : (sel.length === 1 && isMountedWitchKing(u)) ? '#c848ff' : '#67ca98'
   put('health', allInvuln ? '∞ / ∞ HP · Immortal Oathbreakers' : (total && k !== 8 ? hp + ' / ' + total + ' HP' + (sel.length === 1 && isMountedWitchKing(u) ? ' · Fellbeast (2nd bar on foot)' : sel.length === 1 && u?.k === 35 ? ' · On Foot (2nd bar)' : '') : ''))
@@ -6622,7 +6765,8 @@ function hit(p) {
     const w = unitDrawW(u), a = unitDrawArt(u), h = a?.naturalWidth ? w * a.height / a.width : 48
     const lift = isFlying(u) ? 72 : 0
     const y = u.y + terrainOffset(u) - lift
-    return Math.abs(pt.x - u.x) < Math.max(18 / s, w * .48) && pt.y > y - h * .76 - 14 / s && pt.y < y + h * .3 + 12 / s
+    const tp = lastPointerType === 'touch' ? 6 / s : 0
+    return Math.abs(pt.x - u.x) < Math.max(18 / s + tp, w * .48 + tp * .5) && pt.y > y - h * .76 - 14 / s - tp && pt.y < y + h * .3 + 12 / s + tp
   })
   if (direct) return direct
   return typeof hitWallSegment === 'function' ? hitWallSegment(pt) : null
@@ -6987,12 +7131,19 @@ if ($('mapToggle')) {
     $('mapToggle').setAttribute('aria-pressed', String(!hidden))
   }
 }
-if ($('objToggle')) {
-  $('objToggle').onclick = () => {
-    const col = document.body.classList.toggle('aside-collapsed')
+function toggleAsidePanel() {
+  const col = document.body.classList.toggle('aside-collapsed')
+  if ($('objToggle')) {
     $('objToggle').setAttribute('aria-expanded', String(!col))
     $('objToggle').textContent = col ? '▸' : '▾'
   }
+  if (typeof positionEventBanner === 'function') positionEventBanner()
+}
+if ($('objToggle')) {
+  $('objToggle').onclick = e => { e.stopPropagation(); toggleAsidePanel() }
+}
+if ($('asideHead')) {
+  $('asideHead').onclick = () => { if (isCompactScreen()) toggleAsidePanel() }
 }
 function cancelDrag() { clearLongPress(); drag = null; cursor() }
 
@@ -21111,6 +21262,12 @@ function tickAI(dt) {
     state.lastGrondDrumT = -99
     state.lastMusicT = -99
     state.lastMusicBeat = 0
+    if (bannerEl) {
+      bannerEl.classList.add('snap')
+      bannerEl.classList.remove('show')
+      bannerEl.offsetHeight
+      bannerEl.classList.remove('snap')
+    }
     renderGroupPills()
   }
   window.resetEnhancements = resetEnhancements
@@ -21140,21 +21297,36 @@ function tickAI(dt) {
     if (bannerEl) return bannerEl
     const el = document.createElement('div')
     el.id = 'eventBanner'
-    el.style.cssText = 'position:fixed;top:64px;left:50%;transform:translateX(-50%) translateY(-10px);z-index:20;pointer-events:none;opacity:0;transition:opacity .28s ease,transform .28s ease;text-align:center;padding:8px 20px;border-radius:5px;border:1px solid #d4b06a;background:linear-gradient(180deg,rgba(18,13,12,.92),rgba(10,12,18,.90));box-shadow:0 8px 28px rgba(0,0,0,.62);font-family:Georgia,serif;max-width:min(92vw,520px)'
     document.body.appendChild(el)
     bannerEl = el
     return el
   }
+
+  function positionEventBanner(el) {
+    if (!el) return
+    if (window.innerWidth <= 720 && window.innerHeight > 520) {
+      const aside = document.querySelector('aside')
+      const map = document.getElementById('map')
+      const aBot = aside && getComputedStyle(aside).display !== 'none' ? aside.getBoundingClientRect().bottom : 0
+      const mBot = map && getComputedStyle(map).display !== 'none' ? map.getBoundingClientRect().bottom : 0
+      const clearTop = Math.max(aBot, mBot) + 6
+      const maxTop = Math.max(90, window.innerHeight - 230)
+      el.style.setProperty('--banner-top', Math.round(Math.min(clearTop, maxTop)) + 'px')
+    } else {
+      el.style.removeProperty('--banner-top')
+    }
+  }
+  window.positionEventBanner = () => positionEventBanner(bannerEl)
 
   function pushEventBanner(title, sub = '', color = '#ffd882', dur = 4.2) {
     state.banners.push({ title, sub, color, start: performance.now() / 1000, dur })
     if (state.banners.length > 3) state.banners.shift()
     const el = ensureBannerEl()
     el.style.borderColor = color
-    el.innerHTML = '<div style="font-size:14px;font-weight:bold;letter-spacing:1px;color:' + color + ';text-transform:uppercase">' + title + '</div>'
-      + (sub ? '<div style="font-size:11.5px;font-family:Arial,sans-serif;color:#e6dfd4;margin-top:2px">' + sub + '</div>' : '')
-    el.style.opacity = '1'
-    el.style.transform = 'translateX(-50%) translateY(0)'
+    el.innerHTML = '<div class="eb-title" style="color:' + color + '">' + title + '</div>'
+      + (sub ? '<div class="eb-sub">' + sub + '</div>' : '')
+    positionEventBanner(el)
+    el.classList.add('show')
   }
   window.pushEventBanner = pushEventBanner
 
@@ -21373,7 +21545,7 @@ function tickAI(dt) {
 
   function renderGroupPills() {
     const el = ensurePillsEl()
-    if (window.innerWidth <= 720) { el.style.display = 'none'; return }
+    if (window.innerWidth <= 720 || window.innerHeight <= 520) { el.style.display = 'none'; return }
     let html = ''
     for (let i = 0; i < 5; i++) {
       const ids = state.groups[i]
@@ -21558,10 +21730,7 @@ function tickAI(dt) {
     if (bannerEl && state.banners.length) {
       const top = state.banners[state.banners.length - 1]
       const age = performance.now() / 1000 - top.start
-      if (age >= top.dur) {
-        bannerEl.style.opacity = '0'
-        bannerEl.style.transform = 'translateX(-50%) translateY(-10px)'
-      }
+      if (age >= top.dur) bannerEl.classList.remove('show')
     }
     // Gentle adaptive war-drum intensity pulse
     ENH_AUDIO.tickMusic()

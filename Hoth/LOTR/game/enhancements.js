@@ -50,6 +50,12 @@
     state.lastGrondDrumT = -99
     state.lastMusicT = -99
     state.lastMusicBeat = 0
+    if (bannerEl) {
+      bannerEl.classList.add('snap')
+      bannerEl.classList.remove('show')
+      bannerEl.offsetHeight
+      bannerEl.classList.remove('snap')
+    }
     renderGroupPills()
   }
   window.resetEnhancements = resetEnhancements
@@ -79,21 +85,36 @@
     if (bannerEl) return bannerEl
     const el = document.createElement('div')
     el.id = 'eventBanner'
-    el.style.cssText = 'position:fixed;top:64px;left:50%;transform:translateX(-50%) translateY(-10px);z-index:20;pointer-events:none;opacity:0;transition:opacity .28s ease,transform .28s ease;text-align:center;padding:8px 20px;border-radius:5px;border:1px solid #d4b06a;background:linear-gradient(180deg,rgba(18,13,12,.92),rgba(10,12,18,.90));box-shadow:0 8px 28px rgba(0,0,0,.62);font-family:Georgia,serif;max-width:min(92vw,520px)'
     document.body.appendChild(el)
     bannerEl = el
     return el
   }
+
+  function positionEventBanner(el) {
+    if (!el) return
+    if (window.innerWidth <= 720 && window.innerHeight > 520) {
+      const aside = document.querySelector('aside')
+      const map = document.getElementById('map')
+      const aBot = aside && getComputedStyle(aside).display !== 'none' ? aside.getBoundingClientRect().bottom : 0
+      const mBot = map && getComputedStyle(map).display !== 'none' ? map.getBoundingClientRect().bottom : 0
+      const clearTop = Math.max(aBot, mBot) + 6
+      const maxTop = Math.max(90, window.innerHeight - 230)
+      el.style.setProperty('--banner-top', Math.round(Math.min(clearTop, maxTop)) + 'px')
+    } else {
+      el.style.removeProperty('--banner-top')
+    }
+  }
+  window.positionEventBanner = () => positionEventBanner(bannerEl)
 
   function pushEventBanner(title, sub = '', color = '#ffd882', dur = 4.2) {
     state.banners.push({ title, sub, color, start: performance.now() / 1000, dur })
     if (state.banners.length > 3) state.banners.shift()
     const el = ensureBannerEl()
     el.style.borderColor = color
-    el.innerHTML = '<div style="font-size:14px;font-weight:bold;letter-spacing:1px;color:' + color + ';text-transform:uppercase">' + title + '</div>'
-      + (sub ? '<div style="font-size:11.5px;font-family:Arial,sans-serif;color:#e6dfd4;margin-top:2px">' + sub + '</div>' : '')
-    el.style.opacity = '1'
-    el.style.transform = 'translateX(-50%) translateY(0)'
+    el.innerHTML = '<div class="eb-title" style="color:' + color + '">' + title + '</div>'
+      + (sub ? '<div class="eb-sub">' + sub + '</div>' : '')
+    positionEventBanner(el)
+    el.classList.add('show')
   }
   window.pushEventBanner = pushEventBanner
 
@@ -312,7 +333,7 @@
 
   function renderGroupPills() {
     const el = ensurePillsEl()
-    if (window.innerWidth <= 720) { el.style.display = 'none'; return }
+    if (window.innerWidth <= 720 || window.innerHeight <= 520) { el.style.display = 'none'; return }
     let html = ''
     for (let i = 0; i < 5; i++) {
       const ids = state.groups[i]
@@ -497,10 +518,7 @@
     if (bannerEl && state.banners.length) {
       const top = state.banners[state.banners.length - 1]
       const age = performance.now() / 1000 - top.start
-      if (age >= top.dur) {
-        bannerEl.style.opacity = '0'
-        bannerEl.style.transform = 'translateX(-50%) translateY(-10px)'
-      }
+      if (age >= top.dur) bannerEl.classList.remove('show')
     }
     // Gentle adaptive war-drum intensity pulse
     ENH_AUDIO.tickMusic()
