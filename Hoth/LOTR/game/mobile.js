@@ -61,9 +61,10 @@ function paintMotionFrame(ctx, k, phase, x, y, w, h, action = false, silhouette 
 const flightShadows = new Map()
 function flightShadowSheet(k, sheet) {
   if (flightShadows.has(k)) return flightShadows.get(k)
+  const mob = typeof isMobilePerf === 'function' && isMobilePerf()
   const shadow = document.createElement('canvas')
-  shadow.width = 6 * Math.ceil(sheet.width / 12)
-  shadow.height = 4 * Math.ceil(sheet.height / 8)
+  shadow.width = 6 * Math.ceil(sheet.width / (mob ? 24 : 12))
+  shadow.height = 4 * Math.ceil(sheet.height / (mob ? 16 : 8))
   const ctx = shadow.getContext('2d')
   ctx.drawImage(sheet, 0, 0, shadow.width, shadow.height)
   ctx.globalCompositeOperation = 'source-in'
@@ -75,7 +76,9 @@ function flightShadowSheet(k, sheet) {
 
 function paintGroundGait(ctx, k, source, walk, phase, w, h) {
   if (walk < .001) return paintSprite(ctx, source, -w / 2, -h, w, h)
-  if (walk > .999) return paintMotionFrame(ctx, k, phase, -w / 2, -h, w, h)
+  if (walk > .999 || (typeof isMobilePerf === 'function' && isMobilePerf() && typeof units !== 'undefined' && units.length > 90)) {
+    return walk >= .35 ? paintMotionFrame(ctx, k, phase, -w / 2, -h, w, h) : paintSprite(ctx, source, -w / 2, -h, w, h)
+  }
   const alpha = ctx.globalAlpha
   ctx.globalAlpha = alpha * (1 - walk)
   paintSprite(ctx, source, -w / 2, -h, w, h)

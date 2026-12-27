@@ -1724,9 +1724,10 @@ function drawEmbers(d) {
   const zoomMul = clamp(0.66 + s * 0.46, 0.72, 1.50)
   const hasRiver = typeof riverCenterXAt === 'function' && typeof riverWestShoreX === 'function'
 
+  const mobEmberStep = typeof isMobilePerf === 'function' && isMobilePerf() ? 2 : 1
   c.save()
   c.setTransform(d, 0, 0, d, 0, 0)
-  for (let i = 0; i < EMBERS.length; i++) {
+  for (let i = 0; i < EMBERS.length; i += mobEmberStep) {
     const e = EMBERS[i]
     const clockT = t + e.phaseOff
     const gen = Math.floor(clockT / e.cycleBase)

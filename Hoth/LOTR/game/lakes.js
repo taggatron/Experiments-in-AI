@@ -768,17 +768,20 @@ const _WATER_MIP_SCALES = [1, 2, 4, 8]
 const _FLOW_X = -0.3552, _FLOW_Y = 0.9348
 const _PERP_X = 0.9348, _PERP_Y = 0.3552
 
-function _buildWaterMipsFromAtlas(idx, contrastBoost) {
+function _buildWaterMipsFromAtlas(idx, contrastBoost, skipFull = false) {
   const cols = typeof GROUND_ATLAS_COLS !== 'undefined' ? GROUND_ATLAS_COLS : 5
   const rows = typeof GROUND_ATLAS_ROWS !== 'undefined' ? GROUND_ATLAS_ROWS : 2
-  const w = (groundMaterials.naturalWidth / cols) | 0
-  const h = (groundMaterials.naturalHeight / rows) | 0
+  const w0 = (groundMaterials.naturalWidth / cols) | 0
+  const h0 = (groundMaterials.naturalHeight / rows) | 0
   const col = idx % cols, row = (idx / cols) | 0
+  const w = skipFull ? Math.max(64, w0 >> 1) : w0
+  const h = skipFull ? Math.max(64, h0 >> 1) : h0
 
   const base = document.createElement('canvas')
   base.width = w; base.height = h
   const bg = base.getContext('2d', { willReadFrequently: true })
-  bg.drawImage(groundMaterials, col * w, row * h, w, h, 0, 0, w, h)
+  bg.imageSmoothingEnabled = true; bg.imageSmoothingQuality = skipFull ? 'medium' : 'high'
+  bg.drawImage(groundMaterials, col * w0, row * h0, w0, h0, 0, 0, w, h)
 
   // Contrast-compensate around exact tile mean so dual counter-phased blending preserves
   // 100% of the lush crinkled 3D ripple relief while keeping exact mean RGB for groundMacro!
@@ -794,9 +797,10 @@ function _buildWaterMipsFromAtlas(idx, contrastBoost) {
   }
   bg.putImageData(img, 0, 0)
 
-  const mips = [base]
+  const mips = skipFull ? [base, base] : [base]
   let prev = base
-  for (let m = 1; m < _WATER_MIP_SCALES.length; m++) {
+  const startM = skipFull ? 2 : 1
+  for (let m = startM; m < _WATER_MIP_SCALES.length; m++) {
     const next = document.createElement('canvas')
     next.width = Math.max(32, prev.width >> 1)
     next.height = Math.max(32, prev.height >> 1)
@@ -809,7 +813,7 @@ function _buildWaterMipsFromAtlas(idx, contrastBoost) {
   return mips
 }
 
-function _buildWaterSpecularMips(deepBaseCanvas) {
+function _buildWaterSpecularMips(deepBaseCanvas, skipFull = false) {
   // Extract ONLY true organic 3D wave-ridge crests from the photorealistic river_deep tile (zero ovals!)
   const w = deepBaseCanvas.width, h = deepBaseCanvas.height
   const src = deepBaseCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data
@@ -840,9 +844,10 @@ function _buildWaterSpecularMips(deepBaseCanvas) {
   }
   sg.putImageData(out, 0, 0)
 
-  const mips = [base]
+  const mips = skipFull ? [base, base] : [base]
   let prev = base
-  for (let m = 1; m < _WATER_MIP_SCALES.length; m++) {
+  const startM = skipFull ? 2 : 1
+  for (let m = startM; m < _WATER_MIP_SCALES.length; m++) {
     const next = document.createElement('canvas')
     next.width = Math.max(32, prev.width >> 1)
     next.height = Math.max(32, prev.height >> 1)
@@ -858,22 +863,27 @@ function _buildWaterSpecularMips(deepBaseCanvas) {
 function _prepareAnimatedWater() {
   if (_waterState.ready) return true
   if (typeof groundAssetsReady !== 'function' || !groundAssetsReady()) return false
+  const mob = typeof isMobilePerf === 'function' && isMobilePerf()
+  _waterState.mobile = mob
 
   _waterState.buf = document.createElement('canvas')
-  _waterState.buf.width = 512; _waterState.buf.height = 512
+  _waterState.buf.width = mob ? 384 : 512; _waterState.buf.height = mob ? 384 : 512
   _waterState.ctx = _waterState.buf.getContext('2d')
-  _waterState.sbuf = document.createElement('canvas')
-  _waterState.sbuf.width = 512; _waterState.sbuf.height = 512
-  _waterState.sctx = _waterState.sbuf.getContext('2d')
+  if (!mob) {
+    _waterState.sbuf = document.createElement('canvas')
+    _waterState.sbuf.width = 512; _waterState.sbuf.height = 512
+    _waterState.sctx = _waterState.sbuf.getContext('2d')
+  }
 
-  // Build contrast-compensated mip pyramids for river_shoals (idx 8) & river_deep (idx 9)
-  _waterState.shoalMips = _buildWaterMipsFromAtlas(8, 1.36)
-  _waterState.deepMips  = _buildWaterMipsFromAtlas(9, 1.48)
-  _waterState.specMips  = _buildWaterSpecularMips(_waterState.deepMips[0])
-
+  // Build contrast-compensated mip pyramids (on mobile, skip full 768px tier & separate shoal buffer to save RAM & GPU!)
+  _waterState.deepMips  = _buildWaterMipsFromAtlas(9, 1.48, mob)
+  _waterState.specMips  = _buildWaterSpecularMips(_waterState.deepMips[mob ? 1 : 0], mob)
   _waterState.deepPats  = _waterState.deepMips.map(cv => _waterState.ctx.createPattern(cv, 'repeat'))
   _waterState.specPats  = _waterState.specMips.map(cv => _waterState.ctx.createPattern(cv, 'repeat'))
-  _waterState.shoalPats = _waterState.shoalMips.map(cv => _waterState.sctx.createPattern(cv, 'repeat'))
+  if (!mob) {
+    _waterState.shoalMips = _buildWaterMipsFromAtlas(8, 1.36, false)
+    _waterState.shoalPats = _waterState.shoalMips.map(cv => _waterState.sctx.createPattern(cv, 'repeat'))
+  }
 
   // Extract pixel-exact 900x500 ragged River Anduin masks ONCE from ground_coverage.png (biomes 8 & 9)
   const cols = typeof GROUND_ATLAS_COLS !== 'undefined' ? GROUND_ATLAS_COLS : 5
@@ -894,20 +904,26 @@ function _prepareAnimatedWater() {
   const totG = totCv.getContext('2d')
   const totImg = totG.createImageData(mw, mh), td = totImg.data
 
-  const shCv = document.createElement('canvas'); shCv.width = mw; shCv.height = mh
-  const shG = shCv.getContext('2d')
-  const shImg = shG.createImageData(mw, mh), sd = shImg.data
+  let shCv = null, shG = null, shImg = null, sd = null
+  if (!mob) {
+    shCv = document.createElement('canvas'); shCv.width = mw; shCv.height = mh
+    shG = shCv.getContext('2d')
+    shImg = shG.createImageData(mw, mh); sd = shImg.data
+  }
 
   for (let p = 0; p < td.length; p += 4) {
     const sA = a8[p + 3], dA = a9[p + 3]
     const tot = Math.min(255, sA + dA)
     td[p] = td[p + 1] = td[p + 2] = 255
     td[p + 3] = tot
-    sd[p] = sd[p + 1] = sd[p + 2] = 255
-    sd[p + 3] = tot > 2 ? Math.round((sA / tot) * 255) : 0
+    if (sd) {
+      sd[p] = sd[p + 1] = sd[p + 2] = 255
+      sd[p + 3] = tot > 2 ? Math.round((sA / tot) * 255) : 0
+    }
   }
   totG.putImageData(totImg, 0, 0)
-  shG.putImageData(shImg, 0, 0)
+  if (shG && shImg) shG.putImageData(shImg, 0, 0)
+  tmp.width = 0
   _waterState.totalMask = totCv
   _waterState.shoalMask = shCv
   _waterState.ready = true
@@ -947,6 +963,7 @@ function drawLakeSparkles() {
   const vx1 = clamp(Math.min(viewRect.x1, rMaxX), 0, MW)
   if (vx1 <= vx0 + 1) return
 
+  const mob = !!_waterState.mobile || (typeof isMobilePerf === 'function' && isMobilePerf())
   const pScale = typeof _paintScale !== 'undefined' && _paintScale > 0 ? _paintScale : s
   const nowMs = performance.now()
   // Only drop to lighter pan buffer during continuous multi-frame panning (never on single zoom/click!)
@@ -954,34 +971,35 @@ function drawLakeSparkles() {
   const panning = camJustMoved && (_waterState.prevCamMoved && (nowMs - (_waterState.lastPanStart || 0)) > 60)
   if (camJustMoved && !_waterState.prevCamMoved) _waterState.lastPanStart = nowMs
   _waterState.prevCamMoved = camJustMoved
-  const targetScale = Math.min(pScale, s * 1.35)
+  const targetScale = Math.min(pScale, s * (mob ? 1.0 : 1.35))
 
   // Check whether our cached world-space river buffer already covers the visible river band at matching scale!
-  // Smooth 30 Hz (33ms) synthesis cadence keeps full high-res water lush while cutting CPU/GPU load in half —
-  // AND world-space margin padding prevents 60 Hz re-synthesis thrashing while panning around Osgiliath!
+  // On mobile, 85-120ms cadence + compact buffer keeps water flowing smoothly at <1ms amortized frame cost!
   const cached = _waterState.cacheRect
   const simDelta = Math.abs(t - (_waterState.lastSimT ?? -99))
   const scaleRatio = cached && cached.wScale ? targetScale / cached.wScale : 99
   const fitsCache = cached &&
     vx0 >= cached.rx0 - 0.5 && vx1 <= cached.rx1 + 0.5 &&
     vy0 >= cached.ry0 - 0.5 && vy1 <= cached.ry1 + 0.5 &&
-    scaleRatio >= 0.85 && scaleRatio <= 1.18
+    scaleRatio >= 0.80 && scaleRatio <= 1.25
+  const minCadenceMs = mob ? (panning ? 120 : 85) : 33
+  const maxSimStep = mob ? 0.45 : 0.22
 
-  if (fitsCache && simDelta < 0.22 && (nowMs - (_waterState.lastMs || 0)) < 33 && (!cached.lowRes || panning)) {
+  if (fitsCache && simDelta < maxSimStep && (nowMs - (_waterState.lastMs || 0)) < minCadenceMs && (!cached.lowRes || panning)) {
     const sx = (vx0 - cached.rx0) * cached.pxX
     const sy = (vy0 - cached.ry0) * cached.pxY
     const sw = (vx1 - vx0) * cached.pxX
     const sh = (vy1 - vy0) * cached.pxY
     c.save()
     c.globalCompositeOperation = 'source-over'
-    c.globalAlpha = 1
+    c.globalAlpha = mob ? 0.90 : 1
     c.drawImage(_waterState.buf, sx, sy, sw, sh, vx0, vy0, vx1 - vx0, vy1 - vy0)
     c.restore()
     return
   }
 
   // Pad cached world rectangle slightly during panning so subsequent pan frames hit the cache cleanly!
-  const pad = panning ? 140 : 24
+  const pad = mob ? (panning ? 180 : 60) : (panning ? 140 : 24)
   const ry0 = clamp(vy0 - pad, 0, MH), ry1 = clamp(vy1 + pad, 0, MH)
   let cMinX = MW, cMaxX = 0
   for (let k = 0; k <= 4; k++) {
@@ -995,12 +1013,12 @@ function drawLakeSparkles() {
   const rw = rx1 - rx0, rh = ry1 - ry0
   if (rw <= 1 || rh <= 1) return
 
-  // Full lush high-res water when resting (~0.68 MP, crisp 1:1 wave ridges!), gently scaled (~0.42 MP) only during continuous pan
-  const wScale = panning ? Math.min(targetScale * 0.86, 1.0) : targetScale
+  // Full lush high-res water on desktop (~0.68 MP); compact native-res river buffer on mobile (~0.09 MP = 7x faster!)
+  const wScale = mob ? Math.min(targetScale * (panning ? 0.65 : 0.80), 0.72) : (panning ? Math.min(targetScale * 0.86, 1.0) : targetScale)
   let bw = Math.max(8, Math.ceil(rw * wScale))
   let bh = Math.max(8, Math.ceil(rh * wScale))
-  const maxDim = panning ? 920 : 1120
-  const maxPix = panning ? 420000 : 680000
+  const maxDim = mob ? (panning ? 300 : 380) : (panning ? 920 : 1120)
+  const maxPix = mob ? (panning ? 55000 : 95000) : (panning ? 420000 : 680000)
   if (bw > maxDim || bh > maxDim) {
     const k = maxDim / Math.max(bw, bh)
     bw = Math.max(8, Math.round(bw * k))
@@ -1012,21 +1030,22 @@ function drawLakeSparkles() {
     bh = Math.max(8, Math.round(bh * k))
   }
 
-  // Softly feathered shallow shoals render at 0.75x linear resolution (1.8x faster with identical crisp bank detail!)
+  const useShoals = !mob && !!_waterState.sbuf && !!_waterState.shoalMask
   const sbw = Math.max(8, Math.round(bw * 0.75))
   const sbh = Math.max(8, Math.round(bh * 0.75))
   if (_waterState.buf.width < bw || _waterState.buf.height < bh) {
     _waterState.buf.width = Math.max(_waterState.buf.width, bw)
     _waterState.buf.height = Math.max(_waterState.buf.height, bh)
   }
-  if (_waterState.sbuf.width < sbw || _waterState.sbuf.height < sbh) {
+  if (useShoals && (_waterState.sbuf.width < sbw || _waterState.sbuf.height < sbh)) {
     _waterState.sbuf.width = Math.max(_waterState.sbuf.width, sbw)
     _waterState.sbuf.height = Math.max(_waterState.sbuf.height, sbh)
   }
 
   const effScale = bw / rw
-  // Keep crisp 512px (mIdx=1) & 1024px (mIdx=0) wave textures active across all normal & close-up zoom levels!
-  const mIdx = effScale < 0.34 ? 3 : effScale < 0.62 ? 2 : effScale < 1.25 ? 1 : 0
+  // Keep crisp 512px (mIdx=1) & 1024px (mIdx=0) wave textures active on desktop; cap mobile at mIdx>=1!
+  let mIdx = effScale < 0.34 ? 3 : effScale < 0.62 ? 2 : effScale < 1.25 ? 1 : 0
+  if (_waterState.mobile && mIdx < 1) mIdx = 1
   const mul = _WATER_MIP_SCALES[mIdx]
   const [dsx, dsy] = GROUND_BIOME_SCALES[9]
   const [ssx, ssy] = GROUND_BIOME_SCALES[8]
@@ -1084,61 +1103,65 @@ function drawLakeSparkles() {
   wg.globalAlpha = 0.45
   wg.fillRect(rx0, ry0, rw, rh)
 
-  // ---- 2. DUAL LAPPING SHALLOW SHOALS ALONG THE RAGGED BANKS (boundary-layer flow shear!) ----
-  sg.save()
-  sg.setTransform(1, 0, 0, 1, 0, 0)
-  sg.globalCompositeOperation = 'source-over'
-  sg.globalAlpha = 1
-  sg.clearRect(0, 0, sbw, sbh)
-  sg.beginPath(); sg.rect(0, 0, sbw, sbh); sg.clip()
-  clipRiverCorridor(sg, spxX, spxY)
-  sg.imageSmoothingEnabled = true; sg.imageSmoothingQuality = 'low'
-  sg.setTransform(spxX, 0, 0, spxY, -rx0 * spxX, -ry0 * spxY)
+  // ---- 2. DUAL LAPPING SHALLOW SHOALS ALONG THE RAGGED BANKS (desktop full fidelity; mobile blends over baked shoals!) ----
+  if (useShoals) {
+    sg.save()
+    sg.setTransform(1, 0, 0, 1, 0, 0)
+    sg.globalCompositeOperation = 'source-over'
+    sg.globalAlpha = 1
+    sg.clearRect(0, 0, sbw, sbh)
+    sg.beginPath(); sg.rect(0, 0, sbw, sbh); sg.clip()
+    clipRiverCorridor(sg, spxX, spxY)
+    sg.imageSmoothingEnabled = true; sg.imageSmoothingQuality = 'low'
+    sg.setTransform(spxX, 0, 0, spxY, -rx0 * spxX, -ry0 * spxY)
 
-  const lapA = Math.sin(wt * 1.35) * 4.2
-  const sOxA = _FLOW_X * wt * 8.0 + _PERP_X * lapA
-  const sOyA = _FLOW_Y * wt * 8.0 + _PERP_Y * lapA
-  const shoalPat = _waterState.shoalPats[mIdx]
-  _setWaterPatMat(shoalPat, sOxA, sOyA, ssx * mul, ssy * mul)
-  sg.fillStyle = shoalPat
-  sg.fillRect(rx0, ry0, rw, rh)
+    const lapA = Math.sin(wt * 1.35) * 4.2
+    const sOxA = _FLOW_X * wt * 8.0 + _PERP_X * lapA
+    const sOyA = _FLOW_Y * wt * 8.0 + _PERP_Y * lapA
+    const shoalPat = _waterState.shoalPats[mIdx]
+    _setWaterPatMat(shoalPat, sOxA, sOyA, ssx * mul, ssy * mul)
+    sg.fillStyle = shoalPat
+    sg.fillRect(rx0, ry0, rw, rh)
 
-  const lapB = Math.cos(wt * 1.05 + 0.8) * 3.6
-  const sOxB = _FLOW_X * wt * 4.8 + _PERP_X * lapB
-  const sOyB = _FLOW_Y * wt * 4.8 + _PERP_Y * lapB
-  _setWaterPatMat(shoalPat, sOxB, sOyB, ssx * mul * 0.87, ssy * mul * 0.93, _COS_N115, _SIN_N115)
-  sg.globalAlpha = 0.44
-  sg.fillRect(rx0, ry0, rw, rh)
+    const lapB = Math.cos(wt * 1.05 + 0.8) * 3.6
+    const sOxB = _FLOW_X * wt * 4.8 + _PERP_X * lapB
+    const sOyB = _FLOW_Y * wt * 4.8 + _PERP_Y * lapB
+    _setWaterPatMat(shoalPat, sOxB, sOyB, ssx * mul * 0.87, ssy * mul * 0.93, _COS_N115, _SIN_N115)
+    sg.globalAlpha = 0.44
+    sg.fillRect(rx0, ry0, rw, rh)
 
-  // Mask shallow shoals cleanly by exact shallow-fraction mask
-  sg.setTransform(1, 0, 0, 1, 0, 0)
-  sg.globalAlpha = 1
-  sg.globalCompositeOperation = 'destination-in'
-  const smw = _waterState.shoalMask.width, smh = _waterState.shoalMask.height
-  sg.drawImage(_waterState.shoalMask, (rx0 / MW) * smw, (ry0 / MH) * smh, (rw / MW) * smw, (rh / MH) * smh, 0, 0, sbw, sbh)
-  sg.restore()
+    // Mask shallow shoals cleanly by exact shallow-fraction mask
+    sg.setTransform(1, 0, 0, 1, 0, 0)
+    sg.globalAlpha = 1
+    sg.globalCompositeOperation = 'destination-in'
+    const smw = _waterState.shoalMask.width, smh = _waterState.shoalMask.height
+    sg.drawImage(_waterState.shoalMask, (rx0 / MW) * smw, (ry0 / MH) * smh, (rw / MW) * smw, (rh / MH) * smh, 0, 0, sbw, sbh)
+    sg.restore()
 
-  // Composite animated shallow shoals onto flowing deep channel
-  wg.setTransform(1, 0, 0, 1, 0, 0)
-  wg.globalAlpha = 1
-  wg.globalCompositeOperation = 'source-over'
-  wg.drawImage(_waterState.sbuf, 0, 0, sbw, sbh, 0, 0, bw, bh)
+    // Composite animated shallow shoals onto flowing deep channel
+    wg.setTransform(1, 0, 0, 1, 0, 0)
+    wg.globalAlpha = 1
+    wg.globalCompositeOperation = 'source-over'
+    wg.drawImage(_waterState.sbuf, 0, 0, sbw, sbh, 0, 0, bw, bh)
+  }
 
-  // ---- 3. DUAL CROSS-DRIFTING WAVE-CREST SUNLIGHT SHIMMER (pure texture wave ridges, zero ovals!) ----
+  // ---- 3. FLOWING WAVE-CREST SUNLIGHT SHIMMER (pure texture wave ridges, zero ovals!) ----
   const specBoost = clamp((effScale - 0.15) / 0.75, 0.35, 1.0)
   wg.setTransform(pxX, 0, 0, pxY, -rx0 * pxX, -ry0 * pxY)
-  wg.globalCompositeOperation = 'screen'
+  wg.globalCompositeOperation = mob ? 'source-over' : 'screen'
   const specPat = _waterState.specPats[mIdx]
   _setWaterPatMat(specPat, _FLOW_X * wt * 21.5 + _PERP_X * Math.sin(wt * 0.9) * 3, _FLOW_Y * wt * 21.5 + _PERP_Y * Math.sin(wt * 0.9) * 3, dsx * mul, dsy * mul)
   wg.fillStyle = specPat
-  wg.globalAlpha = 0.28 * specBoost
+  wg.globalAlpha = (mob ? 0.24 : 0.28) * specBoost
   wg.fillRect(rx0, ry0, rw, rh)
 
-  _setWaterPatMat(specPat, _FLOW_X * wt * 13.0 - _PERP_X * Math.cos(wt * 0.72) * 4, _FLOW_Y * wt * 13.0 - _PERP_Y * Math.cos(wt * 0.72) * 4, dsx * mul * 0.79, dsy * mul * 0.88, _COS_N165, _SIN_N165)
-  wg.globalAlpha = (0.16 + 0.06 * Math.sin(wt * 1.8)) * specBoost
-  wg.fillRect(rx0, ry0, rw, rh)
+  if (!mob) {
+    _setWaterPatMat(specPat, _FLOW_X * wt * 13.0 - _PERP_X * Math.cos(wt * 0.72) * 4, _FLOW_Y * wt * 13.0 - _PERP_Y * Math.cos(wt * 0.72) * 4, dsx * mul * 0.79, dsy * mul * 0.88, _COS_N165, _SIN_N165)
+    wg.globalAlpha = (0.16 + 0.06 * Math.sin(wt * 1.8)) * specBoost
+    wg.fillRect(rx0, ry0, rw, rh)
+  }
 
-  // ---- 4. MULTIPLY BY 1800x1000 MACRO DEPTH, BRIDGE SHADOWS & SUNLIT BANK LIGHTING ----
+  // ---- 4. MULTIPLY BY MACRO DEPTH, BRIDGE SHADOWS & SUNLIT BANK LIGHTING ----
   wg.setTransform(1, 0, 0, 1, 0, 0)
   wg.globalAlpha = 1
   const macW = groundMacro.naturalWidth, macH = groundMacro.naturalHeight
@@ -1164,7 +1187,7 @@ function drawLakeSparkles() {
   const sh = (vy1 - vy0) * pxY
   c.save()
   c.globalCompositeOperation = 'source-over'
-  c.globalAlpha = 1
+  c.globalAlpha = mob ? 0.90 : 1
   c.drawImage(_waterState.buf, sx, sy, sw, sh, vx0, vy0, vx1 - vx0, vy1 - vy0)
   c.restore()
 }

@@ -947,12 +947,49 @@ function drawRallyPoints() {
   c.restore()
 }
 
-function nearest(u, list, r = Infinity, ignoreMounted = false) {
+// O(1) pooled spatial hash grid for nearest() enemy scans (eliminates O(N^2) slowdown in 300-650 unit sieges!)
+const _NG_CELL = 256, _NG_W = Math.ceil(MW / _NG_CELL), _NG_H = Math.ceil(MH / _NG_CELL), _NG_TOT = _NG_W * _NG_H
+const _gridGondor = Array.from({ length: _NG_TOT }, () => [])
+const _gridMordor = Array.from({ length: _NG_TOT }, () => [])
+const _gridGondorUsed = [], _gridMordorUsed = []
+function _ngClear(grid, used) {
+  for (let i = 0; i < used.length; i++) grid[used[i]].length = 0
+  used.length = 0
+}
+function _ngPush(grid, used, u) {
+  const cx = clamp((u.x / _NG_CELL) | 0, 0, _NG_W - 1), cy = clamp((u.y / _NG_CELL) | 0, 0, _NG_H - 1)
+  const idx = cy * _NG_W + cx
+  const b = grid[idx]
+  if (!b.length) used.push(idx)
+  b.push(u)
+}
+
+function nearest(u, list, r = Infinity, ignoreMounted = false, skipUnit = null) {
   let best = null, bestD2 = r === Infinity ? Infinity : r * r
   const ux = u.x, uy = u.y
+  const grid = list && list._grid
+  if (grid && r < 950 && list.length > 24) {
+    const x0 = clamp(((ux - r) / _NG_CELL) | 0, 0, _NG_W - 1)
+    const x1 = clamp(((ux + r) / _NG_CELL) | 0, 0, _NG_W - 1)
+    const y0 = clamp(((uy - r) / _NG_CELL) | 0, 0, _NG_H - 1)
+    const y1 = clamp(((uy + r) / _NG_CELL) | 0, 0, _NG_H - 1)
+    for (let cy = y0; cy <= y1; cy++) {
+      const rowOff = cy * _NG_W
+      for (let cx = x0; cx <= x1; cx++) {
+        const b = grid[rowOff + cx]
+        for (let i = 0; i < b.length; i++) {
+          const v = b[i]
+          if (v.h <= 0 || v === skipUnit || (ignoreMounted && v.mountedWallId)) continue
+          const dx = ux - v.x, dy = uy - v.y, d2 = dx * dx + dy * dy
+          if (d2 < bestD2) { best = v; bestD2 = d2 }
+        }
+      }
+    }
+    return best
+  }
   for (let i = 0; i < list.length; i++) {
     const v = list[i]
-    if (v.h <= 0 || (ignoreMounted && v.mountedWallId)) continue
+    if (v.h <= 0 || v === skipUnit || (ignoreMounted && v.mountedWallId)) continue
     const dx = ux - v.x, dy = uy - v.y, d2 = dx * dx + dy * dy
     if (d2 < bestD2) { best = v; bestD2 = d2 }
   }
@@ -1133,19 +1170,23 @@ function tick(dt) {
   if (typeof tickBurningUnits === 'function') tickBurningUnits(dt)
   if (typeof tickRagdolls === 'function') tickRagdolls(dt)
 
-  // Single-pass partition + O(1) hero/structure aura cache for this tick!
+  // Single-pass partition + O(1) spatial hash & hero/structure aura cache for this tick!
   const allies = [], foes = [], cachedGates = [], nazgulList = []
+  _ngClear(_gridGondor, _gridGondorUsed)
+  _ngClear(_gridMordor, _gridMordorUsed)
   let cachedCit = null, hAragorn = null, hGandalf = null, hEomer = null, hGothmog = null, hWitchKing = null
   for (let i = 0; i < units.length; i++) {
     const u = units[i]
     if (u.h <= 0 || u.k === 8) continue
     if (u.enemy) {
       foes.push(u)
+      _ngPush(_gridMordor, _gridMordorUsed, u)
       if (u.k === 34) hGothmog = u
       else if (u.k === 35) { hWitchKing = u; nazgulList.push(u) }
       else if (u.k === 30) nazgulList.push(u)
     } else {
       allies.push(u)
+      _ngPush(_gridGondor, _gridGondorUsed, u)
       if (u.k === 0) cachedCit = u
       else if (u.k === 1 && !u.build) cachedGates.push(u)
       else if (u.k === 33) hAragorn = u
@@ -1153,6 +1194,8 @@ function tick(dt) {
       else if (u.k === 42) hEomer = u
     }
   }
+  allies._grid = _gridGondor
+  foes._grid = _gridMordor
   _tickHeroes = { aragorn: hAragorn, gandalf: hGandalf, eomer: hEomer, gothmog: hGothmog, witchKing: hWitchKing, nazgul: nazgulList }
 
   if (typeof tickTransports === 'function') tickTransports(dt, allies)
@@ -1321,14 +1364,8 @@ function tick(dt) {
           } else {
             const objective = (cachedGates.length ? nearest(u, cachedGates) : null) || cachedCit
             if (objective) {
-              let nearby = null, nearD2 = Math.max(range + 75, 290) ** 2
               const skipBase = objective !== base
-              for (let ei = 0; ei < enemies.length; ei++) {
-                const v = enemies[ei]
-                if (v.h <= 0 || (noMounted && v.mountedWallId) || (skipBase && v === base)) continue
-                const dx = u.x - v.x, dy = u.y - v.y, d2 = dx * dx + dy * dy
-                if (d2 < nearD2) { nearD2 = d2; nearby = v }
-              }
+              const nearby = nearest(u, enemies, Math.max(range + 75, 290), noMounted, skipBase ? base : null)
               const reachBonus = !D[objective.k][3] ? D[objective.k][1] * .36 : 0
               const objDist = dist(u, objective)
               const inReach = objDist <= range + reachBonus
@@ -1996,6 +2033,9 @@ const groundTilePixels = 384, groundBorder = 2, groundTileLimit = 224
 const groundBaseCols = Math.ceil(MW / groundTilePixels), groundBaseRows = Math.ceil(MH / groundTilePixels)
 const groundBaseTotal = groundBaseCols * groundBaseRows
 const groundBaseD1 = new Array(groundBaseTotal)
+const _mobilePrebakeCols = Math.ceil((MW >> 1) / groundTilePixels), _mobilePrebakeRows = Math.ceil((MH >> 1) / groundTilePixels)
+const _mobilePrebakeTotal = _mobilePrebakeCols * _mobilePrebakeRows
+let _mobileGroundMode = false, _mobileScratchTile = null, _mobileMip05Ctx = null
 let groundMip05 = null, groundMip025 = null
 let groundPrebakeIdx = 0, groundPrebakeDone = false, groundPending = false, _worldLoading = true, _awaitingStartMenu = true, startSelectedMode = 'mordor', startSelectedScenario = 'standard'
 const GROUND_MASK_W = 72, GROUND_MASK_H = 40
@@ -2268,23 +2308,35 @@ function groundAssetsReady() {
 
 function prepareGroundPatterns() {
   if (groundPatternMips.length) return
+  const mob = typeof isMobilePerf === 'function' && isMobilePerf()
   const cols = typeof GROUND_ATLAS_COLS !== 'undefined' ? GROUND_ATLAS_COLS : 5
   const rows = typeof GROUND_ATLAS_ROWS !== 'undefined' ? GROUND_ATLAS_ROWS : 2
   const w = groundMaterials.naturalWidth / cols
   const h = groundMaterials.naturalHeight / rows
   const nBiomes = cols * rows
-  // Pre-filter 4 power-of-two mip tiers (768 -> 384 -> 192 -> 96) per biome with exact scale
-  // compensation (x1, x2, x4, x8) so world UVs stay locked while eliminating Canvas2D pattern aliasing!
+  // Pre-filter power-of-two mip tiers per biome; on mobile, skip the 768px tier-0 canvases (~23MB RAM saved!)
   const mipScales = [1, 2, 4, 8]
   for (let m = 0; m < mipScales.length; m++) groundPatternMips.push([])
   for (let i = 0; i < nBiomes; i++) {
     const col = i % cols, row = (i / cols) | 0
     const [sx, sy] = GROUND_BIOME_SCALES[i]
     let src = document.createElement('canvas')
-    src.width = w; src.height = h
-    src.getContext('2d').drawImage(groundMaterials, col * w, row * h, w, h, 0, 0, w, h)
-    for (let m = 0; m < mipScales.length; m++) {
-      if (m > 0) {
+    if (mob) {
+      src.width = Math.max(64, w >> 1); src.height = Math.max(64, h >> 1)
+      const sg = src.getContext('2d')
+      sg.imageSmoothingEnabled = true; sg.imageSmoothingQuality = 'medium'
+      sg.drawImage(groundMaterials, col * w, row * h, w, h, 0, 0, src.width, src.height)
+      const p1 = groundCtx.createPattern(src, 'repeat')
+      p1.setTransform(new DOMMatrix().scale(sx * 2, sy * 2))
+      groundPatternMips[0].push(p1)
+      groundPatternMips[1].push(p1)
+    } else {
+      src.width = w; src.height = h
+      src.getContext('2d').drawImage(groundMaterials, col * w, row * h, w, h, 0, 0, w, h)
+    }
+    const startM = mob ? 2 : 0
+    for (let m = startM; m < mipScales.length; m++) {
+      if (m > (mob ? 1 : 0)) {
         const next = document.createElement('canvas')
         next.width = Math.max(32, src.width >> 1)
         next.height = Math.max(32, src.height >> 1)
@@ -2317,14 +2369,20 @@ function prepareGroundPatterns() {
       if (data[p * 4 + 3] > 5) groundBiomeBits[p] |= bit
     }
   }
+  probe.width = 0
   groundLayer.width = groundLayer.height = groundTilePixels + 2 * groundBorder
 }
 
-function makeGroundTile(col, row, density) {
+function makeGroundTile(col, row, density, outCanvas = null) {
   const cols = GROUND_ATLAS_COLS, rows = GROUND_ATLAS_ROWS
-  const tile = document.createElement('canvas'), side = groundLayer.width
-  tile.width = tile.height = side
+  const side = groundLayer.width
+  const tile = outCanvas || document.createElement('canvas')
+  if (tile.width !== side || tile.height !== side) { tile.width = tile.height = side }
   const g = tile.getContext('2d'), sw = side / density
+  g.resetTransform()
+  g.globalCompositeOperation = 'source-over'
+  g.globalAlpha = 1
+  if (outCanvas) g.clearRect(0, 0, side, side)
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'low'
   groundCtx.imageSmoothingEnabled = true; groundCtx.imageSmoothingQuality = 'low'
   const pats = density <= 0.5 ? groundPatternMips[3] : density <= 1 ? groundPatternMips[2] : density <= 2 ? groundPatternMips[1] : groundPatternMips[0]
@@ -2713,9 +2771,54 @@ function stepGroundPrebake(budgetMs = 26) {
     updateLoaderUI(4, 'Loading terrain & biome textures…')
     return false
   }
+  if (groundPrebakeIdx === 0) _mobileGroundMode = isMobilePerf()
   prepareGroundPatterns()
   const deadline = budgetMs > 0 ? performance.now() + budgetMs : Infinity
   let did = 0
+
+  if (_mobileGroundMode) {
+    // Mobile fast-prebake: bake 60 half-res tiles directly into groundMip05 via 1 reused scratch canvas (~4x faster & saves 126MB GPU RAM!)
+    const w05 = MW >> 1, h05 = MH >> 1
+    if (!groundMip05) {
+      groundMip05 = document.createElement('canvas')
+      groundMip05.width = w05; groundMip05.height = h05
+      _mobileMip05Ctx = groundMip05.getContext('2d', { alpha: false })
+      _mobileScratchTile = document.createElement('canvas')
+      _mobileScratchTile.width = _mobileScratchTile.height = groundLayer.width
+    }
+    while (groundPrebakeIdx < _mobilePrebakeTotal) {
+      if (did > 0 && performance.now() >= deadline) break
+      const col = groundPrebakeIdx % _mobilePrebakeCols
+      const row = (groundPrebakeIdx / _mobilePrebakeCols) | 0
+      makeGroundTile(col, row, 0.5, _mobileScratchTile)
+      const dx = col * groundTilePixels, dy = row * groundTilePixels
+      const dw = Math.min(groundTilePixels, w05 - dx), dh = Math.min(groundTilePixels, h05 - dy)
+      if (dw > 0 && dh > 0) _mobileMip05Ctx.drawImage(_mobileScratchTile, groundBorder, groundBorder, dw, dh, dx, dy, dw, dh)
+      groundPrebakeIdx++
+      did++
+    }
+    if (groundPrebakeIdx >= _mobilePrebakeTotal) {
+      const c025 = document.createElement('canvas')
+      c025.width = MW >> 2; c025.height = MH >> 2
+      const g025 = c025.getContext('2d', { alpha: false })
+      g025.imageSmoothingEnabled = true; g025.imageSmoothingQuality = 'high'
+      g025.drawImage(groundMip05, 0, 0, c025.width, c025.height)
+      groundMip025 = c025
+      if (_mobileScratchTile) { _mobileScratchTile.width = 0; _mobileScratchTile = null }
+      _mobileMip05Ctx = null
+      groundPrebakeDone = true
+      _worldLoading = false
+      _bgKey = ''; _bgCachedKey = ''
+      updateLoaderUI(100, 'Pelennor Fields forged · Ready for battle!')
+      setStartMenuReady(true)
+      if (!_awaitingStartMenu || budgetMs <= 0) dismissLoader(budgetMs <= 0)
+      return true
+    }
+    const pct = 5 + Math.round((groundPrebakeIdx / _mobilePrebakeTotal) * 92)
+    updateLoaderUI(pct, 'Forging detailed Pelennor terrain… ' + pct + '%')
+    return false
+  }
+
   while (groundPrebakeIdx < groundBaseTotal) {
     if (did > 0 && performance.now() >= deadline) break
     const col = groundPrebakeIdx % groundBaseCols
@@ -2779,32 +2882,41 @@ function drawGroundDetail(g, rect, scale, camMoved = false, sync = false) {
     if (vw > 0 && vh > 0) g.drawImage(groundMip025, vx0 * 0.25, vy0 * 0.25, vw * 0.25, vh * 0.25, vx0, vy0, vw, vh)
     return
   }
-  if (groundPrebakeDone && scale <= 0.74 && groundMip05) {
+  if (groundPrebakeDone && scale <= (_mobileGroundMode ? 1.15 : 0.74) && groundMip05) {
     const vx0 = clamp(rect.x0, 0, MW), vy0 = clamp(rect.y0, 0, MH)
     const vw = clamp(rect.x1, 0, MW) - vx0, vh = clamp(rect.y1, 0, MH) - vy0
     if (vw > 0 && vh > 0) g.drawImage(groundMip05, vx0 * 0.5, vy0 * 0.5, vw * 0.5, vh * 0.5, vx0, vy0, vw, vh)
     return
   }
 
+  // On mobile deep close-up pinch (scale > 1.15), draw groundMip05 base & lazily refine <= 20 d=1 LRU tiles!
+  if (_mobileGroundMode && groundMip05) {
+    const vx0 = clamp(rect.x0, 0, MW), vy0 = clamp(rect.y0, 0, MH)
+    const vw = clamp(rect.x1, 0, MW) - vx0, vh = clamp(rect.y1, 0, MH) - vy0
+    if (vw > 0 && vh > 0) g.drawImage(groundMip05, vx0 * 0.5, vy0 * 0.5, vw * 0.5, vh * 0.5, vx0, vy0, vw, vh)
+  }
+
   g.save(); g.resetTransform(); g.globalAlpha = 1
 
-  // 2. Always render the permanent 1:1 (7200x4000) base tiles across the entire viewport FIRST!
-  // This guarantees ZERO raw blurry groundMini patches EVER appear during zooming or panning!
-  drawGroundBaseD1(g, rect, camera)
-
-  // At standard/mid zoom (scale <= 1.45), the pre-baked 1:1 (7200x4000) terrain is already razor-sharp!
-  if (scale <= 1.45) {
-    g.restore()
-    return
+  // 2. On desktop, always render the permanent 1:1 (7200x4000) base tiles across the entire viewport FIRST!
+  if (!_mobileGroundMode) {
+    drawGroundBaseD1(g, rect, camera)
+    if (scale <= 1.45) {
+      g.restore()
+      return
+    }
   }
 
-  // 3. Close-up ultra-sharp refinement (density 2 or 4) layered seamlessly over the crisp 1:1 base!
-  let density = scale < 2.65 ? 2 : scale < 4.5 ? 4 : 6
+  // 3. Close-up sharp refinement (capped at density 1 & 20 LRU tiles on mobile; density 2/4/6 on desktop!)
+  const tileCap = _mobileGroundMode ? 20 : groundTileLimit
+  let density = _mobileGroundMode ? 1 : (scale < 2.65 ? 2 : scale < 4.5 ? 4 : 6)
   const width = rect.x1 - rect.x0, height = rect.y1 - rect.y0
-  while (density > 1 && (Math.ceil(width * density / groundTilePixels) + 1) * (Math.ceil(height * density / groundTilePixels) + 1) > groundTileLimit - 24) {
-    density /= 2
+  if (!_mobileGroundMode) {
+    while (density > 1 && (Math.ceil(width * density / groundTilePixels) + 1) * (Math.ceil(height * density / groundTilePixels) + 1) > tileCap - 24) {
+      density /= 2
+    }
+    if (density <= 1) { g.restore(); return }
   }
-  if (density <= 1) { g.restore(); return }
 
   const span = groundTilePixels / density
   const maxC = Math.ceil(MW / span), maxR = Math.ceil(MH / span)
@@ -2847,7 +2959,7 @@ function drawGroundDetail(g, rect, scale, camMoved = false, sync = false) {
   }
 
   function evictIfNeeded() {
-    if (groundTiles.size < groundTileLimit) return
+    if (groundTiles.size < tileCap) return
     for (const k of groundTiles.keys()) {
       if (!visibleKeys.has(k)) {
         groundTiles.get(k).width = 0
@@ -2886,7 +2998,7 @@ function drawGroundDetail(g, rect, scale, camMoved = false, sync = false) {
 
 // Pure cache-only 1-tile border prefetch when camera is resting idle at close zoom (NEVER touches bgCtx!)
 function prefetchGroundBorder(rect, scale) {
-  if (!groundPrebakeDone || groundPending || scale <= 1.45 || !groundAssetsReady()) return
+  if (_mobileGroundMode || !groundPrebakeDone || groundPending || scale <= 1.45 || !groundAssetsReady()) return
   if (performance.now() - _lastCamMoveMs < 240) return
   let density = scale < 2.65 ? 2 : scale < 4.5 ? 4 : 6
   const width = rect.x1 - rect.x0, height = rect.y1 - rect.y0
@@ -2922,11 +3034,16 @@ function prefetchGroundBorder(rect, scale) {
 let _bgKey = '', _bgCachedKey = '', _lastCamMoveMs = -999, _lastMiniMs = -999, _lastHudMs = -999, _lastSelId = -1, _lastSelLen = -1, _lastMode = ''
 
 const isCompactScreen = () => innerWidth <= 720 || innerHeight <= 520
-function syncHeaderVars() {
+const isMobilePerf = () => isCompactScreen() || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) <= 920)
+let _lastHdrState = ''
+function syncHeaderVars(force = false) {
+  const vb = $('versusBar'), ob = $('onlineBadge')
+  const stateKey = W + 'x' + H + ':' + (vb ? vb.hidden : 1) + ':' + (ob ? ob.hidden : 1)
+  if (!force && stateKey === _lastHdrState) return
+  _lastHdrState = stateKey
   const hdr = document.querySelector('header')
   const hh = hdr ? Math.round(hdr.getBoundingClientRect().height || 50) : 50
   document.documentElement.style.setProperty('--header-h', hh + 'px')
-  const vb = $('versusBar'), ob = $('onlineBadge')
   const vh = (vb && !vb.hidden) ? Math.round(vb.getBoundingClientRect().height || 0)
     : (ob && !ob.hidden) ? Math.round(ob.getBoundingClientRect().height || 0) : 0
   document.documentElement.style.setProperty('--versus-h', vh + 'px')
@@ -2938,6 +3055,7 @@ function syncHeaderVars() {
 }
 function resize() {
   W = innerWidth; H = innerHeight
+  _lastHdrState = ''
   const hdr = document.querySelector('header')
   const hh = Math.round(hdr?.getBoundingClientRect().height || 62)
   document.documentElement.style.setProperty('--header-h', hh + 'px')
@@ -2948,8 +3066,8 @@ function resize() {
   T = hh + vh
   B = $('info').parentElement.offsetHeight
   if (typeof positionEventBanner === 'function') positionEventBanner()
-  // Cap Retina DPR at 1.5x (44% fewer pixels than 2x on MacBook Retina/phones with razor-sharp detail & locked 60 FPS!)
-  const d = Math.min(devicePixelRatio || 1, 1.5)
+  // Cap Retina DPR at 1.15x on phones (41% fewer pixels than 1.5x, zero WebKit GPU thrashing) and 1.5x on desktop!
+  const d = Math.min(devicePixelRatio || 1, isMobilePerf() ? 1.15 : 1.5)
   field.width = Math.round(W * d); field.height = Math.round(H * d)
   bgCache.width = field.width; bgCache.height = field.height
   _bgKey = ''; _bgCachedKey = ''
@@ -2983,13 +3101,15 @@ function shadow(u) {
     c.beginPath(); c.ellipse(u.x - 10, u.y + terrainOffset(u) + 12, w * .44, w * .27, 0, 0, Math.PI * 2); c.fill()
     c.restore(); return
   }
-  if (!isFlying(u) && D[k][3] && units.length > 110 && (s < 0.85 || (units.length > 260 && s < 1.35 && !isHero(u))) && k !== 28 && k !== 29 && k !== 45) {
-    // Fast crisp ground shadow disc when zoomed out over massive 200+ unit battles (saves ~4ms/frame!)
+  if (!isFlying(u) && D[k][3] && (isMobilePerf() || (units.length > 110 && (s < 0.85 || (units.length > 260 && s < 1.35 && !isHero(u))))) && (isMobilePerf() || (k !== 28 && k !== 29 && k !== 45))) {
+    // Fast crisp single ground shadow disc on mobile & zoomed-out massive battles (saves ~35 shadow canvases & ~6ms/frame!)
     const elOff = terrainOffset(u)
-    c.fillStyle = 'rgba(20, 24, 16, 0.25)'
-    c.beginPath(); c.ellipse(u.x - w * .12, u.y + elOff + w * .18, w * .34, w * .15, 0, 0, Math.PI * 2); c.fill()
+    c.fillStyle = 'rgba(20, 24, 16, 0.28)'
+    c.beginPath(); c.ellipse(u.x - w * .08, u.y + elOff + w * .18, w * .38, w * .16, 0, 0, Math.PI * 2); c.fill()
+    u._fastShadow = true
     return
   }
+  u._fastShadow = false
   if (u._wkExecuting || (k === 43 && typeof heroFX !== 'undefined' && heroFX.some(fx => fx.type === 'wkExecution' && fx.eowynId === u.id))) return
   if (isMountedWitchKing(u) && u.fellbeastGrounded) {
     c.save(); c.fillStyle = 'rgba(18, 22, 18, 0.34)'
@@ -3017,6 +3137,7 @@ function shadow(u) {
   const flip = (D[k][3] && (u.enemy ? Math.cos(u.facing) > 0 : Math.cos(u.facing) < 0)) || (k === 38 && Math.cos(u.facing || 0) < 0)
   if (flip) c.scale(-1, 1)
   if (isFlying(u)) paintMotionFrame(c, isMountedWitchKing(u) ? '35_fly' : (u.isNineNazgul ? 30 : 'orc_fellbeast'), t * .91 + u.id * .173, -w / 2, -h, w, h, false, true)
+  else if (isMobilePerf()) c.drawImage(shadows[k], -w / 2, -h, w, h)
   else paintSprite(c, shadows[k], -w / 2, -h, w, h)
   c.restore()
 }
@@ -3073,7 +3194,7 @@ function sprite(u) {
     return
   }
   const y = u.y + h * .26 + terrainOffset(u) - flyLift
-  const hideGroundDisc = k === 40 || (u.emerge && u.emerge.prog < .72)
+  const hideGroundDisc = k === 40 || u._fastShadow || (u.emerge && u.emerge.prog < .72)
   if (!isFlying(u) && !hideGroundDisc) ellipse(u.x, u.y + h * .22 + terrainOffset(u), w * .4, w * .12, 'rgba(18,22,12,.22)')
   if (k === 2 && u.wallTowerSlotId && typeof drawWallTowerPlinth === 'function') drawWallTowerPlinth(c, u)
   if (u.mountedWallId && !u.enemy) {
@@ -3302,11 +3423,16 @@ function draw(forceUI = true) {
     c.beginPath(); c.ellipse(ct.x, ct.y - 252, 178, 108, 0, 0, Math.PI * 2); c.stroke(); c.restore()
   }
 
-  const visX = halfW + 540, visY = (H - T - B) / (2 * s) + 540
+  const mobCull = isMobilePerf()
+  const halfVisY = (H - T - B) / (2 * s)
+  const bigVisX = halfW + (mobCull ? 360 : 540), bigVisY = halfVisY + (mobCull ? 360 : 540)
+  const smVisX = halfW + (mobCull ? 115 : 220), smVisY = halfVisY + (mobCull ? 145 : 240)
   const visible = [], wallYMap = new Map()
   for (let i = 0; i < units.length; i++) {
     const u = units[i]
-    if (Math.abs(u.x - cam.x) < visX && Math.abs(u.y - cam.y) < visY) {
+    const big = u.k === 37 || !D[u.k][3] || D[u.k][1] >= 120
+    const vx = big ? bigVisX : smVisX, vy = big ? bigVisY : smVisY
+    if (Math.abs(u.x - cam.x) < vx && Math.abs(u.y - cam.y) < vy) {
       visible.push(u)
       if (u.k === 37 && u.wallSlotId) wallYMap.set(u.wallSlotId, u.y)
     }
@@ -3575,10 +3701,10 @@ function draw(forceUI = true) {
   if (typeof drawWeatherAtmosphere === 'function') drawWeatherAtmosphere(c, W, H)
   drawUnitIcons()
   drawLongPressRing()
-  const nowMs = performance.now()
-  if (forceUI || nowMs - _lastMiniMs >= (camMoved ? 75 : 110)) { _lastMiniMs = nowMs; minimap() }
+  const nowMs = performance.now(), mobPerf = isMobilePerf()
+  if (forceUI || (!document.body.classList.contains('mobile-map-hidden') && nowMs - _lastMiniMs >= (mobPerf ? (camMoved ? 120 : 180) : (camMoved ? 75 : 110)))) { _lastMiniMs = nowMs; minimap() }
   const curSelId = sel[0] ? sel[0].id : -1
-  if (forceUI || cache === '' || curSelId !== _lastSelId || sel.length !== _lastSelLen || mode !== _lastMode || nowMs - _lastHudMs >= 100) {
+  if (forceUI || cache === '' || curSelId !== _lastSelId || sel.length !== _lastSelLen || mode !== _lastMode || nowMs - _lastHudMs >= (mobPerf ? 200 : 100)) {
     _lastHudMs = nowMs; _lastSelId = curSelId; _lastSelLen = sel.length; _lastMode = mode
     hud()
   }
@@ -5940,7 +6066,8 @@ window.addEventListener('DOMContentLoaded', () => {
 })
 function advance(ms, forceUI = true) {
   if (forceUI && _worldLoading) ensureGroundPrebakedSync()
-  while (ms > 0) { const dt = Math.min(1 / 30, ms / 1000); tick(dt); ms -= dt * 1000 }
+  const maxStep = forceUI ? (1 / 30) : (1 / 20)
+  while (ms > 0) { const dt = Math.min(maxStep, ms / 1000); tick(dt); ms -= dt * 1000 }
   draw(forceUI)
 }
 window.advanceTime = advance

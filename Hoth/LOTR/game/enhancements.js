@@ -447,12 +447,12 @@
       if (state.timeline.length > 180) state.timeline.shift()
     }
 
-    // 2. Attack-Move & Hold/Anti-Siege stance pass (lightweight ~3Hz!)
+    // 2. Attack-Move & Hold/Anti-Siege stance pass (lightweight ~3Hz, O(1) skip for standard units!)
     if ((tickEnhancements._acc = (tickEnhancements._acc || 0) + dt) >= 0.34) {
       tickEnhancements._acc = 0
       for (let i = 0; i < units.length; i++) {
         const u = units[i]
-        if (u.h <= 0 || !D[u.k][3] || isEngineer(u)) continue
+        if (u.h <= 0 || (!u.stance && !u.attackMoveGoal) || !D[u.k][3] || isEngineer(u)) continue
         if (u.stance === 'hold' && u.target && dist(u, u.target) > (D[u.k][4] || 60) + mtRangeBonus(u) + 34) {
           u.target = null; u.goal = null
         } else if (u.stance === 'siege' && (!u.target || !SIEGE_PRIORITY_TYPES.has(u.target.k))) {
@@ -526,8 +526,25 @@
   window.tickEnhancements = tickEnhancements
 
   // ---- 6. BATTLEFIELD WRECKS, VETERANCY PIPS, ANIMATED RALLY PENNANTS & WEATHER ----
+  let _wreckScorchSprite = null
+  function getWreckScorchSprite() {
+    if (_wreckScorchSprite) return _wreckScorchSprite
+    const cv = document.createElement('canvas')
+    cv.width = cv.height = 64
+    const g = cv.getContext('2d')
+    const rg = g.createRadialGradient(32, 32, 3, 32, 32, 32)
+    rg.addColorStop(0, 'rgba(18,14,11,0.92)')
+    rg.addColorStop(0.65, 'rgba(42,30,22,0.52)')
+    rg.addColorStop(1, 'rgba(42,30,22,0)')
+    g.fillStyle = rg
+    g.fillRect(0, 0, 64, 64)
+    _wreckScorchSprite = cv
+    return cv
+  }
+
   function drawBattlefieldWrecks(ctx) {
     if (!state.wrecks.length) return
+    const scorch = getWreckScorchSprite()
     ctx.save()
     let wIdx = 0
     for (let i = 0; i < state.wrecks.length; i++) {
@@ -537,13 +554,8 @@
       state.wrecks[wIdx++] = w
       const fade = age > WRECK_LIFE - 18 ? (WRECK_LIFE - age) / 18 : 1
       ctx.globalAlpha = fade * 0.56
-      // Charred scorch depression beneath fallen giant / siege wreck
-      const rg = ctx.createRadialGradient(w.x, w.y + w.off, w.r * 0.1, w.x, w.y + w.off, w.r)
-      rg.addColorStop(0, 'rgba(18,14,11,0.92)')
-      rg.addColorStop(0.65, 'rgba(42,30,22,0.52)')
-      rg.addColorStop(1, 'rgba(42,30,22,0)')
-      ctx.fillStyle = rg
-      ctx.beginPath(); ctx.ellipse(w.x, w.y + w.off, w.r * 1.15, w.r * 0.56, 0, 0, Math.PI * 2); ctx.fill()
+      // Cached scorch depression sprite (eliminates per-frame createRadialGradient overhead!)
+      ctx.drawImage(scorch, w.x - w.r * 1.15, w.y + w.off - w.r * 0.56, w.r * 2.3, w.r * 1.12)
       // Timber/iron broken beams & dark fallen silhouette
       ctx.save()
       ctx.translate(w.x, w.y + w.off)
