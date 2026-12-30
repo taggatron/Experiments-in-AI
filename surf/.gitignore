@@ -1,0 +1,12 @@
+node_modules/
+.DS_Store
+output/
+*.csv
+*.xlsx
+*.sqlite
+*.sqlite*
+*.jsonl
+db/
+puppeteer_profile/
+.env
+.env.*

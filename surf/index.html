@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a384c">
+<title>Breakwater · Surf study</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--sea:#a2f8e4;--line:1px solid #defffa2c}
+html,body{margin:0;background:#0b4558;color:white;width:100%;height:100%;overflow:hidden;font:14px system-ui,-apple-system,sans-serif}
+canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+#ui{position:absolute;bottom:max(env(safe-area-inset-bottom),20px);left:50%;transform:translateX(-50%);transition:opacity .45s;user-select:none;-webkit-user-select:none}
+#ui.sleep:not(:focus-within):not(:hover){opacity:0;pointer-events:none}
+nav,aside{background:#041d27d9;-webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px);box-shadow:0 6px 34px #002b3033;border:var(--line);padding:6px;display:flex;align-items:center;border-radius:32px}
+button,input,select{font:inherit;color:inherit;accent-color:var(--sea);cursor:pointer}
+button{display:flex;gap:8px;align-items:center;justify-content:center;border:none;background:transparent;font-weight:560;min-width:44px;height:44px;border-radius:32px;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--sea)}
+button:hover,button[aria-expanded=true]{background:#cefff316}
+button[aria-expanded=true]{color:var(--sea)}
+#play{background:var(--sea);color:#05373b;border-radius:50%}
+#play:hover{background:white}
+#camera{padding:0 14px}#camera span{min-width:64px}
+#speed{min-width:59px;font-variant-numeric:tabular-nums}
+#speed,#tune{margin:0 1px}
+svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#camera svg:last-child{width:13px}
+i{display:block;width:1px;height:20px;background:#defffa36}
+aside{position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);width:min(295px,92vw);border-radius:22px;flex-direction:column;align-items:stretch;max-height:calc(100dvh - 108px - env(safe-area-inset-bottom));overflow:auto}
+aside button{border-radius:16px;padding:0 14px;justify-content:space-between}
+aside button[aria-pressed=true]{color:var(--sea);background:#cefff310}
+aside button[aria-pressed=true]:after{content:'✓'}
+#settings{padding:15px 19px 12px}
+label{display:flex;align-items:center;justify-content:space-between;min-height:36px;font-weight:500}
+output{color:var(--sea);font-variant-numeric:tabular-nums}
+input[type=range]{margin:2px 0 11px;width:100%}
+input[type=checkbox]{width:19px;height:19px;margin:0}
+small{font-size:12px;color:#c0d8db;display:block;line-height:1.6;border-top:var(--line);margin-top:12px;padding-top:11px}
+[hidden]{display:none !important}
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(160deg,#165766,#061e2c);letter-spacing:.07em;z-index:4;text-align:center;padding:28px}
+@media(max-width:380px){#camera{padding:0 6px;gap:6px}#camera svg:first-child{display:none}#speed{min-width:49px}#ui{bottom:max(10px,env(safe-area-inset-bottom))}}
+@media(max-height:510px){#ui{bottom:max(8px,env(safe-area-inset-bottom))}nav{padding:3px}nav button{height:37px;min-width:37px}aside button{min-height:38px}}
+</style>
+</head>
+<body>
+<div id="loading" role="status">Preparing the surf…</div>
+<canvas aria-label="Surfing on a tropical beach. Drag to orbit. Pinch or scroll to zoom."></canvas>
+<div id="ui">
+<aside id="views" hidden aria-label="Camera views"></aside>
+<aside id="settings" hidden aria-label="Scene settings">
+<label for="size">Wave height <output id="metres">3.9 m</output></label>
+<input id="size" type="range" min="3.0" max="4.8" step="0.1" value="3.9">
+<label for="mist">Spray <output id="amount">100%</output></label>
+<input id="mist" type="range" min="0" max="150" step="5" value="100">
+<label>Surfer &amp; board <input id="visible" type="checkbox" checked></label>
+<small>Drag to orbit · Pinch or scroll to zoom<br>Double tap to reset the camera</small>
+</aside>
+<nav aria-label="Playback and camera">
+<button id="play" aria-label="Pause"></button>
+<button id="camera" aria-controls="views" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 6.5h3l2-3h8l2 3h3q1.5 0 1.5 1.5v11q0 1.5-1.5 1.5H3q-1.5 0-1.5-1.5V8q0-1.5 1.5-1.5Z"/><circle cx="12" cy="13" r="4.2"/></svg><span>Barrel</span><svg viewBox="0 0 16 16"><path d="m3 10 5-5 5 5"/></svg></button>
+<i></i>
+<button id="speed" aria-label="Change playback speed">1×</button>
+<button id="tune" aria-label="Scene settings" aria-controls="settings" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 7h3m5 0h10m-18 10h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg></button>
+<button id="full" aria-label="Toggle full screen"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
+</nav>
+</div>
+<script>if(!document.querySelector('canvas').getContext('webgl2',{antialias:true,preserveDrawingBuffer:true,powerPreference:'high-performance',alpha:false})){document.querySelector('#loading').textContent='Open this scene in a browser with WebGL 2 enabled.'}</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
