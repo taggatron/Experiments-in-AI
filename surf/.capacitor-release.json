@@ -1,0 +1,16 @@
+{
+  "webDir": "dist",
+  "appBuildFile": "src/version.js",
+  "appBuildPattern": "APP_BUILD\\s*=\\s*(\\d+)",
+  "allowExternalHosts": [],
+  "features": {
+    "firebase": false,
+    "threeJs": true
+  },
+  "assets": {
+    "iosIcon": "ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png",
+    "iosSplash": "ios/App/App/Assets.xcassets/Splash.imageset/splash-2732x2732.png",
+    "playIcon": "store/play-store/icon-512.png",
+    "playFeature": "store/play-store/feature-graphic-1024x500.png"
+  }
+}

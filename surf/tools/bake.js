@@ -87,7 +87,8 @@ export async function exportBeach(model){
  const scene=new THREE.Scene();scene.name='Breakwater';
  const ocean=bakeWater(model,model.wave.surface);
  const camera=model.camera.clone();camera.name='Barrel';
- scene.add(ocean,model.coast.clone(),model.rider.root.clone(),freezeSpray(model),camera);
+ const riderCopy=model.rider.cloneRoot?model.rider.cloneRoot():model.rider.root.clone();
+ scene.add(ocean,model.coast.clone(),riderCopy,freezeSpray(model),camera);
  return exportScene(scene);
 }
 export async function exportWave(model){

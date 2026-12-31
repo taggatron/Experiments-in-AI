@@ -1,36 +1,74 @@
 # Breakwater
 
-Open **Breakwater.html** in a WebGL 2 browser to see the full animation offline. The scene opens at water level. Try **Aerial** to see how the barrel sits relative to the beach, then **In the tube** at half speed to inspect the lip and the rail spray.
+**Breakwater** is a real-time 3D ocean surfing game built for the **Web (PWA)**, **iOS (Apple App Store — iPhone & iPad)**, and **Android (Google Play Store)** from a single source of truth (`src/`).
 
-Drag to orbit, scroll or pinch to change the field of view, and double tap to return to the camera preset. Use the sliders button to change the nominal wave height from 3.0 to 4.8 metres, adjust spray or hide the surfer. The controls fade during playback and return on touch or mouse movement. A keyboard also works. Use Space for playback, the left and right arrow keys for cameras, R to reframe and F for full screen where supported.
+## How to Play
 
-## Files for an app
+1. Choose **Barrel** (hollow pitching reef break with 3×–4× tube scoring) or **Standard** (forgiving spilling beach break) at the top left, then tap **Ride wave** (or press `Enter`).
+2. **Paddle in:** Hold **Paddle** (or `Space`) until the meter passes the white marker.
+3. **Catch & Pop up:** Release, tap **Catch wave**, then tap **Pop up** before the window expires.
+4. **Carve & Thread the Tube:** Hold **Left** (`A` / `←` or touch left half) to carve down the face for bottom-turn speed, and **Right** (`D` / `→` or touch right half) to climb high into the barrel pocket.
+5. **Watch Mode:** Tap **Exit** (`Esc`) to return to free-camera mode with five presets (Barrel, In the tube, Shoreline, Aerial, Surfer), orbit/pinch zoom, wave height (3.0–4.8 m), spray density, slow motion, and offline sound toggle.
 
-| File | Contents |
-| --- | --- |
-| Breakwater.html | One offline document with the renderer, original procedural models, shaders and textures embedded. It can run inside a WebGL 2 enabled web view. |
-| Surfer.glb | Board, fins, leash and articulated rider with a six-second looping **Surf** animation. Fifteen rigid meshes, 13,410 triangles. No external textures or skeleton required. |
-| Barrel.glb | A six-second **Swell** loop for the near section. Fifteen position and normal morph targets, plus the base shape. Includes a baked ocean texture. |
-| Beach.glb | A static composition with a camera, the coast, water, surfer and frozen spray. The ocean texture is baked from the barrel camera. Use a sky background and scene lighting for the rider and land. |
-| Breakwater.jpg | Still from the live renderer. |
-| src, assets, vendor | Editable scene, seamless noise maps and local Three.js r170 modules. The Three.js MIT licence is in vendor. |
+Breakwater runs **100% offline** with zero external network requests, no sign-in wall, and local-only high-score storage.
 
-The separate GLBs are intended for an engine with glTF 2.0 support, including morph animation for the barrel, unlit materials for the baked water, and vertex colours for the athlete. The two animation clips are independent. The live renderer handles contact between rider and wave, moving spray, animated ripples, glints, reflection and the sky. These effects need their own implementation in another engine. The wave GLB uses a forward and reverse cycle so its surface returns smoothly to its initial pose.
+## Web App & PWA Development
 
-## Coordinates and motion
+```bash
+npm install
+npm run dev          # Vite dev server at http://127.0.0.1:4176/
+npm run build        # Production PWA build -> dist/ (with manifest.webmanifest & sw.js)
+npm run preview      # Preview production dist/ locally
+npm run start        # Zero-bundler local static server (node server.mjs)
+npm run build:offline # Rebuild standalone single-file Breakwater.html
+```
 
-One unit is one metre. Y points up, X runs along the wave towards the nose of the board, and Z points towards shore. The origin is near the break. The virtual camera travels with the breaking section. The wave uses connected cubic curves across the water, which let the crest hang above the trough. The changing profile is a visual approximation. It does not solve the Navier–Stokes equations or predict surf conditions.
+## iOS (Apple App Store — iPhone & iPad)
 
-For direct integration, use **src/wave.js** for the cross-section and contact functions. The call `ride(seconds, waveScale)` returns the board's nominal contact coordinates, slope and pitch. The rig from `createRider()` exposes `root` and `update(seconds, compression, turn)`. Compression spans 0 to 1 and turn spans −1 to 1. See **src/main.js** for the board pose and camera. **src/spray.js** samples staggered droplets and mist under gravity, and **src/shaders.js** controls foam coverage, sun, sky and water colour.
+Breakwater uses **Capacitor 9** with Swift Package Manager (`ios/App/CapApp-SPM`), Universal iPhone/iPad deployment (`IPHONEOS_DEPLOYMENT_TARGET = 16.0`), `PrivacyInfo.xcprivacy`, `ITSAppUsesNonExemptEncryption = false`, ProMotion support, and ambient `AVAudioSession`.
 
-## Local development
+```bash
+npm run sync:ios         # Build dist/ and sync into ios/App/App/public
+npm run audit:ios        # Run iOS bundle, PNG, parity, privacy manifest & Swift checks
+npm run build:ios:sim    # Compile & link for iOS Simulator
+npm run build:ios:device # Compile Release arm64 binary for physical iPhone (unsigned dry run)
+npx cap open ios         # Open ios/App/App.xcodeproj in Xcode to select Team & Archive for TestFlight / App Store
+```
 
-Run `node server.mjs` from this folder and open [the local scene](http://127.0.0.1:4176/). Run `node tools/build.js` after editing the modules to refresh the offline document. No network connection or package installation is needed to view or rebuild the scene. The optional texture generator uses Python, NumPy and Pillow.
+Store listing copy and privacy policy HTML live in `store/app-store/`.
 
-For automated capture, add `?pause&clean&time=3.55&view=0` to the viewer URL. Camera numbers run from 0 to 4. Call `window.preview(seconds, cameraNumber)` for a fixed pose or `window.advanceTime(milliseconds)` for deterministic stepping while paused. The preview includes a low-detail mesh and fewer particles for narrow screens.
+## Android (Google Play Store)
 
-The optional export and QA scripts in tools use Node.js with Playwright and Chromium installed. With the local server running, use `node tools/models.js` to regenerate the GLBs, then `node tools/reimport.js` to load and inspect them. Create the output/playwright directory before capturing screenshots. The video script also uses FFmpeg. The recorded film is distributed separately.
+Breakwater targets **Android 15+ (targetSdk 37)** with Edge-to-Edge `WindowInsetsCompat` CSS inset forwarding in `MainActivity.java`, R8 shrinking + Capacitor keep rules (`proguard-rules.pro`), adaptive launcher icons (`mdpi`–`xxxhdpi`), and 16 KB ELF alignment verification.
 
-## Checks and limits
+```bash
+npm run sync:android          # Build dist/ and sync into android/app/src/main/assets/public
+npm run audit:android         # Run Android manifest, theme, ProGuard, asset & parity checks
+npm run build:android:release # Build Release .aab with R8 and verify mapping.txt + 16 KB ELF alignment
+npx cap open android          # Open android/ in Android Studio
+```
 
-The offline document was exercised in Chromium at 390 × 844 and 844 × 390, including view changes, pausing, wave settings, orbit and reset. All three exported GLBs were reloaded and the two animations sampled. These are browser tests. Physical-device frame rate, thermal load, native wrapper behaviour and store submission remain untested. Profile on target handsets before choosing production render resolution and particle counts.
+To sign the release `.aab` for Google Play upload, create a gitignored `android/keystore.properties`:
+
+```properties
+storeFile=/absolute/path/to/upload-keystore.jks
+storePassword=YOUR_STORE_PASSWORD
+keyAlias=YOUR_KEY_ALIAS
+keyPassword=YOUR_KEY_PASSWORD
+```
+
+Store listing copy, privacy policy HTML, `icon-512.png`, and `feature-graphic-1024x500.png` live in `store/play-store/`.
+
+## Verification Suites
+
+```bash
+npm test          # Node unit tests for wave-riding physics & edge cases (tests/game.test.mjs)
+npm run test:e2e  # Playwright E2E suite on dist/ (PWA, zero external requests, 320px/390px/844px/1280px, Barrel & Standard rides)
+npm run test:offline # Playwright verification of standalone Breakwater.html
+npm run audit:all # Full Web + iOS + Android store-readiness compliance audit
+npm run bump:build # Atomic lockstep build number bump across src/version.js, Xcode, and Gradle
+```
+
+## Portable 3D Assets
+
+The original standalone GLB exports (`Surfer.glb`, `Barrel.glb`, `Beach.glb`) and generator scripts (`tools/models.js`, `tools/reimport.js`) remain preserved in the repository.

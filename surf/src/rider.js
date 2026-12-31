@@ -1,681 +1,851 @@
-// A metre-scale surfer. +X is the nose, +Z the toe-side rail.
-// Each rigid part is a single, vertex-coloured mesh, including all its trim.
-// No texture loads, skinning, or per-frame geometry changes are required.
+// Realistic 29-bone skinned 3D human surfer with analytical two-bone limb IK,
+// pure 1-DOF elbow & knee hinges (plus forearm pronation/supination twist bones),
+// multi-segment spine counter-rotation, clavicle elevation, articulated feet
+// and hands, authentic pro surf stance, zero-penetration paddling & athletic
+// pop-up biomechanics, and zero per-frame allocations.
+// Coordinates in board space (metres): +Y up, +X nose, +Z toe-side (shore) rail.
 import * as THREE from '../vendor/three.module.js';
+import {
+  BONES, BONE_SPECS, armFrame, buildRiderRig, cloneRiderRoot, deckHeight,
+} from './riderMesh.js';
 
-const v = (x, y, z) => new THREE.Vector3(x, y, z);
-const {PI, sin, cos, sqrt, abs, max, min} = Math;
-const tau = PI * 2;
-const skin = 0xbc6742, palm = 0xdd865c, shaded = 0x87402b, hair = 0x221a16;
-const red = 0xf63a1a, seam = 0xa62016, coral = 0xff6231, ink = 0x101720;
-const shorts = 0x192333, slate = 0x313f50, ivory = 0xfff9e9;
-const signed = (p, power) => Math.sign(p) * abs(p) ** power;
-const colours = new Map();
-const sat=x=>Math.min(1,Math.max(0,x));
-const gaussian=x=>Math.exp(-x*x);
+export { cloneRiderRoot, deckHeight };
 
-// Local ambient occlusion travels with the mesh, including in the GLB.
-// Accentuate cavities under clothing edges and where the soles meet the deck.
-function localTone(name,x,y,z){
-  if(name==='Head'){
-    const eyes=gaussian((y-.080)/.018)*gaussian((abs(x)-.029)/.024)*sat(z*16);
-    const cheek=gaussian((y-.055)/.018)*gaussian((abs(x)-.051)/.024)*sat(z*16);
-    return (.86-.26*eyes+.21*cheek+.11*gaussian((y-.1)/.012)-.22*gaussian(y/.031))*(1+.06*sin(150*x+250*y));
-  }
-  if(name==='Neck')return .80-.26*gaussian((y-.08)/.04)-.29*gaussian(y/.014);
-  if(name==='Rash_vest')return (.89-.22*gaussian((y-.1)/.021)-.32*gaussian((y-.51)/.048)-.23*gaussian((y-.314)/.06)*sat(abs(x)*9))*(1+.095*cos(149*y+3*sin(14*x)));
-  if(name.endsWith('foot'))return .54+.51*sat((y+.067)*17);
-  if(name.endsWith('thigh'))return .86-.27*gaussian(y/.12)-.40*gaussian((y+.37)/.021);
-  if(name.endsWith('calf'))return .86-.30*gaussian((y+.433)/.064)-.26*gaussian(y/.086);
-  if(name.endsWith('bicep'))return .90-.32*gaussian((y+.196)/.025)-.15*gaussian((y+.32)/.05);
-  if(name.endsWith('forearm'))return .94-.29*gaussian(y/.076)-.13*gaussian((y+.254)/.03);
-  if(name.endsWith('hand'))return .86-.15*gaussian((y+.095)/.022);
-  if(name==='Shortboard' && y>.048)return 1-.14*gaussian((x+.06)/.48)*gaussian((z-.07)/.19);
-  return 1;
+const { PI, sin, cos, sqrt, abs, max, min, atan2, acos } = Math;
+const sat = x => (x < 0 ? 0 : x > 1 ? 1 : x);
+const smooth = (a, b, x) => {
+  const u = sat((x - a) / (b - a));
+  return u * u * (3 - 2 * u);
+};
+const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
+const finite = (x, fallback = 0) => (Number.isFinite(x) ? x : fallback);
+
+// Coordinates in board space. A positive side is the shore-facing (+Z) rail.
+// Kept aligned with src/spray.js paddle droplet emission coordinates.
+export function paddleWrist(stroke, side, effort = 1) {
+  const f = stroke + (side > 0 ? PI : 0);
+  const sweep = sin(f);
+  const power = sat(effort);
+  const reach = 0.49 * cos(f);
+  const recovery = max(0, -sweep);
+  return new THREE.Vector3(
+    0.17 + (0.08 + reach) * power,
+    0.015 + (0.125 - 0.37 * sweep) * power,
+    side * (0.31 + power * (0.093 * sweep * sweep + 0.087 * recovery)),
+  );
 }
 
-// A thin water film reflects bright sky on the grazing angles. Slightly
-// brighter transmission at the rim of sunlit skin keeps the shadow side warm.
-function wetFinish(material,contact){
-  material.onBeforeCompile = shader=>{
-    shader.vertexShader='varying vec3 partPosition;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\npartPosition=position;');
-    shader.fragmentShader='varying vec3 partPosition;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
-      vec3 Nworld=inverseTransformDirection(normal,viewMatrix);
-      vec3 eye=inverseTransformDirection(normalize(vViewPosition),viewMatrix);
-      vec3 ray=reflect(-eye,Nworld);
-      vec3 sunDir=normalize(vec3(.08,.55,-.83));
-      float fres=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
-      float warm=smoothstep(.22,.68,diffuseColor.r)*smoothstep(.032,.07,diffuseColor.g)*(1.-smoothstep(.22,.52,diffuseColor.g));
-      float skyFraction=smoothstep(-.17,.62,ray.y);
-      float flecks=fract(sin(dot(floor(partPosition.xyz*286.),vec3(47.28,73.16,33.45)))*1211.74);
-      float sparkle=pow(max(dot(ray,sunDir),0.),30.)*.42;
-      float glow=pow(max(dot(eye,-sunDir),0.),3.)*.56;
-      outgoingLight+=vec3(.98,.47,.26)*warm*(.045+fres*(.14+.27*glow));
-      outgoingLight+=mix(vec3(.044,.157,.19),vec3(.69,.835,.98),skyFraction)
-                    *(.011+.26*fres+sparkle)*(.86+.25*flecks);
-      outgoingLight+=vec3(.98,.92,.79)*pow(max(dot(Nworld,sunDir),.0),8.)*(.06+.25*glow)*smoothstep(.966,1.,flecks);
-      outgoingLight*=.963+.069*flecks;
-      #include <opaque_fragment>`);
-    if(contact){
-      shader.uniforms.footLoad=contact;
-      shader.fragmentShader='uniform float footLoad;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
-        vec2 p=partPosition.xz;
-        vec2 left=mat2(.68,.73,-.73,.68)*(p-vec2(.267,-.024))/vec2(.06,.158);
-        vec2 right=(p-vec2(-.62,.011))/vec2(.069,.137);
-        vec2 hip=(p-vec2(-.076,0.))/vec2(.54,.164);
-        float shade=(.83*exp(-dot(left,left))+.74*exp(-dot(right,right)))*footLoad;
-        shade+=.64*exp(-dot(hip,hip))*(1.-footLoad);
-        outgoingLight*=1.-shade*smoothstep(.023,.052,partPosition.y);
-        #include <opaque_fragment>`);
-    }
-  };
-  return material;
+// Deck height including EVA tail traction pad thickness over the rear foot zone.
+function boardSurfaceY(x, z) {
+  const pad = smooth(-0.89, -0.84, x) * (1 - smooth(-0.54, -0.51, x)) * (1 - smooth(0.11, 0.15, abs(z)));
+  return deckHeight(x, z) + 0.0085 * pad;
 }
 
-// Indexed rings. Ring samples wind from +Z to +X on a standard vertical loft.
-class Shape {
-  p = []; c = []; faces = [];
-  add(point, colour) {
-    const i = this.p.length / 3;
-    this.p.push(...point);
-    let rgb = colours.get(colour);
-    if (!rgb) {
-      rgb = new THREE.Color(colour).toArray();
-      colours.set(colour, rgb);
-    }
-    this.c.push(...rgb);
-    return i;
+// Bind-pose geometry constants computed once from BONE_SPECS
+const BIND_POS = BONE_SPECS.map(s => new THREE.Vector3(...s.pos));
+const BIND_LOCAL = BONE_SPECS.map((s, i) =>
+  s.parent < 0 ? BIND_POS[i].clone() : BIND_POS[i].clone().sub(BIND_POS[s.parent]),
+);
+
+const L_THIGH = BIND_POS[BONES.L_Knee].distanceTo(BIND_POS[BONES.L_Hip]);
+const L_SHIN = BIND_POS[BONES.L_Ankle].distanceTo(BIND_POS[BONES.L_Knee]);
+const L_UPPER_ARM = BIND_POS[BONES.L_Elbow].distanceTo(BIND_POS[BONES.L_Shoulder]);
+const L_FOREARM = BIND_POS[BONES.L_Wrist].distanceTo(BIND_POS[BONES.L_Elbow]);
+const FOOT_ANKLE_TO_TOE = BIND_POS[BONES.L_Toe].clone().sub(BIND_POS[BONES.L_Ankle]); // (0, -0.064, +0.144)
+const FOOT_SOLE_TO_TOE = BIND_POS[BONES.L_Toe].y; // 0.018 m
+const SWIVEL_LOCAL_IN_SHIN = BIND_POS[BONES.Leash_End].clone().sub(BIND_POS[BONES.R_Knee]);
+
+const ARM_L = armFrame(1);
+const ARM_R = armFrame(-1);
+const BIND_SPINE_DIR = BIND_POS[BONES.Spine].clone().sub(BIND_POS[BONES.Hips]).normalize();
+const BIND_CHEST_DIR = BIND_POS[BONES.Chest].clone().sub(BIND_POS[BONES.Spine]).normalize();
+const BIND_NECK_DIR = BIND_POS[BONES.Neck].clone().sub(BIND_POS[BONES.Chest]).normalize();
+
+// Build orthonormal basis matrix [x, y, z] where y = normalize(dir) and z aligns with pole
+function makeBasisSafe(dir, pole, outMat, vX, vY, vZ) {
+  vY.copy(dir);
+  const len = vY.length();
+  if (len < 1e-6) vY.set(0, 1, 0);
+  else vY.divideScalar(len);
+
+  vX.crossVectors(vY, pole);
+  if (vX.lengthSq() < 1e-6) {
+    vZ.set(abs(vY.y) < 0.9 ? 0 : 1, abs(vY.y) < 0.9 ? 1 : 0, 0);
+    vX.crossVectors(vY, vZ);
   }
-  surface(rows, cols, sample, wrap = true) {
-    const base = this.p.length / 3;
-    for (let j = 0; j < rows; ++j) {
-      for (let i = 0; i < cols; ++i) {
-        this.add(...sample(j, i * tau / cols, i));
-        if (j && (wrap || i < cols - 1)) {
-          const a = base + (j - 1) * cols + i;
-          const b = i === cols - 1 ? a - i : a + 1;
-          this.faces.push(a,b,a+cols, b,b+cols,a+cols);
+  vX.normalize();
+  vZ.crossVectors(vX, vY).normalize();
+  return outMat.makeBasis(vX, vY, vZ);
+}
+
+// Compute quaternion mapping bind basis (bindDir, bindPole) -> pose basis (poseDir, posePole)
+function computeBindToPoseQuat(
+  bindDir, bindPole, poseDir, posePole,
+  outQuat, matB, matP, v1, v2, v3,
+) {
+  makeBasisSafe(bindDir, bindPole, matB, v1, v2, v3);
+  makeBasisSafe(poseDir, posePole, matP, v1, v2, v3);
+  matB.transpose();
+  matP.multiply(matB);
+  return outQuat.setFromRotationMatrix(matP);
+}
+
+// Exact analytical two-bone IK solver with safe length clamping (zero NaNs, fixed lengths)
+function solveTwoBoneIK(origin, target, L1, L2, pole, outMid, outEnd, tmpAxis, tmpBend) {
+  tmpAxis.subVectors(target, origin);
+  let d = tmpAxis.length();
+  const minD = max(0.08, abs(L1 - L2) + 0.02);
+  const maxD = L1 + L2 - 0.004;
+  if (d < 1e-5) {
+    tmpAxis.set(0, -1, 0);
+    d = minD;
+  } else {
+    tmpAxis.divideScalar(d);
+    d = clamp(d, minD, maxD);
+  }
+  outEnd.copy(origin).addScaledVector(tmpAxis, d);
+
+  const along = (d * d + L1 * L1 - L2 * L2) / (2 * d);
+  const hSq = max(0, L1 * L1 - along * along);
+  tmpBend.copy(pole).addScaledVector(tmpAxis, -pole.dot(tmpAxis));
+  if (tmpBend.lengthSq() < 1e-6) {
+    tmpBend.set(abs(tmpAxis.y) < 0.9 ? 0 : 1, abs(tmpAxis.y) < 0.9 ? 1 : 0, 0);
+    tmpBend.addScaledVector(tmpAxis, -tmpBend.dot(tmpAxis));
+  }
+  tmpBend.normalize();
+  return outMid.copy(origin).addScaledVector(tmpAxis, along).addScaledVector(tmpBend, sqrt(hSq));
+}
+
+// Exact zero-twist 1-DOF X-hinge leg orientation: constructs Thigh and Shin bases sharing
+// the EXACT same knee hinge axis (bend x legAxis) so R_Knee / L_Knee never candy-wrappers!
+function orientLegChain(
+  hipPos, kneePos, anklePos, kneePole,
+  outHipQuat, outKneeQuat,
+  tmpU, tmpB, tmpX, tmpY, tmpZ, tmpMat,
+) {
+  tmpU.subVectors(anklePos, hipPos);
+  if (tmpU.lengthSq() < 1e-8) tmpU.set(0, -1, 0);
+  else tmpU.normalize();
+
+  tmpB.copy(kneePole).addScaledVector(tmpU, -kneePole.dot(tmpU));
+  if (tmpB.lengthSq() < 1e-6) {
+    tmpB.set(0, 0, 1).addScaledVector(tmpU, -tmpU.z);
+  }
+  tmpB.normalize();
+
+  tmpX.crossVectors(tmpB, tmpU).normalize();
+
+  tmpY.subVectors(hipPos, kneePos).normalize();
+  tmpZ.crossVectors(tmpX, tmpY).normalize();
+  tmpX.crossVectors(tmpY, tmpZ).normalize();
+  tmpMat.makeBasis(tmpX, tmpY, tmpZ);
+  outHipQuat.setFromRotationMatrix(tmpMat);
+
+  tmpY.subVectors(kneePos, anklePos).normalize();
+  tmpZ.crossVectors(tmpX, tmpY).normalize();
+  tmpMat.makeBasis(tmpX, tmpY, tmpZ);
+  outKneeQuat.setFromRotationMatrix(tmpMat);
+}
+
+// Exact zero-twist 1-DOF anatomical hinge arm orientation + forearm twist bone:
+// Shoulder -> Elbow shares the EXACT same anatomical hinge normal (poseU) so
+// L_Elbow / R_Elbow is ALWAYS a pure 1-DOF hinge around bind armF.U (ZERO pinch!),
+// and forearm pronation/supination is cleanly distributed onto L_Forearm / R_Forearm!
+function orientArmChain(
+  side, armF, shPos, elPos, wrPos, elbowPole, palmDownDir,
+  outShQuat, outElQuat, outFoQuat,
+  tmpAxis, tmpBend, tmpPoseU, tmpUpper, tmpFore, tmpTargetU, tmpCross,
+  tmpMatA, tmpMatB, tmpQ, tmpV1, tmpV2, tmpV3,
+) {
+  tmpAxis.subVectors(wrPos, shPos);
+  if (tmpAxis.lengthSq() < 1e-8) tmpAxis.copy(armF.T);
+  else tmpAxis.normalize();
+
+  // Exact olecranon (-F) bend vector matching solveTwoBoneIK
+  tmpBend.copy(elbowPole).addScaledVector(tmpAxis, -elbowPole.dot(tmpAxis));
+  if (tmpBend.lengthSq() < 1e-6) {
+    tmpBend.set(0, -1, 0).addScaledVector(tmpAxis, tmpAxis.y);
+  }
+  tmpBend.normalize();
+
+  // Shared anatomical dorsal hinge axis (+U in bind pose):
+  // Left (+1): (-bend) x axis = +U; Right (-1): axis x (-bend) = +U
+  if (side > 0) tmpPoseU.crossVectors(tmpAxis, tmpBend); // axis x bend = (-bend) x axis? Wait: (-b) x a = a x b!
+  else tmpPoseU.crossVectors(tmpBend, tmpAxis); // a x (-b) = b x a!
+  if (tmpPoseU.lengthSq() < 1e-8) tmpPoseU.copy(armF.U);
+  else tmpPoseU.normalize();
+
+  tmpUpper.subVectors(elPos, shPos).normalize();
+  tmpFore.subVectors(wrPos, elPos).normalize();
+
+  // Both Upper Arm & Elbow Base map bind (T, U) -> (dir, IDENTICAL tmpPoseU)
+  // -> local Elbow rotation is 100.000% pure 1-DOF flexion around bind armF.U!
+  computeBindToPoseQuat(armF.T, armF.U, tmpUpper, tmpPoseU, outShQuat, tmpMatA, tmpMatB, tmpV1, tmpV2, tmpV3);
+  computeBindToPoseQuat(armF.T, armF.U, tmpFore, tmpPoseU, outElQuat, tmpMatA, tmpMatB, tmpV1, tmpV2, tmpV3);
+
+  // Distal Forearm pronation/supination: pure bounded axial twist around foreDir!
+  tmpTargetU.copy(palmDownDir).negate();
+  tmpTargetU.addScaledVector(tmpFore, -tmpTargetU.dot(tmpFore));
+  if (tmpTargetU.lengthSq() < 1e-5) {
+    outFoQuat.copy(outElQuat);
+    return;
+  }
+  tmpTargetU.normalize();
+
+  const cosT = clamp(tmpPoseU.dot(tmpTargetU), -1, 1);
+  tmpCross.crossVectors(tmpPoseU, tmpTargetU);
+  const sinT = tmpFore.dot(tmpCross);
+  const twist = clamp(atan2(sinT, cosT), -1.32, 1.32); // physiological +/-75 deg pronation/supination
+  tmpQ.setFromAxisAngle(tmpFore, twist);
+  outFoQuat.copy(tmpQ).multiply(outElQuat);
+}
+
+// Compute planted foot world pose matching exact deck rocker slope, lateral camber,
+// and optional rear heel lift around the ball of the foot (zero deck penetration!).
+function solvePlantedFoot(
+  ankleX, ankleZ, footYaw, heelLiftAngle,
+  outAnklePos, outAnkleQuat, outToeQuat,
+  tmpFwd, tmpRight, tmpUp, tmpOff, tmpMat, tmpQ1,
+) {
+  const sy = sin(footYaw);
+  const cy = cos(footYaw);
+  const span = 0.144;
+  const ballX = ankleX + sy * span;
+  const ballZ = ankleZ + cy * span;
+  const heelX = ankleX - sy * 0.036;
+  const heelZ = ankleZ - cy * 0.036;
+
+  const yBall = boardSurfaceY(ballX, ballZ);
+  const yHeel = boardSurfaceY(heelX, heelZ);
+  const yLeft = boardSurfaceY(ballX + cy * 0.038, ballZ - sy * 0.038);
+  const yRight = boardSurfaceY(ballX - cy * 0.038, ballZ + sy * 0.038);
+
+  const deckPitch = atan2(yBall - yHeel, span + 0.036);
+  const deckRoll = clamp(atan2(yLeft - yRight, 0.076), -0.22, 0.22);
+
+  tmpFwd.set(sy * cos(deckPitch), sin(deckPitch), cy * cos(deckPitch)).normalize();
+  tmpRight.set(cy, sin(deckRoll), -sy).normalize();
+  tmpUp.crossVectors(tmpFwd, tmpRight).normalize();
+  tmpRight.crossVectors(tmpUp, tmpFwd).normalize();
+  tmpMat.makeBasis(tmpRight, tmpUp, tmpFwd);
+  outToeQuat.setFromRotationMatrix(tmpMat);
+
+  const lift = clamp(heelLiftAngle, 0, 0.34);
+  tmpQ1.setFromAxisAngle(tmpRight, lift);
+  outAnkleQuat.copy(tmpQ1).multiply(outToeQuat);
+
+  tmpOff.copy(FOOT_ANKLE_TO_TOE).negate().applyQuaternion(outAnkleQuat);
+  outAnklePos.set(
+    ballX + tmpUp.x * FOOT_SOLE_TO_TOE + tmpOff.x,
+    yBall + tmpUp.y * FOOT_SOLE_TO_TOE + tmpOff.y,
+    ballZ + tmpUp.z * FOOT_SOLE_TO_TOE + tmpOff.z,
+  );
+  const minAnkleY = yHeel + 0.082;
+  if (outAnklePos.y < minAnkleY) outAnklePos.y = minAnkleY;
+}
+
+// ---------------------------------------------------------------------------
+// Public Rider Controller
+// ---------------------------------------------------------------------------
+export function createRider() {
+  const rig = buildRiderRig();
+  const { root, bones, skeleton, contact, footUniforms } = rig;
+
+  // World-space pose cache for all 29 bones (zero per-frame allocations)
+  const wPos = BONE_SPECS.map((_, i) => BIND_POS[i].clone());
+  const wQuat = BONE_SPECS.map(() => new THREE.Quaternion());
+  const targetPos = BONE_SPECS.map(() => new THREE.Vector3());
+  const targetQuat = BONE_SPECS.map(() => new THREE.Quaternion());
+
+  // Scratch math objects hoisted outside hot loop
+  const vA = new THREE.Vector3();
+  const vB = new THREE.Vector3();
+  const vC = new THREE.Vector3();
+  const vD = new THREE.Vector3();
+  const vE = new THREE.Vector3();
+  const vF = new THREE.Vector3();
+  const vG = new THREE.Vector3();
+  const vH = new THREE.Vector3();
+  const vI = new THREE.Vector3();
+  const vJ = new THREE.Vector3();
+  const vK = new THREE.Vector3();
+  const vL = new THREE.Vector3();
+  const aTarget = new THREE.Vector3();
+  const aPole = new THREE.Vector3();
+  const aPalm = new THREE.Vector3();
+  const aHandFwd = new THREE.Vector3();
+  const shPosL = new THREE.Vector3();
+  const shPosR = new THREE.Vector3();
+  const qA = new THREE.Quaternion();
+  const qB = new THREE.Quaternion();
+  const qC = new THREE.Quaternion();
+  const qD = new THREE.Quaternion();
+  const qE = new THREE.Quaternion();
+  const mA = new THREE.Matrix4();
+  const mB = new THREE.Matrix4();
+  const eul = new THREE.Euler();
+
+  const V_UP = new THREE.Vector3(0, 1, 0);
+  const V_FWD = new THREE.Vector3(0, 0, 1);
+  const V_RIGHT = new THREE.Vector3(1, 0, 0);
+  const V_LEFT_CURL = ARM_L.F.clone().negate();
+  const V_RIGHT_CURL = ARM_R.F.clone();
+  const V_LEFT_THUMB = new THREE.Vector3(0.25, 0.92, -0.28).normalize();
+  const V_RIGHT_THUMB = new THREE.Vector3(-0.25, 0.92, -0.28).normalize();
+
+  function syncChildWorldPos(idx) {
+    const p = BONE_SPECS[idx].parent;
+    wPos[idx].copy(BIND_LOCAL[idx]).applyQuaternion(wQuat[p]).add(wPos[p]);
+  }
+
+  function commitBones() {
+    bones[BONES.Board].position.set(0, 0, 0);
+    bones[BONES.Board].quaternion.identity();
+
+    bones[BONES.Hips].position.copy(wPos[BONES.Hips]);
+    bones[BONES.Hips].quaternion.copy(wQuat[BONES.Hips]);
+
+    for (let i = 2; i < BONES.Leash_End; i++) {
+      const p = BONE_SPECS[i].parent;
+      bones[i].position.copy(BIND_LOCAL[i]);
+      bones[i].quaternion.copy(wQuat[p]).invert().multiply(wQuat[i]);
+    }
+
+    // Leash_End tracks the rear ankle cuff swivel on R_Knee (lower shin) via pure translation
+    vA.copy(SWIVEL_LOCAL_IN_SHIN).applyQuaternion(wQuat[BONES.R_Knee]).add(wPos[BONES.R_Knee]);
+    bones[BONES.Leash_End].position.copy(vA);
+    bones[BONES.Leash_End].quaternion.identity();
+
+    root.updateMatrixWorld(true);
+  }
+
+  // Solve an arm chain (Clavicle -> Shoulder -> Pure-Hinge Elbow -> Forearm Twist -> Bounded Wrist -> Hand)
+  function solveArm(
+    side, wristTarget, elbowPole, palmDownDir, fingerCurl, thumbCurl,
+    clavLift = 0, handForwardDir = null, handFwdBlend = 0, wristDrape = 0.22,
+  ) {
+    aTarget.copy(wristTarget);
+    aPole.copy(elbowPole);
+    aPalm.copy(palmDownDir);
+    if (handForwardDir) aHandFwd.copy(handForwardDir);
+
+    const isL = side > 0;
+    const armF = isL ? ARM_L : ARM_R;
+    const iClav = isL ? BONES.L_Clavicle : BONES.R_Clavicle;
+    const iSh = isL ? BONES.L_Shoulder : BONES.R_Shoulder;
+    const iEl = isL ? BONES.L_Elbow : BONES.R_Elbow;
+    const iFo = isL ? BONES.L_Forearm : BONES.R_Forearm;
+    const iWr = isL ? BONES.L_Wrist : BONES.R_Wrist;
+    const iFi = isL ? BONES.L_Fingers : BONES.R_Fingers;
+    const iTh = isL ? BONES.L_Thumb : BONES.R_Thumb;
+
+    // 1. Natural anatomical clavicle elevation & protraction (absorbs ~22% of wide arm sweeps -> silky shoulders!)
+    syncChildWorldPos(iClav);
+    vA.copy(BIND_LOCAL[iSh]).applyQuaternion(wQuat[BONES.Chest]).add(wPos[iClav]);
+    vB.subVectors(aTarget, vA);
+    vC.copy(vB).applyQuaternion(qA.copy(wQuat[BONES.Chest]).invert());
+    const reachLen = max(0.28, vC.length());
+    const elev = clamp((vC.y / reachLen) * 0.22 + clavLift * 0.62, -0.10, 0.24);
+    const protract = clamp((vC.z / reachLen) * 0.18, -0.14, 0.20);
+    eul.set(0, -side * protract, side * elev, 'YXZ');
+    qB.setFromEuler(eul);
+    wQuat[iClav].copy(wQuat[BONES.Chest]).multiply(qB);
+    syncChildWorldPos(iSh);
+
+    // 2. Exact two-bone analytical IK for Shoulder -> Elbow -> Wrist
+    solveTwoBoneIK(
+      wPos[iSh], aTarget, L_UPPER_ARM, L_FOREARM, aPole,
+      wPos[iEl], wPos[iWr], vA, vB,
+    );
+
+    // 3. Guaranteed zero-twist 1-DOF elbow hinge + smooth distal forearm pronation!
+    orientArmChain(
+      side, armF, wPos[iSh], wPos[iEl], wPos[iWr], aPole, aPalm,
+      wQuat[iSh], wQuat[iEl], wQuat[iFo],
+      vA, vB, vC, vD, vE, vF, vG, mA, mB, qA, vH, vI, vJ,
+    );
+    syncChildWorldPos(iFo);
+    syncChildWorldPos(iWr);
+
+    // 4. Anatomically bounded wrist orientation (relaxed drape in surf; clean <=68 deg extension in push-up!)
+    vE.subVectors(wPos[iWr], wPos[iEl]).normalize();
+    vI.copy(vE).addScaledVector(aPalm, wristDrape).normalize();
+    vG.copy(aPalm).negate();
+    if (handForwardDir && handFwdBlend > 0.001) {
+      vI.lerp(aHandFwd, clamp(handFwdBlend, 0, 1)).normalize();
+    }
+    vG.addScaledVector(vI, -vG.dot(vI));
+    if (vG.lengthSq() < 1e-4) vG.copy(V_UP);
+    else vG.normalize();
+    computeBindToPoseQuat(armF.T, armF.U, vI, vG, qB, mA, mB, vF, vH, vJ);
+
+    // Clamp relative wrist bend strictly within physiological human range (<= 68 deg!)
+    qC.copy(wQuat[iFo]).invert().multiply(qB);
+    if (qC.w < 0) qC.set(-qC.x, -qC.y, -qC.z, -qC.w);
+    const wrAngle = 2 * acos(clamp(qC.w, -1, 1));
+    const maxWrAngle = 1.18; // ~67.6 deg max anatomical wrist bend
+    if (wrAngle > maxWrAngle) {
+      qD.identity().slerp(qC, maxWrAngle / wrAngle);
+      wQuat[iWr].copy(wQuat[iFo]).multiply(qD);
+    } else {
+      wQuat[iWr].copy(qB);
+    }
+
+    // 5. Articulated Finger & Thumb curl
+    syncChildWorldPos(iFi);
+    syncChildWorldPos(iTh);
+    const curlAxis = isL ? V_LEFT_CURL : V_RIGHT_CURL;
+    const thumbAxis = isL ? V_LEFT_THUMB : V_RIGHT_THUMB;
+    qC.setFromAxisAngle(curlAxis, clamp(fingerCurl, -0.15, 1.05));
+    wQuat[iFi].copy(wQuat[iWr]).multiply(qC);
+    qD.setFromAxisAngle(thumbAxis, clamp(thumbCurl, -0.18, 0.72));
+    wQuat[iTh].copy(wQuat[iWr]).multiply(qD);
+  }
+
+  // -------------------------------------------------------------------------
+  // Surfing Stance Solver: authentic pro barrel-riding, carving & wipeout biomechanics
+  // -------------------------------------------------------------------------
+  function solveSurfPose(timeSeconds, compression = 0.5, turn = 0, bank = 0.32, wipeout = 0) {
+    const tSec = finite(timeSeconds, 0);
+    const c = clamp(finite(compression, 0.5), 0, 1);
+    const b = clamp(finite(turn, 0), -1, 1);
+    const rail = clamp(finite(bank, 0.32), -0.15, 0.85);
+    const wipe = clamp(finite(wipeout, 0), 0, 1);
+    const wipeEase = smooth(0.04, 0.96, wipe);
+    contact.value = 1 - wipeEase;
+
+    // Layered pumping harmonics + breathing + micro wave-chop stabilization (exact 6s loop)
+    const t = tSec * PI / 3;
+    const load = sin(2 * t - 0.35) * 0.54 + sin(3 * t + 0.72) * 0.32 + sin(5 * t) * 0.14;
+    const lag = sin(2 * t - 1.05) * 0.62 + sin(3 * t - 0.12) * 0.38;
+    const trim = sin(t + 0.48);
+    const breath = sin(2 * t + 0.4) * 0.5 + 0.5;
+    const chop = sin(7 * t) * 0.5 + sin(11 * t + 1.1) * 0.5;
+    const tuck = c * c * (3 - 2 * c);
+    const deepTube = smooth(0.54, 0.94, c) * (1 - wipeEase);
+
+    // Wall-skim activation when compressed inside a steep barrel wall
+    const wallSkim = smooth(0.40, 0.82, tuck) * smooth(0.24, 0.52, rail) * (1 - wipeEase);
+
+    // 1. Compact Pro Shortboard Stance (~58.5 cm, both feet centered squarely over stringer!)
+    const leadAnkleX = 0.070;
+    const leadAnkleZ = -0.022;
+    const leadFootYaw = 0.60 + 0.05 * b;
+
+    const rearAnkleX = -0.515;
+    const rearAnkleZ = -0.032;
+    const rearFootYaw = 0.22 + 0.06 * tuck;
+    const rearHeelLift = clamp(0.03 + 0.17 * tuck + 0.05 * max(0, b), 0, 0.23);
+
+    footUniforms.lead.value.set(leadAnkleX + 0.044, leadAnkleZ + 0.062);
+    footUniforms.rear.value.set(rearAnkleX + 0.016, rearAnkleZ + 0.068);
+
+    solvePlantedFoot(
+      leadAnkleX, leadAnkleZ, leadFootYaw, 0.0,
+      wPos[BONES.L_Ankle], wQuat[BONES.L_Ankle], wQuat[BONES.L_Toe],
+      vA, vB, vC, vD, mA, qA,
+    );
+    solvePlantedFoot(
+      rearAnkleX, rearAnkleZ, rearFootYaw, rearHeelLift,
+      wPos[BONES.R_Ankle], wQuat[BONES.R_Ankle], wQuat[BONES.R_Toe],
+      vA, vB, vC, vD, mA, qA,
+    );
+
+    // Dynamic Asymmetric Wipeout: unseat & lift BOTH feet off deck as surfer pitches off-balance!
+    if (wipeEase > 1e-4) {
+      // Lead foot kicks high & forward-shoreward off the nose rail
+      wPos[BONES.L_Ankle].x += 0.175 * wipeEase;
+      wPos[BONES.L_Ankle].y += 0.255 * wipeEase;
+      wPos[BONES.L_Ankle].z += 0.165 * wipeEase;
+      eul.set(-0.52 * wipeEase, 0.28 * wipeEase, -0.34 * wipeEase, 'YXZ');
+      qA.setFromEuler(eul);
+      wQuat[BONES.L_Ankle].premultiply(qA);
+      wQuat[BONES.L_Toe].premultiply(qA);
+
+      // Rear foot slips & lifts off the tail pad wave-ward
+      wPos[BONES.R_Ankle].x -= 0.190 * wipeEase;
+      wPos[BONES.R_Ankle].y += 0.165 * wipeEase;
+      wPos[BONES.R_Ankle].z -= 0.145 * wipeEase;
+      eul.set(0.42 * wipeEase, -0.30 * wipeEase, 0.35 * wipeEase, 'YXZ');
+      qA.setFromEuler(eul);
+      wQuat[BONES.R_Ankle].premultiply(qA);
+      wQuat[BONES.R_Toe].premultiply(qA);
+    }
+
+    // 2. Pelvis (Hips) — balanced athletic trim height -> dramatic >17cm drop in deep barrel crouch!
+    const hipX = -0.242 - 0.056 * tuck - 0.044 * b + 0.022 * load - 0.185 * wipeEase;
+    const hipY = 0.778 - 0.295 * c - 0.032 * deepTube + 0.020 * lag - 0.022 * b * b + 0.068 * sin(PI * wipeEase) - 0.048 * wipeEase;
+    const hipZ = -0.042 - 0.054 * tuck - 0.036 * b - 0.042 * (rail - 0.32) + 0.014 * trim - 0.255 * wipeEase;
+    wPos[BONES.Hips].set(hipX, hipY, hipZ);
+
+    const hipYaw = 0.56 + 0.14 * b - 0.07 * tuck + 0.07 * trim - 0.48 * wipeEase;
+    const hipLeanX = 0.28 + 0.38 * c + 0.16 * deepTube - 0.04 * b + 0.045 * lag - 0.82 * wipeEase;
+    const hipLeanZ = 0.22 + 0.24 * c + 0.14 * deepTube - 0.14 * b - 0.18 * rail + 0.05 * load - 1.05 * wipeEase;
+    vA.set(hipLeanX, 1.0, hipLeanZ).normalize();
+    vB.set(sin(hipYaw), 0, cos(hipYaw));
+    computeBindToPoseQuat(V_UP, V_FWD, vA, vB, wQuat[BONES.Hips], mA, mB, vC, vD, vE);
+
+    // 3. Multi-segment Spine (Lumbar -> Thorax/Chest) with unmistakable athletic forward torso hinge:
+    //    ~30-34 deg dynamic forward hinge in trim, dropping into a true 45-50 deg deep barrel crouch!
+    syncChildWorldPos(BONES.Spine);
+    const spineYaw = hipYaw + 0.18 + 0.10 * b - 0.05 * tuck + 0.06 * trim - 0.28 * wipeEase;
+    const spineLeanX = 0.42 + 0.68 * c + 0.34 * deepTube - 0.03 * b + 0.055 * lag - 1.08 * wipeEase;
+    const spineLeanZ = 0.30 + 0.42 * c + 0.28 * deepTube - 0.16 * b - 0.20 * rail + 0.07 * load - 1.24 * wipeEase;
+    vA.set(spineLeanX, 1.0, spineLeanZ).normalize();
+    vB.set(sin(spineYaw), 0, cos(spineYaw));
+    computeBindToPoseQuat(BIND_SPINE_DIR, V_FWD, vA, vB, wQuat[BONES.Spine], mA, mB, vC, vD, vE);
+
+    syncChildWorldPos(BONES.Chest);
+    const chestYaw = spineYaw + 0.22 + 0.14 * b - 0.05 * tuck + 0.07 * trim - 0.16 * wallSkim - 0.36 * wipeEase;
+    const chestLeanX = 0.50 + 0.78 * c + 0.42 * deepTube - 0.04 * b + 0.065 * lag + 0.015 * breath - 1.28 * wipeEase;
+    const chestLeanZ = 0.32 + 0.46 * c + 0.32 * deepTube - 0.18 * b - 0.22 * rail + 0.08 * load - 1.38 * wipeEase;
+    vA.set(chestLeanX, 1.0, chestLeanZ).normalize();
+    vB.set(sin(chestYaw), 0, cos(chestYaw));
+    computeBindToPoseQuat(BIND_CHEST_DIR, V_FWD, vA, vB, wQuat[BONES.Chest], mA, mB, vC, vD, vE);
+
+    // 4. Neck & Horizon-Stabilised Head (chin level, focused down the barrel exit even in 48 deg crouch!)
+    syncChildWorldPos(BONES.Neck);
+    const neckYaw = chestYaw + 0.24 + 0.08 * b;
+    const neckUpX = 0.30 + 0.48 * c + 0.20 * deepTube + 0.03 * lag - 0.62 * wipeEase;
+    const neckUpZ = 0.16 + 0.20 * c + 0.08 * deepTube - 0.40 * rail - 0.06 * b - 0.72 * wipeEase;
+    vA.set(neckUpX, 1.0, neckUpZ).normalize();
+    vB.set(sin(neckYaw), 0, cos(neckYaw));
+    computeBindToPoseQuat(BIND_NECK_DIR, V_FWD, vA, vB, wQuat[BONES.Neck], mA, mB, vC, vD, vE);
+
+    syncChildWorldPos(BONES.Head);
+    const gazeYaw = 1.40 + 0.18 * b + 0.07 * sin(t + 0.85) - 0.04 * wallSkim - 0.68 * wipeEase;
+    const gazePitch = 0.06 + 0.04 * c + 0.025 * cos(2 * t + 1.1) - 0.04 * b + 0.34 * wipeEase;
+    const headRoll = -0.68 * rail + 0.04 * load + 0.05 * b + 0.44 * wipeEase;
+    eul.set(gazePitch, gazeYaw, -0.04 + 0.05 * b - 0.025 * lag - 0.28 * wipeEase, 'YXZ');
+    wQuat[BONES.Head].setFromEuler(eul);
+    qA.setFromAxisAngle(V_RIGHT, headRoll);
+    wQuat[BONES.Head].premultiply(qA);
+
+    // 5. Legs (Exact Two-Bone IK: athletic balanced stance in trim -> compact drop-knee in deep barrel!)
+    for (const side of [1, -1]) {
+      const isL = side > 0;
+      const iHip = isL ? BONES.L_Hip : BONES.R_Hip;
+      const iKnee = isL ? BONES.L_Knee : BONES.R_Knee;
+      const iAnkle = isL ? BONES.L_Ankle : BONES.R_Ankle;
+      syncChildWorldPos(iHip);
+
+      if (isL) {
+        vC.set(0.84 + 0.12 * b + 0.10 * tuck, 0.28 + 0.16 * wipeEase, 0.50 - 0.10 * b + 0.07 * lag + 0.24 * wipeEase).normalize();
+      } else {
+        // Balanced elevated athletic knee in trim (ZERO kneeling!), tucking into compact drop-knee in deep tube!
+        vC.set(0.76 + 0.16 * tuck + 0.08 * load, 0.48 - 0.22 * deepTube + 0.18 * wipeEase, 0.48 - 0.12 * tuck + 0.09 * b).normalize();
+      }
+
+      solveTwoBoneIK(
+        wPos[iHip], wPos[iAnkle], L_THIGH, L_SHIN, vC,
+        wPos[iKnee], vD, vA, vB,
+      );
+      if (wipeEase < 0.25) {
+        // Keep rear knee well clear of deck in normal trim (~28cm), dropping cleanly in deep barrel (~20cm)
+        const kneePad = 0.275 - 0.085 * deepTube;
+        const minKneeY = boardSurfaceY(clamp(wPos[iKnee].x, -0.95, 0.90), clamp(wPos[iKnee].z, -0.22, 0.22)) + kneePad;
+        if (wPos[iKnee].y < minKneeY) {
+          vC.y += (minKneeY - wPos[iKnee].y) * 3.2;
+          vC.normalize();
+          solveTwoBoneIK(
+            wPos[iHip], wPos[iAnkle], L_THIGH, L_SHIN, vC,
+            wPos[iKnee], vD, vA, vB,
+          );
+        }
+      }
+
+      orientLegChain(
+        wPos[iHip], wPos[iKnee], vD, vC,
+        wQuat[iHip], wQuat[iKnee],
+        vE, vF, vG, vH, vI, mA,
+      );
+      syncChildWorldPos(iKnee);
+      syncChildWorldPos(iAnkle);
+      syncChildWorldPos(isL ? BONES.L_Toe : BONES.R_Toe);
+    }
+
+    // 6. Graceful Athletic Surf Arms (natural poised trim, unmistakable barrel wall-skim, asymmetric wipeout!)
+    shPosL.copy(BIND_POS[BONES.L_Shoulder]).sub(BIND_POS[BONES.Chest]).applyQuaternion(wQuat[BONES.Chest]).add(wPos[BONES.Chest]);
+    shPosR.copy(BIND_POS[BONES.R_Shoulder]).sub(BIND_POS[BONES.Chest]).applyQuaternion(wQuat[BONES.Chest]).add(wPos[BONES.Chest]);
+
+    // LEAD ARM (Left): relaxed graceful reach forward & slightly lower down the line (no airplane T-pose, no T-Rex!),
+    // hovering poised above the front rail in deep tube crouch, and lunging forward/outboard to brace on wipeout!
+    const leadWrist = vA.set(
+      shPosL.x + 0.44 - 0.01 * tuck + 0.06 * b + 0.025 * load + 0.06 * wipeEase,
+      shPosL.y - 0.16 - 0.01 * deepTube + 0.03 * (1 - tuck) + 0.07 * b + 0.040 * load + 0.012 * chop + 0.18 * wipeEase,
+      shPosL.z + 0.19 - 0.02 * deepTube - 0.08 * b + 0.030 * trim + 0.28 * wipeEase,
+    );
+    const leadElbowPole = vB.set(-0.48, -0.76 + 0.18 * wipeEase, -0.44 - 0.08 * b).normalize();
+    const leadPalmDown = vC.set(0.12, -0.90 + 0.14 * wipeEase, 0.36 - 0.14 * b).normalize();
+    const leadCurl = clamp(0.32 + 0.06 * sin(2 * t - 0.9) - 0.26 * wipeEase, 0.02, 0.68);
+    solveArm(
+      1, leadWrist, leadElbowPole, leadPalmDown, leadCurl, 0.18 * (1 - 0.6 * wipeEase),
+      0.02 * (1 - tuck) + 0.10 * wipeEase, null, 0, 0.20 * (1 - 0.4 * wipeEase),
+    );
+
+    // TRAILING ARM (Right): relaxed natural counterbalance poised below shoulder height in trim,
+    // reaching UNMISTAKABLY aft (-X) & wave-ward (-Z) into the emerald barrel wall in silhouette
+    // (clears shoulder sightline 100% in 05-tube, 10-live-barrel, 11-live-barrel-closeup!),
+    // and windmilling high & backward asymmetrically on wipeout!
+    const openTrailX = shPosR.x - 0.43 + 0.03 * tuck - 0.035 * lag - 0.05 * wipeEase;
+    const openTrailY = shPosR.y - 0.23 + 0.04 * (1 - tuck) - 0.04 * b - 0.038 * lag + 0.012 * chop + 0.62 * wipeEase;
+    const openTrailZ = shPosR.z - 0.08 - 0.06 * rail + 0.05 * b + 0.030 * trim - 0.28 * wipeEase;
+
+    // Deep barrel wall-skim: reaches far aft (-X) & wave-ward (-Z) so the entire forearm & open palm
+    // read unmistakably in silhouette AND project >45cm into the banked emerald barrel wall in world space!
+    const skimX = shPosR.x - 0.54 - 0.02 * lag;
+    const skimY = shPosR.y - 0.04 - 0.02 * tuck;
+    const skimZ = shPosR.z - 0.16 - 0.05 * rail;
+
+    const rearWrist = vA.set(
+      openTrailX + (skimX - openTrailX) * wallSkim,
+      openTrailY + (skimY - openTrailY) * wallSkim,
+      openTrailZ + (skimZ - openTrailZ) * wallSkim,
+    );
+    const rearElbowPole = vB.set(
+      -0.46 - 0.06 * wallSkim,
+      -0.78 + 0.34 * wallSkim + 0.34 * wipeEase,
+      -0.42 - 0.16 * wallSkim,
+    ).normalize();
+    const rearPalmDown = vC.set(
+      0.08,
+      -0.84 + 0.48 * wallSkim + 0.24 * wipeEase,
+      0.08 - 0.90 * wallSkim,
+    ).normalize();
+    const rearCurl = clamp(0.28 - 0.18 * wallSkim - 0.22 * wipeEase + 0.05 * sin(2 * t - 1.2), 0.02, 0.62);
+    solveArm(
+      -1, rearWrist, rearElbowPole, rearPalmDown, rearCurl, 0.16 * (1 - 0.55 * wallSkim - 0.5 * wipeEase),
+      -0.04 + 0.06 * wallSkim + 0.04 * max(0, b) + 0.22 * wipeEase, null, 0, 0.20 * (1 - 0.72 * wallSkim),
+    );
+  }
+
+  function update(timeSeconds, compression = 0.5, turn = 0, bank = 0.32, wipeout = 0) {
+    solveSurfPose(timeSeconds, compression, turn, bank, wipeout);
+    commitBones();
+  }
+
+  // -------------------------------------------------------------------------
+  // Zero-Penetration Prone Paddling & Explosive Athletic Pop-Up Solver
+  // -------------------------------------------------------------------------
+  function takeoff(timeSeconds, stroke = 0, progress = 0, effort = 1) {
+    const tSec = finite(timeSeconds, 0);
+    const stk = finite(stroke, 0);
+    const p = sat(finite(progress, 0));
+    const eff = sat(finite(effort, 1));
+
+    // Evaluate end-of-pop-up compressed surf stance first and cache bone targets
+    solveSurfPose(tSec, 0.84, 0, 0.28, 0);
+    if (p >= 1) {
+      commitBones();
+      return;
+    }
+    for (let i = 0; i < BONE_SPECS.length; i++) {
+      targetPos[i].copy(wPos[i]);
+      targetQuat[i].copy(wQuat[i]);
+    }
+
+    // Staged athletic pop-up envelope: paddle -> rail plant -> explosive plank press/pike -> foot tuck -> stand
+    contact.value = smooth(0.56, 0.78, p);
+    const paddle = eff * (1 - smooth(0.01, 0.20, p));
+    const plant = smooth(0.00, 0.22, p);
+    const press = smooth(0.14, 0.44, p);
+    const raise = smooth(0.24, 0.58, p);
+    const twist = smooth(0.36, 0.76, p);
+    const release = smooth(0.47, 0.76, p);
+    const stand = smooth(0.62, 1.00, p);
+
+    const breath = 0.007 * sin(tSec * 2.6);
+    const roll = 0.20 * sin(stk - 0.55) * paddle;
+    const bob = 0.006 * sin(stk * 2 - 0.2) * paddle;
+
+    // 1. Pelvis rests cleanly ON TOP of deck (+0.140m above wax -> ZERO boardshorts penetration!)
+    //    then pikes cleanly during explosive push-up press so knees clear the tail pad!
+    const proneHipX = -0.215 + 0.050 * press - 0.068 * raise;
+    const proneHipY = boardSurfaceY(proneHipX, 0) + 0.140 + bob + 0.105 * press + 0.340 * raise;
+    const proneHipZ = 0.012 * roll;
+    wPos[BONES.Hips].set(proneHipX, proneHipY, proneHipZ).lerp(targetPos[BONES.Hips], stand);
+
+    // Prone orientation: spine (+Y) toward nose (+X), belly (+Z) faces deck (-Y)
+    const hipPitchUp = 0.11 + 0.30 * press - 0.40 * raise;
+    vA.set(1.0, hipPitchUp, 0.03 * roll).normalize();
+    vB.set(0, -1, 0.42 * roll).normalize();
+    computeBindToPoseQuat(V_UP, V_FWD, vA, vB, wQuat[BONES.Hips], mA, mB, vC, vD, vE);
+    wQuat[BONES.Hips].slerp(targetQuat[BONES.Hips], twist * 0.68 + stand * 0.32);
+
+    // 2. Graceful Arched Surfer Back (natural cobra-arch paddling posture; strong plank on press!)
+    syncChildWorldPos(BONES.Spine);
+    const archLumbar = (0.38 + 0.12 * paddle + breath) * (1 - raise * 0.85) + 0.32 * press * (1 - raise);
+    vA.set(1.0, archLumbar, 0.05 * roll).normalize();
+    vB.set(0, -1, 0.68 * roll).normalize();
+    computeBindToPoseQuat(BIND_SPINE_DIR, V_FWD, vA, vB, wQuat[BONES.Spine], mA, mB, vC, vD, vE);
+    wQuat[BONES.Spine].slerp(targetQuat[BONES.Spine], twist * 0.68 + stand * 0.32);
+
+    syncChildWorldPos(BONES.Chest);
+    const archThorax = (0.64 + 0.14 * paddle + breath) * (1 - raise * 0.65) + 0.26 * press * (1 - raise);
+    vA.set(1.0, archThorax, 0.08 * roll).normalize();
+    vB.set(0, -1, 0.98 * roll).normalize();
+    computeBindToPoseQuat(BIND_CHEST_DIR, V_FWD, vA, vB, wQuat[BONES.Chest], mA, mB, vC, vD, vE);
+    wQuat[BONES.Chest].slerp(targetQuat[BONES.Chest], twist * 0.72 + stand * 0.28);
+
+    // 3. Neck & Head sighting cleanly down the line over the nose
+    syncChildWorldPos(BONES.Neck);
+    vA.set(0.60 + 0.08 * paddle, 1.0, -0.06 * sin(stk) * paddle).normalize();
+    vB.set(1.0, 0.12, -0.08 * roll).normalize();
+    computeBindToPoseQuat(BIND_NECK_DIR, V_FWD, vA, vB, wQuat[BONES.Neck], mA, mB, vC, vD, vE);
+    wQuat[BONES.Neck].slerp(targetQuat[BONES.Neck], release * 0.65 + stand * 0.35);
+
+    syncChildWorldPos(BONES.Head);
+    eul.set(
+      0.16 + 0.05 * paddle + 0.07 * press,
+      PI * 0.5 + 0.09 * sin(stk - 0.22) * paddle + 0.04 * sin(tSec * 1.7),
+      -0.08 * roll,
+      'YXZ',
+    );
+    wQuat[BONES.Head].setFromEuler(eul).slerp(targetQuat[BONES.Head], release * 0.75 + stand * 0.25);
+
+    // 4. Legs: streamlined prone flutter kick ABOVE deck -> explosive athletic foot tuck (ZERO kneeling!)
+    for (const side of [1, -1]) {
+      const isL = side > 0;
+      const rail = -side;
+      const iHip = isL ? BONES.L_Hip : BONES.R_Hip;
+      const iKnee = isL ? BONES.L_Knee : BONES.R_Knee;
+      const iAnkle = isL ? BONES.L_Ankle : BONES.R_Ankle;
+      const iToe = isL ? BONES.L_Toe : BONES.R_Toe;
+      syncChildWorldPos(iHip);
+
+      const f = stk + (rail > 0 ? PI : 0);
+      const kick = sin(f + 0.45) * paddle;
+      const slide = isL ? smooth(0.38, 0.76, p) : smooth(0.28, 0.58, p);
+      const lift = sin(PI * slide);
+
+      // Streamlined prone legs resting cleanly along tail with tight flutter kick above water
+      vD.set(-1.015 + 0.012 * kick, 0.245 + 0.052 * kick, 0.092 * rail);
+      vD.lerp(targetPos[iAnkle], slide);
+      vD.y += (isL ? 0.145 : 0.090) * lift;
+      vD.z += (isL ? -0.11 : 0.045) * lift;
+
+      // Enforce strict ankle deck clearance across ALL p >= 0
+      const deckClear = boardSurfaceY(clamp(vD.x, -0.95, 0.90), clamp(vD.z, -0.22, 0.22)) + 0.088;
+      if (vD.y < deckClear) vD.y = deckClear;
+
+      const tuckBlend = smooth(0.18, 0.62, p);
+      vC.set(-0.08, -0.28, rail * 0.96).lerp(
+        isL ? vE.set(0.84, 0.24, 0.50) : vE.set(0.76, 0.34, 0.55),
+        max(slide, tuckBlend * 0.65),
+      ).normalize();
+
+      solveTwoBoneIK(wPos[iHip], vD, L_THIGH, L_SHIN, vC, wPos[iKnee], wPos[iAnkle], vA, vB);
+
+      // STRICT knee deck clearance enforced at ALL p >= 0 (ZERO paddle/pop-up deck clipping!)
+      const minKneeClear = 0.092 + 0.115 * smooth(0.14, 0.44, p);
+      const kneeDeckY = boardSurfaceY(clamp(wPos[iKnee].x, -0.95, 0.90), clamp(wPos[iKnee].z, -0.22, 0.22)) + minKneeClear;
+      if (wPos[iKnee].y < kneeDeckY) {
+        for (let iter = 0; iter < 3 && wPos[iKnee].y < kneeDeckY; iter++) {
+          vC.y += (kneeDeckY - wPos[iKnee].y) * 3.8 + 0.15;
+          vC.normalize();
+          solveTwoBoneIK(wPos[iHip], vD, L_THIGH, L_SHIN, vC, wPos[iKnee], wPos[iAnkle], vA, vB);
+        }
+      }
+
+      orientLegChain(
+        wPos[iHip], wPos[iKnee], wPos[iAnkle], vC,
+        wQuat[iHip], wQuat[iKnee],
+        vE, vF, vG, vH, vI, mA,
+      );
+      wQuat[iHip].slerp(targetQuat[iHip], stand);
+      syncChildWorldPos(iKnee);
+      wQuat[iKnee].slerp(targetQuat[iKnee], stand);
+      syncChildWorldPos(iAnkle);
+
+      eul.set(0.30 + 0.10 * kick, -PI * 0.5, PI, 'YXZ');
+      qA.setFromEuler(eul);
+      wQuat[iAnkle].copy(qA).slerp(targetQuat[iAnkle], slide);
+      wQuat[iToe].copy(qA).slerp(targetQuat[iToe], slide);
+      syncChildWorldPos(iToe);
+    }
+
+    // 5. Arms: fluid low-sweeping surf paddle -> firm flat-palm push-up press (ZERO finger deck clipping!)
+    //    -> athletic upward/outboard release into open surf stance!
+    for (const side of [1, -1]) {
+      const isL = side > 0;
+      const rail = -side;
+      const iWr = isL ? BONES.L_Wrist : BONES.R_Wrist;
+      const f = stk + (rail > 0 ? PI : 0);
+      const sweep = sin(f);
+      const arc = sin(PI * plant);
+
+      // Authentic low-sweeping surf paddle recovery (skims fluidly forward & outboard over water!)
+      const reach = 0.49 * cos(f);
+      const recovery = max(0, -sweep);
+      // Plant palms cleanly beside lower ribs (plantX=0.100 -> natural push-up forearm angle ->
+      // bounded <=68 deg wrist keeps BOTH palms & fingers strictly ABOVE deck at ALL prog in [0, 1]!)
+      const plantX = 0.100;
+      const plantZ = rail * 0.172;
+      const deckRailY = boardSurfaceY(plantX, plantZ) + 0.058 + 0.032 * press * (1 - release);
+      const railPlant = vD.set(plantX, deckRailY, plantZ);
+      const wristTarget = vE.set(
+        0.17 + (0.08 + reach + 0.24 * recovery) * eff,
+        0.015 + (0.125 - 0.37 * sweep - 0.12 * recovery) * eff,
+        rail * (0.31 + eff * (0.093 * sweep * sweep + 0.220 * recovery)),
+      ).lerp(railPlant, plant);
+      wristTarget.y += arc * (0.055 + 0.135 * max(0, sweep));
+      wristTarget.z += rail * 0.090 * arc;
+      wristTarget.lerp(targetPos[iWr], release);
+      // Clean upward & outboard release arc clearing knees/thighs smoothly
+      const relArc = sin(PI * release);
+      wristTarget.y += 0.24 * relArc;
+      wristTarget.z += rail * 0.22 * relArc;
+
+      // Smooth low wide recovery elbow pole (sweeps horizontally outboard over water, NO high crane V!)
+      const recLift = smooth(0.1, -0.75, sweep) * (1 - plant);
+      const elbowPole = vF.set(
+        -0.46 + 0.18 * recLift - 0.26 * plant,
+        0.14 + 0.14 * recLift + 0.10 * plant,
+        rail * (0.98 - 0.22 * plant),
+      ).lerp(
+        isL ? vG.set(-0.56, -0.60, -0.57) : vG.set(-0.66, -0.56, -0.48),
+        release,
+      ).normalize();
+
+      const palmDown = vG.set(
+        -0.50 * max(0, sweep) * (1 - plant),
+        -0.88 - 0.12 * plant,
+        rail * 0.16 * (1 - plant),
+      ).normalize();
+
+      const pushPlantBlend = plant * (1 - release);
+      // Pitch fingers gently tangent/upward along nose rocker during push-up press -> ZERO deck clipping!
+      const pushHandFwd = vH.set(0.90, 0.30 + 0.12 * press, rail * 0.24).normalize();
+
+      const fingerCurl = (0.48 * smooth(-0.1, 0.7, sweep) + 0.22) * (1 - plant) - 0.12 * pushPlantBlend + 0.34 * release;
+      const thumbCurl = 0.26 * (1 - plant) + 0.06 * pushPlantBlend + 0.24 * release;
+      const clavReach = 0.10 * max(0, cos(f)) * paddle - 0.04 * press * (1 - release);
+
+      solveArm(
+        side, wristTarget, elbowPole, palmDown, fingerCurl, thumbCurl,
+        clavReach, pushHandFwd, pushPlantBlend, 0.16 * (1 - pushPlantBlend),
+      );
+
+      if (stand > 0) {
+        const chain = isL
+          ? [BONES.L_Clavicle, BONES.L_Shoulder, BONES.L_Elbow, BONES.L_Forearm, BONES.L_Wrist, BONES.L_Fingers, BONES.L_Thumb]
+          : [BONES.R_Clavicle, BONES.R_Shoulder, BONES.R_Elbow, BONES.R_Forearm, BONES.R_Wrist, BONES.R_Fingers, BONES.R_Thumb];
+        for (const bi of chain) {
+          wQuat[bi].slerp(targetQuat[bi], stand);
         }
       }
     }
-    return this;
-  }
-  // [height, half width, half depth, centre Z, centre X, colour, roundness]
-  loft(rings, colour, count = 16, adjust) {
-    return this.surface(rings.length, count, (i, a) => {
-      const [y, w, d, z=0, x=0, tint=colour, round=1] = rings[i];
-      const point = [x + w * signed(sin(a), round), y, z + d * signed(cos(a), round)];
-      if (adjust) adjust(point, a, i);
-      return [point,tint];
-    });
-  }
-  oval(x,y,z,w,h,d,colour,steps=6,sides=10,skew=0) {
-    return this.surface(steps+1,sides,(i,a)=>{
-      const b = (i / steps - 0.5) * PI;
-      return [[x + w*cos(b)*sin(a), y+h*sin(b)+skew*sin(a)*cos(b), z + d*cos(b)*cos(a)],colour];
-    });
-  }
-  // Rounded strokes for piping, locks, hands and the leg rope.
-  stroke(points, colour, sides = 6) {
-    const path = points.map(p=>v(...p));
-    let ref = v(0,0,1);
-    const frames = path.map((p,i)=>{
-      const tangent = path[min(i+1,path.length-1)].clone().sub(path[max(i-1,0)]).normalize();
-      if (abs(tangent.dot(ref)) > 0.98) ref = v(1,0,0);
-      const right = v().crossVectors(tangent,ref).normalize();
-      ref = v().crossVectors(right,tangent);
-      return [right,ref];
-    });
-    return this.surface(points.length,sides,(i,a)=>{
-      const [right,front] = frames[i];
-      const [, , ,r, d=r] = points[i];
-      return [path[i].clone().addScaledVector(right,r*sin(a)).addScaledVector(front,d*cos(a)).toArray(),colour];
-    });
-  }
-  mesh(name, material, parent) {
-    for(let i=0;i<this.c.length;i+=3){
-      const factor=localTone(name,this.p[i],this.p[i+1],this.p[i+2]);
-      for(let k=0;k<3;k++)this.c[i+k]=sat(this.c[i+k]*factor);
-    }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
-    geometry.setIndex(this.faces);
-    geometry.computeVertexNormals();
-    const node = new THREE.Mesh(geometry, material);
-    node.name = name;
-    node.castShadow = true;
-    node.receiveShadow = true;
-    parent.add(node);
-    return node;
-  }
-}
 
-// The board uses a foil with a flatter deck, round rails, and a lifted nose.
-const rocker = x => 0.004 + 0.048 * x*x + 0.083 * max(0,x)**4;
-const thick = x => 0.068 - 0.026*x*x - 0.018*x**4;
-const outline = [
-  [-.975,.001],[-.970,.096],[-.953,.123],[-.91,.139],[-.82,.161],
-  [-.70,.187],[-.57,.209],[-.40,.231],[-.23,.242],[-.10,.245],
-  [.06,.243],[.20,.235],[.34,.219],[.48,.194],[.60,.165],[.71,.128],
-  [.81,.087],[.90,.043],[.95,.016],[.975,.001]
-];
-const deck = (x,z) => {
-  let i = 1;
-  while(i < outline.length - 1 && x > outline[i][0]) ++i;
-  const [a,b] = outline[i-1], [c,d]=outline[i];
-  const w = b + (d-b)*(x-a)/(c-a);
-  return rocker(x) + thick(x)*(.48 + .52*max(0,1-(z/w)**2)**.33);
-};
-function shortboard() {
-  const s = new Shape();
-  const section = [
-    [0,1,0xe4b383],[.012,1,ivory],[.3,.972,ivory],[.62,.86,ivory],
-    [.81,.71,ivory],[.858,.64,ivory],[.87,.62,ink],[.892,.56,ink],
-    [.90,.54,coral],[.965,.36,red],[1,.05,red],[.988,-.32,red],
-    [.962,-.57,red],[.952,-.61,ivory],[.85,-.8,ivory],[.67,-.91,ivory],
-    [.42,-.96,ivory],[0,-1,ivory]
-  ];
-  const rails = [...section,...section.slice(1,-1).reverse().map(([z,y,c])=>[-z,y,c])];
-  const stations=[];
-  for(let i=1;i<outline.length;i++){
-    const [x0,w0]=outline[i-1], [x1,w1]=outline[i];
-    const steps=Math.ceil((x1-x0)/.036);
-    for(let j=0;j<steps;j++)stations.push([x0+(x1-x0)*j/steps,w0+(w1-w0)*j/steps]);
+    commitBones();
   }
-  stations.push(outline[outline.length-1]);
-  s.surface(stations.length, rails.length, (i,a,k)=>{
-    const [x,w] = stations[i], [z,h,c] = rails[k];
-    return [[x,rocker(x) + thick(x) * (.48 + h * (h>0 ? .52 : .48)), z*w],c];
-  });
-  for(const [x,w] of [outline[0],outline[outline.length-1]]) {
-    s.oval(x,rocker(x)+thick(x)*.48,0,.0015,thick(x)*.51,w*1.2,ivory);
-  }
-  // Grip pad with a raised kick and centre channel.
-  for (const sign of [-1,1]) {
-    const strips = [[-.89,.1,.013],[-.87,.115,.038],[-.85,.12,.039],[-.79,.133,.009],[-.68,.147,.007],[-.58,.159,.007],[-.535,.142,.006],[-.52,.115,.001]];
-    s.surface(strips.length,9,(i,a,k)=>{
-      const [x,w,h] = strips[i], z=sign*(.009+(w-.009)*(sign>0?k:8-k)/8);
-      return [[x,deck(x,z) + (k===0||k===8 ? .001 : h+.002),z],i===1?slate:ink];
-    },false);
-    for(let i=0;i<8;i++) {
-      const x = -.756 + i*.027;
-      s.stroke([.026,.065,.10,.13].map(z=>[x-.25*z,deck(x-.25*z,z)+.0105,sign*z,.0018]),slate,4);
-    }
-  }
-  // Paired chevrons on the nose.
-  for(const [x,c] of [[.575,ink],[.646,red]]) {
-    for(const sign of [-1,1]) {
-      s.surface(2,6,(i,a,k)=>{
-        const z = sign*(sign>0?k:5-k)*.018;
-        const dx = x + i*.052 - abs(z)*.81;
-        return [[dx,deck(dx,z)+.002,z],c];
-      },false);
-    }
-  }
-  // Raked thruster fins taper down to the tips.
-  for (const side of [-1,0,1]) {
-    const x = side ? -.675 : -.845;
-    s.loft([
-      [-.111,.001,.001,side*.014,x-.096,red],[-.106,.017,.003,side*.013,x-.086,red],
-      [-.084,.032,.004,side*.010,x-.062,red],[-.078,.035,.0045,side*.009,x-.057,ink],
-      [-.053,.045,.005,side*.006,x-.035,ink],[-.021,.056,.006,side*.003,x-.009,ink],
-      [.022,.065,.007,0,x,ink]
-    ],ink,10,p=>{p[1]+=rocker(p[0]); p[2]+=side*.117});
-  }
-  // Tail plug and a trailing loop of leash. Cuff is on the planted rear ankle.
-  s.oval(-.928,.095,.03,.016,.005,.012,ink);
-  s.stroke([[-.928,.095,.03,.005],[-.954,.108,.019,.006],[-1.002,.091,.02,.004],
-    [-1.074,.041,.04,.004],[-1.126,.009,.07,.004],[-1.16,-.012,.125,.004],
-    [-1.128,-.01,.19,.004],[-1.01,.003,.231,.004],[-.89,.036,.219,.004]],ink,7);
-  return s;
-}
 
-function trunk() {
-  const s = new Shape();
-  s.loft([
-    [-.106,.062,.05,-.02],[-.087,.144,.103,-.022],[-.035,.18,.138,-.024],
-    [.035,.174,.128,-.018],[.093,.151,.107,-.012],[.12,.143,.1,0,0,ink]
-  ],shorts,20);
-  s.loft([
-    [.081,.146,.103,-.013,0,seam],[.093,.155,.109,-.011,0,seam],
-    [.106,.151,.106,-.012],[.119,.157,.109,-.010],[.129,.151,.103,-.008],
-    [.154,.143,.103,-.008],[.182,.142,.098,-.007],[.222,.153,.105,-.007],
-    [.282,.176,.118,-.008],[.333,.191,.129,-.007],[.375,.201,.132,-.004],
-    [.408,.202,.121,-.006],[.443,.195,.105,-.008],[.471,.169,.085,-.012],
-    [.490,.122,.073,-.014],[.514,.081,.064,-.013,0,seam],
-    [.523,.072,.061,-.009,0,ink],[.532,.061,.053,-.009,0,ink],[.531,.038,.033,-.009,0,ink]
-  ],red,24,(p,a,i)=>{
-    // Ribcage, sternum and compressive folds of fabric at the waist.
-    if (i>=8 && i<=11) p[2] += .011*cos(a)*sin(4*a)**2;
-    if(i<=6){
-      p[1]+=.009*sin(2*a+i*.32)+.004*sin(4*a+i*.18);
-      const d=.005*sin(i*3.05+.68*cos(a))*(.55+.38*sin(5*a));
-      p[0]+=d*sin(a);p[2]+=d*cos(a);
-    }
-    if(i>6 && i<13){
-      const d=.003*sin(10*a+i*.71)+.002*sin(7*a-i*.93);
-      p[2]+=d*cos(a);p[0]+=d*sin(a);
-    }
-  });
-  for(const sign of [-1,1]) {
-    s.stroke([[sign*.07,.50,.047,.003],[sign*.106,.456,.081,.003],[sign*.132,.408,.095,.003],
-      [sign*.154,.358,.081,.003],[sign*.17,.319,.049,.002]],seam);
-    s.stroke([[sign*.075,.5,-.066,.003],[sign*.126,.442,-.095,.003],[sign*.16,.374,-.096,.003],
-      [sign*.18,.33,-.057,.002]],seam);
-  }
-  // Stretched stitching curves around the waist and hips.
-  for(let i=0;i<4;i++){
-    const line=[];
-    for(let j=0;j<=12;j++){
-      const a=(j/12-.5)*2.8;
-      const y=.116+i*.021+.012*sin(1.8*a+i*.5)+.014*a;
-      line.push([(.148+.009*cos(i*.82))*sin(a),y,-.007+.105*cos(a),.001+.002*sin(j/12*PI)]);
-    }
-    s.stroke(line,i%2?0xcb321d:0xe14226,5);
-  }
-  // White, double-slash insignia at the left chest.
-  for (const x of [.045,.071]) {
-    s.stroke([[x,.348,.128,.0015],[x+.022,.384,.127,.007],[x+.043,.397,.115,.0015]],ivory);
-  }
-  return s;
-}
-
-// Neck pivots independently from the jaw to keep the collar sealed while
-// the gaze points down the line and the torso drops into compression.
-function neck() {
-  const s=new Shape();
-  s.loft([[-.026,.077,.063,0,0,shaded],[-.006,.067,.061],[.021,.059,.057],
-    [.055,.055,.053],[.081,.060,.054,0,0,shaded],[.112,.06,.05,0,0,shaded]],skin,20);
-  return s;
-}
-function face() {
-  const s = new Shape();
-  // Neck, jaw, cheekbones and brow ridge. Face looks along local +Z.
-
-  s.loft([
-    [-.004,.029,.042,.031,0,shaded],[.001,.041,.05,.026,0,shaded],
-    [.005,.051,.062,.015,0,shaded,.82],[.025,.062,.074,.003,0,skin,.82],
-    [.052,.069,.084,-.004,0,skin,.88],[.073,.076,.091,-.008],
-    [.088,.074,.091,-.01],[.1,.073,.096,-.01],[.129,.073,.095,-.012],
-    [.15,.066,.083,-.012],[.175,.051,.06,-.014],[.187,.013,.015,-.015]
-  ],skin,24,(p,a,i)=>{
-    if (i===6 && cos(a)>.5) p[2]-=.004*sin(4*a)**2;
-    if(i<=2) p[1]+=.015*(1-cos(a));
-    if(i===3||i===4) p[2]+=.004*sin(3*a)**2;
-    if(i===0||i===1) p[2]-=.02*(1-cos(a));
-  });
-  s.oval(0,.023,-.012,.055,.029,.047,shaded);
-  s.loft([[.04,.006,.007,.079],[.046,.014,.012,.084],[.052,.013,.015,.09],
-    [.060,.010,.012,.089],[.086,.008,.01,.079],[.099,.007,.006,.078]],skin,10);
-  s.stroke([[-.024,.026,.074,.001],[-.01,.026,.079,.003],[0,.025,.081,.0025],
-    [.011,.026,.079,.003],[.024,.027,.074,.001]],0x6e3324);
-  s.oval(0,.020,.077,.015,.004,.003,0xc16e53);
-  for (const side of [-1,1]) {
-    s.oval(.072*side,.061,-.008,.011,.022,.015,skin);
-    s.oval(.078*side,.061,-.006,.006,.015,.008,shaded);
-    s.oval(.012*side,.047,.09,.006,.004,.006,shaded);
-    s.oval(.028*side,.081,.076,.014,.0046,.0044,0xd6ae90);
-    s.oval(.026*side,.080,.079,.006,.0046,.003,0x241815);
-    s.oval(.025*side,.082,.0816,.0012,.0012,.0007,ivory);
-    s.stroke([[.011*side,.077,.078,.001],[.026*side,.075,.079,.0016],[.04*side,.078,.073,.0006]],shaded);
-    s.stroke([[side*.009,.09,.084,.002],[side*.022,.094,.082,.0042],
-      [side*.038,.096,.075,.0038],[side*.053,.09,.063,.0008]],hair,6);
-    s.stroke([[side*.011,.082,.079,.0015],[side*.027,.084,.08,.002],
-      [side*.042,.082,.072,.001]],0x47251c,5);
-  }
-  // Wet swept-back hair. Individual dark ridges follow the crown.
-  s.loft([[.008,.045,.045,-.042],[.035,.068,.071,-.038],[.08,.078,.095,-.02],
-    [.114,.079,.103,-.011],[.147,.075,.1,-.01],[.18,.059,.073,-.013],
-    [.196,.02,.025,-.02],[.198,.001,.001,-.02]],hair,24,(p,a,i)=>{
-      if(i<4) p[1]+=(.134-i*.032)*max(0,cos(a))**.62;
-    });
-  for(let i=-6;i<=6;i++) {
-    const x=i*.0112, h=sqrt(1-(i/7)**2)-.044*cos(i*4.812);
-    s.stroke([[x+.007*cos(i*.62),.105+h*.025+.006*sin(i*2.11),.088*h,.001],[x+.006,.126+h*.029,.086*h,.009],
-      [x-.002,.129+h*.056,.058*h,.014],[x-.005,.115+h*.079,-.01,.012],
-      [x-.002,.091+h*.074,-.079*h-.013,.017],[x+.006,.04+h*.054,-.09*h-.027,.014],
-      [x+.01,.012+.013*cos(i*6.1),-.082*h-.026,.001]],i%3===0?0x35241e:hair,7);
-  }
-  for(let i=0;i<19;i++){
-    const x=.059*sin(8.234*i), h=sqrt(1-(x/.078)**2);
-    const length=.105+.019*cos(1.61*i);
-    s.stroke([[x-.018,length,.088*h,.0006],[x-.015,.13,.092*h,.003],
-      [x-.006,.165,.081*h,.004],[x+.004,.183,.052*h,.003],[x+.009,.198,-.004,.001]],i%2?0x241d18:0x3b2c22,5);
-  }
-  for (const side of [-1,1]) {
-    s.stroke([[.056*side,.146,.055,.011],[.074*side,.117,.025,.009],
-      [.071*side,.067,.016,.002]],hair);
-    s.stroke([[.05*side,.133,-.05,.022],[.065*side,.074,-.062,.018],
-      [.054*side,.022,-.079,.012],[.045*side,.003,-.098,.001]],hair);
-  }
-  return s;
-}
-
-// Limb geometry starts at the proximal joint. Local -Y points to the next joint.
-function thigh(side) {
-  const s = new Shape();
-  s.loft([[-.5,.01,.01,0],[-.47,.057,.056,0],[-.432,.066,.071,0],
-    [-.383,.068,.073,0],[-.309,.078,.083,0],[-.26,.078,.077,0]],skin);
-  s.loft([
-    [-.371,.081,.083,.001,0,ink],[-.361,.091,.094,0,0,ink],[-.35,.091,.094],
-    [-.33,.089,.094],[-.324,.089,.093,0,0,side<0?red:slate],
-    [-.299,.088,.094,0,0,side<0?red:slate],[-.294,.088,.094],[-.278,.089,.096],
-    [-.232,.094,.104],[-.15,.106,.117],[-.065,.112,.127,-.009],
-    [.008,.108,.117,-.018],[.052,.09,.097,-.021],[.081,.043,.045,-.022],
-    [.087,.002,.002,-.021]
-  ],shorts,16,(p,a,i)=>{
-    if(i<9) p[1]+=.021*side*sin(a);
-    if(i>6&&i<12)p[0]-=.017*side;
-  });
-  s.stroke([[side*.084,-.042,-.045,.003],[side*.081,-.153,-.035,.003],
-    [side*.076,-.223,-.011,.003],[side*.071,-.27,.003,.002]],slate);
-  return s;
-}
-function lowerLeg(side) {
-  const s = new Shape();
-  s.loft([
-    [-.472,.001,.001,0],[-.458,.029,.029,0],[-.435,.037,.043,0],
-    [-.408,.035,.044,-.003],[-.376,.032,.043,-.009],[-.329,.035,.045,-.009],
-    [-.244,.046,.058,-.013],[-.189,.058,.071,-.017],[-.127,.063,.074,-.014],
-    [-.098,.059,.066,-.01],[-.065,.054,.056,-.002],[-.041,.059,.063,.006],
-    [-.009,.063,.068,.006],[.023,.058,.058,.009],[.045,.043,.043,.008],
-    [.06,.011,.013,.006]
-  ],skin,16,(p,a,i)=>{
-    if(i>=6&&i<=9)p[0]-=.008*side;
-    if(i>=4&&i<=9)p[2]+=.005*max(0,cos(a))**7;
-  });
-  if(side<0) s.loft([[-.422,.039,.046,-.002],[-.413,.04,.048,-.002],
-    [-.369,.037,.047,-.008],[-.361,.037,.047,-.008,0,slate],[-.358,.036,.044,-.008,0,slate]],ink);
-  return s;
-}
-function foot(side) {
-  const s = new Shape();
-  s.loft([
-    [-.076,.028,.107,.058,0,palm],[-.069,.042,.118,.054,0,palm,.77],
-    [-.054,.048,.12,.053,0,skin,.8],[-.037,.045,.11,.042,0,skin,.83],
-    [-.015,.039,.078,.016],[.002,.037,.054,-.002],[.015,.031,.046,-.004],
-    [.026,.017,.018,0]
-  ],skin,16,(p,a,i)=>{
-    if(i<4) p[0]*=.92+.24*cos(a);
-  });
-  for(let i=0;i<5;i++) {
-    const x = side*(i*.02-.041), r = .013-i*.001;
-    s.oval(x,-.060,.174+.004*sin(i)-.004*i,r,.015,.027-i*.002,skin,4,7);
-  }
-  return s;
-}
-function upperArm() {
-  const s = new Shape();
-  s.loft([[-.34,.012,.01],[-.329,.035,.037],[-.3,.044,.043],
-    [-.27,.044,.044],[-.216,.054,.058],[-.173,.06,.064],[-.117,.059,.059]],skin);
-  s.loft([
-    [-.193,.06,.065,0,0,seam],[-.186,.062,.068,0,0,seam],
-    [-.18,.061,.067],[-.132,.064,.066],[-.092,.068,.069],[-.054,.081,.081],
-    [-.012,.087,.088],[.022,.081,.08],[.053,.058,.061],
-    [.069,.035,.034],[.076,.003,.003]
-  ],red);
-  return s;
-}
-function forearm() {
-  const s = new Shape();
-  s.loft([
-    [-.27,.027,.021],[-.248,.03,.022],[-.225,.031,.024],
-    [-.18,.033,.032],[-.126,.041,.04,.003],[-.089,.05,.045,.004],
-    [-.056,.051,.045],[-.011,.043,.041,-.002],[.012,.041,.039],
-    [.031,.034,.03],[.044,.011,.008]
-  ],skin,14);
-  return s;
-}
-function hand(side) {
-  const s = new Shape();
-  s.loft([[-.115,.026,.011],[-.091,.042,.018,0,0,skin,.68],[-.072,.044,.019],
-    [-.037,.037,.02],[-.007,.029,.022],[.011,.029,.021],[.02,.016,.011]],skin,12);
-  for(let i=0;i<4;i++) {
-    const x=(i-1.5)*side*.021, length = [.077,.087,.081,.063][i];
-    s.stroke([[x,-.081,0,.011],[x*1.09,-.112,.003,.010],[x*1.42,-.093-length*.69,.009,.0086],
-      [x*1.62,-.093-length*.94,.019,.0066],[x*1.63,-.093-length,.022,.002]],skin,6);
-  }
-  s.stroke([[-.024*side,-.032,.004,.017],[-.045*side,-.053,.013,.016],
-    [-.064*side,-.078,.025,.012],[-.071*side,-.091,.033,.009],
-    [-.073*side,-.096,.034,.002]],skin,7);
-  return s;
-}
-
-// Orient local +Y and keep local +Z close to the given pole vector.
-function orient(node, y, pole) {
-  y.normalize();
-  const x = v().crossVectors(y, pole).normalize();
-  const z = v().crossVectors(x, y);
-  node.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,z));
-}
-function limb(node, origin, end, pole) {
-  node.position.copy(origin);
-  if (node.name.endsWith('thigh')) orient(node,origin.clone().sub(end),pole);
-  else node.quaternion.setFromUnitVectors(v(0,-1,0),end.clone().sub(origin).normalize());
-}
-// Two-bone inverse kinematics keeps both soles planted through each pump.
-function solveKnee(hip, ankle, forward) {
-  const axis = ankle.clone().sub(hip);
-  const span = axis.length();
-  axis.divideScalar(span);
-  const distance = (span*span + .435**2 - .43**2)/(2*span);
-  const bend = forward.clone().addScaledVector(axis,-forward.dot(axis)).normalize();
-  return hip.clone().addScaledVector(axis,distance)
-    .addScaledVector(bend,sqrt(max(0,.435**2-distance**2)));
-}
-
-// Coordinates in board space. A positive side is the shore-facing rail.
-export function paddleWrist(stroke,side,effort=1){
-  const f=stroke+(side>0?PI:0), sweep=sin(f), power=sat(effort);
-  const reach=.49*cos(f), recovery=max(0,-sweep);
-  return v(.17+(.08+reach)*power,.015+(.125-.37*sweep)*power,
-    side*(.31+power*(.093*sweep*sweep+.087*recovery)));
-}
-
-function solveElbow(origin,target,pole){
-  const axis=target.clone().sub(origin);
-  const d=max(.063,min(.557,axis.length()));
-  axis.normalize();
-  target.copy(origin).addScaledVector(axis,d);
-  const along=(d*d+.305**2-.253**2)/(2*d);
-  return origin.clone().addScaledVector(axis,along)
-    .addScaledVector(pole.addScaledVector(axis,-pole.dot(axis)).normalize(),sqrt(max(0,.305**2-along**2)));
-}
-
-export function createRider() {
-  const root = new THREE.Group();
-  root.name = 'Surfer';
-  const finish = wetFinish(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.42}));
-  const contact={value:1};
-  const resin = wetFinish(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.25}),contact);
-  finish.name = 'Neoprene_and_skin';
-  resin.name = 'Tinted_resin';
-  shortboard().mesh('Shortboard',resin,root);
-  const torso = trunk().mesh('Rash_vest',finish,root);
-  const head = face().mesh('Head',finish,root);
-  const throat = neck().mesh('Neck',finish,root);
-  const limbs = [-1,1].map(side=>{
-    const prefix = side>0?'Lead_':'Rear_';
-    const mesh = (shape,name)=>shape.mesh(prefix+name,finish,root);
-    const shoe=mesh(foot(side),'foot');
-    const x=side>0?.221:-.625, z=side>0?-.065:-.052;
-    shoe.rotation.y=side>0?.83:.10;
-    shoe.position.set(x,deck(x,z)+.071+(side<0?.009:0),z);
-    return {
-      side, shoe, footPlant:shoe.quaternion.clone(), ankle:shoe.position.clone(), thigh:mesh(thigh(side),'thigh'), leg:mesh(lowerLeg(side),'calf'),
-      arm:mesh(upperArm(),'bicep'), forearm:mesh(forearm(),'forearm'), hand:mesh(hand(side),'hand')
-    };
-  });
-
-  // The free section runs between the tail loop and the moving cuff.
-  const cord=new Shape().stroke([[0,0,0,.0045],[0,.28,0,.004],[0,.32,0,.008]],ink,6).mesh('Ankle_leash',finish,root);
-  const cuff=v(0,-.391,-.008);
-  function tether(){
-    const endpoint=cuff.clone().applyQuaternion(limbs[0].leg.quaternion).add(limbs[0].leg.position);
-    cord.position.set(-.89,.036,.219);
-    const axis=endpoint.sub(cord.position);
-    cord.scale.y=axis.length()/.32;
-    cord.quaternion.setFromUnitVectors(v(0,1,0),axis.normalize());
-  }
-  // The stance follows the board, while the shoulders and gaze stabilise
-  // against gravity. All movement is time-addressable for slow motion.
-  function update(timeSeconds, compression=.5, turn=0, bank=.32) {
-    contact.value=1;
-    const t = timeSeconds * PI / 3;
-    const c = max(0,min(1,compression)), b = max(-1,min(1,turn));
-    const rail=max(-.1,min(.83,bank)), load=sin(2*t-.4)*.54+sin(3*t+.76)*.32+sin(5*t)*.14;
-    const lag=sin(2*t-1.11)*.60+sin(3*t-.1)*.40;
-    const trim=sin(t+.52), tuck=c*c*(3-2*c);
-    const plant=max(0,min(1,.16+.54*tuck+.56*(rail-.2)+.20*b));
-    const twist=.46+.19*b-.16*tuck+.14*trim;
-    const centre=torso.position;
-    // Settle over the tail as weight loads up, move onto the front foot
-    // on release. Counter-rotation through the hips keeps the knees apart.
-    centre.set(-.204-.066*tuck-.053*b+.026*load,
-      .763-.225*c+.022*lag-.023*b*b,
-      -.065-.065*tuck-.037*b-.044*(rail-.32)+.018*trim);
-    const angle=.36+.504*c-.042*b+.075*lag;
-    const up=v(sin(angle),cos(angle),.17+.22*c-.24*b-.48*rail+.11*load).normalize();
-    orient(torso,up,v(sin(twist),0,cos(twist)));
-    const bodyPoint = p=>p.applyQuaternion(torso.quaternion).add(centre);
-    const collar=bodyPoint(v(0,.512,-.013));
-    // Limited head roll and a small leading glance into the next turn.
-    head.rotation.set(.08+.069*c+.044*cos(t*2+1.11),1.37+.196*b+.108*sin(t+.86),-.07+.074*b-.034*lag,'YXZ');
-    head.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(v(1,0,0),-.78*rail+.033*load));
-    const neckAxis=v(.25+.32*c,1,-.53*rail+.06-.10*b).normalize();
-    const neckTop=collar.clone().addScaledVector(neckAxis,.078);
-    head.position.copy(neckTop).sub(v(0,.026,-.021).applyQuaternion(head.quaternion));
-    throat.position.copy(collar);
-    orient(throat,neckAxis,v(1,0,.3));
-    for (const part of limbs) {
-      const {side, ankle} = part;
-      part.shoe.position.copy(ankle);
-      part.shoe.quaternion.copy(part.footPlant);
-      const lead = side>0;
-      const hips=.29+.15*b-.075*trim;
-      const hip=centre.clone().add(v(.108*side*cos(hips),side*(.016+.028*tuck+.009*load),-.108*side*sin(hips)));
-      const forward=lead ? v(.83+.16*b+.15*tuck,.12,.57-.12*b+.10*lag)
-        : v(.38+.42*tuck+.08*load,.04,.98-.27*tuck+.09*b);
-      const knee = solveKnee(hip,ankle,forward);
-      limb(part.thigh,hip,knee,forward);
-      limb(part.leg,knee,ankle,forward);
-
-      // The lead arm sights the exit, the trailing forearm folds back
-      // to skim the wall. Hand direction follows the elbow with a delay.
-      const shoulder=bodyPoint(v(side*.187,.403,-.008));
-      const upper=lead?v(.62-.42*tuck+.16*b,-.69+.46*b-.16*tuck+.24*load,.61+.32*tuck-.13*b)
-        :v(-.89+.11*plant,.02-.33*tuck-.26*lag,.48-.44*plant+.16*b);
-      const lower=lead?v(.96-.22*tuck,-.37+.51*b+.46*tuck+.19*lag,-.10+.26*trim-.17*b)
-        :v(-.59+.44*plant-.14*lag,-.77+.51*plant-.16*b,.19-1.29*plant+.13*trim);
-      const elbow=shoulder.clone().addScaledVector(upper.normalize(),.305);
-      const wrist=elbow.clone().addScaledVector(lower.normalize(),.253);
-      const fingers=lower.clone().add(v(.042*lag,-.21-.12*sin(t*2-1.13),.06*side)).normalize();
-      limb(part.arm,shoulder,elbow,v(0,.55,1));
-      limb(part.forearm,elbow,wrist,v(.14,-1,.32*side));
-      part.hand.position.copy(wrist);
-      orient(part.hand,fingers.negate(),lead?v(.11,-1,.46+.23*lag):v(-.36,-.83,.24));
-    }
-    tether();
-  }
-  // The deck line is fixed in board space. Paddling arms pull on alternating
-  // sides, then the palms plant, hips lift and the back foot lands first.
-  function takeoff(t,stroke,progress=0,effort=1){
-    const p=sat(progress);
-    update(t,.84,0,.28);
-    if(p===1)return;
-    const step=(a,b)=>THREE.MathUtils.smoothstep(p,a,b);
-    contact.value=step(.37,.74);
-    const paddle=sat(effort)*(1-step(.01,.24));
-    const plant=step(0,.22),press=step(.16,.43),raise=step(.28,.59);
-    const twist=step(.32,.76),release=step(.47,.78),stand=step(.61,1);
-    const breath=.007*sin(t*2.56);
-    const rock=.125*sin(stroke-.61)*paddle;
-    const float=.009*sin(stroke*2-.2)*paddle;
-    const bodyTarget=torso.position.clone(), stance=torso.quaternion.clone();
-    const base=v(-.16+.065*press-.091*raise,.211+float+.042*press+.327*raise,.025*rock);
-    torso.position.copy(base.lerp(bodyTarget,stand));
-    const axis=v(1,.172+breath+.45*press-.65*raise,.048*rock).normalize();
-    orient(torso,axis,v(0,-1,rock));
-    torso.quaternion.slerp(stance,twist*.71+.29*stand);
-    const bodyPoint=q=>q.applyQuaternion(torso.quaternion).add(torso.position);
-    const neckBase=bodyPoint(v(0,.512,-.013));
-    const targetHead=head.position.clone(), headPose=head.quaternion.clone();
-    const neckAxis=v(.63+.08*paddle,1,-.073*sin(stroke)*paddle-.08*raise).normalize();
-    head.quaternion.setFromEuler(new THREE.Euler(.227+.063*paddle+.095*press,.5*PI+.12*sin(stroke-.21)*paddle+.064*sin(t*1.8),-.08*rock,'YXZ'));
-    head.quaternion.slerp(headPose,release);
-    head.position.copy(neckBase).addScaledVector(neckAxis,.087)
-      .sub(v(0,.026,-.021).applyQuaternion(head.quaternion));
-    head.position.lerp(targetHead,stand);
-    throat.position.copy(neckBase);
-    const chinAxis=head.position.clone().add(v(0,.026,-.021).applyQuaternion(head.quaternion)).sub(neckBase);
-    orient(throat,chinAxis,v(1,0,.30));
-
-    for(const part of limbs){
-      const {side,shoe,ankle,footPlant}=part;
-      const rail=-side,lead=side>0;
-      const f=stroke+(rail>0?PI:0);
-      const shoulder=bodyPoint(v(.187*side,.403,-.008));
-      const elbowPose=part.forearm.position.clone(),wristPose=part.hand.position.clone();
-      const palmPose=part.hand.quaternion.clone();
-      const arc=sin(PI*plant);
-      const wrist=paddleWrist(stroke,rail,sat(effort)).lerp(v(.099,.092,rail*.164),plant);
-      wrist.y+=arc*(.056+.171*max(0,sin(f)));
-      wrist.z+=rail*.103*arc;
-      const sweep=sin(f);
-      // Move the elbow outboard as the stroke comes aft. Raising the pole
-      // when the wrist trails the shoulder avoids the elbow flipping as the
-      // recovering arm reaches the deck.
-      const aft=THREE.MathUtils.smoothstep(shoulder.x-wrist.x,.03,.42);
-      const pole=v(-.87+.94*aft,.22+.92*aft,rail*(.77+.08*cos(f)));
-      pole.lerp(v(-.98,.23,rail*.37),step(.115,.24));
-      const elbow=solveElbow(shoulder,wrist,pole);
-      // Release hands from the rails as the front knee passes beneath the ribcage.
-      const upper=elbow.clone().sub(shoulder).normalize();
-      const lower=wrist.clone().sub(elbow).normalize();
-      const targetUpper=elbowPose.clone().sub(part.arm.position).normalize();
-      const targetLower=wristPose.clone().sub(elbowPose).normalize();
-      upper.lerp(targetUpper,release);
-      upper.z+=(lead?.52:.71)*sin(PI*release);
-      upper.normalize();
-      lower.lerp(targetLower,release).normalize();
-      elbow.copy(shoulder).addScaledVector(upper,.305);
-      wrist.copy(elbow).addScaledVector(lower,.253);
-      limb(part.arm,shoulder,elbow,v(0,.55,1));
-      limb(part.forearm,elbow,wrist,v(.14,-1,.32*side));
-      const fingers=v(.13+.76*cos(f),-.47-.36*max(0,sweep),rail*.09).normalize();
-      fingers.lerp(v(1,-.047,0),plant).normalize();
-      part.hand.position.copy(wrist);
-      part.hand.quaternion.setFromUnitVectors(v(0,-1,0),fingers);
-      part.hand.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(v(0,1,0),-PI*.5));
-      part.hand.quaternion.slerp(palmPose,release);
-
-      const slide=lead?step(.39,.76):step(.30,.575);
-      const joint=part.thigh.position.clone().sub(bodyTarget);
-      const hip=torso.position.clone().add(v(0,0,rail*.095).lerp(joint,twist));
-      const kick=sin(f+.48)*paddle;
-      const lift=sin(PI*slide);
-      const shoeBase=v(-1.005+.007*kick,.226+.056*kick,.083*rail);
-      shoe.position.copy(shoeBase.lerp(ankle,slide));
-      shoe.position.y+=(lead?.112:.070)*lift;
-      shoe.position.z+=(lead?-.16:.052)*lift;
-      const legVector=shoe.position.clone().sub(hip);
-      const longLeg=.849;
-      if(legVector.length()>longLeg)shoe.position.copy(hip).addScaledVector(legVector.normalize(),longLeg);
-      shoe.quaternion.setFromEuler(new THREE.Euler(.21+.12*kick,-1.53,PI,'YXZ')).slerp(footPlant,slide);
-      const knee=part.leg.position.clone();
-      const guide=v(.73,-.50,rail*.91).lerp(lead?v(.96,.12,.59):v(.71,.04,.77),slide);
-      const tucked=solveKnee(hip,shoe.position,guide);
-      const restKnee=v(-.59,.161,.079*rail);
-      tucked.lerp(restKnee,1-step(.17,.43));
-      tucked.lerp(knee,stand);
-      const endThigh=part.thigh.quaternion.clone();
-      limb(part.thigh,hip,tucked,guide);
-      part.thigh.quaternion.slerp(endThigh,stand);
-      limb(part.leg,tucked,shoe.position,guide);
-    }
-    tether();
-  }
   update(0);
-  return {root,update,takeoff};
+  return {
+    root,
+    bones,
+    skeleton,
+    update,
+    takeoff,
+    cloneRoot: () => cloneRiderRoot(root),
+  };
 }

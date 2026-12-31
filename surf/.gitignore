@@ -1,4 +1,5 @@
 node_modules/
+dist/
 .DS_Store
 output/
 *.csv
@@ -10,3 +11,10 @@ db/
 puppeteer_profile/
 .env
 .env.*
+*.p8
+*.jks
+*.keystore
+*.ipa
+*.xcarchive
+android/keystore.properties
+ios/App/build/

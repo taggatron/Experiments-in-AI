@@ -1,11 +1,14 @@
+import { isNativeApp } from './native.js';
+
 const clamp=(v,l,h)=>Math.min(h,Math.max(l,v));
-export function controls(canvas,state,render){
+export function controls(canvas,state,render,isWatch=()=>true){
   const get=id=>document.getElementById(id);
   const names=['Barrel','In the tube','Shoreline','Aerial','Surfer'];
   const views=get('views'),settings=get('settings'),ui=get('ui');
   const label=get('camera').querySelector('span');
   let timer;
   function wake(){
+    if(!isWatch())return;
     ui.classList.remove('sleep');
     clearTimeout(timer);
     if(settings.hidden&&views.hidden&&!state.paused)timer=setTimeout(()=>ui.classList.add('sleep'),3200);
@@ -16,6 +19,9 @@ export function controls(canvas,state,render){
       get(id).setAttribute('aria-expanded',String(!container.hidden));
     }
     wake();
+  }
+  function hasOpenMenu(){
+    return !views.hidden || !settings.hidden;
   }
   function refresh(){
     get('play').setAttribute('aria-label',state.paused?'Play':'Pause');
@@ -44,13 +50,16 @@ export function controls(canvas,state,render){
   };
   get('visible').onchange=e=>{state.surfer=e.target.checked;render()};
   const fs=get('full');
-  if(!document.fullscreenEnabled&&!document.webkitFullscreenEnabled)fs.hidden=true;
+  if(isNativeApp()||(!document.fullscreenEnabled&&!document.webkitFullscreenEnabled))fs.hidden=true;
   fs.onclick=async()=>{
     menu();
-    if(document.fullscreenElement||document.webkitFullscreenElement)await (document.exitFullscreen||document.webkitExitFullscreen).call(document);
-    else await (document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen)?.call(document.documentElement);
+    try{
+      if(document.fullscreenElement||document.webkitFullscreenElement)await (document.exitFullscreen||document.webkitExitFullscreen).call(document);
+      else await (document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen)?.call(document.documentElement);
+    }catch{}
   };
   addEventListener('keydown',e=>{
+    if(!isWatch())return;
     if(e.code==='Escape'){menu();return}
     if(e.target.tagName==='INPUT')return;
     if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();get('play').click()}
@@ -61,36 +70,62 @@ export function controls(canvas,state,render){
   });
   const pointers=new Map();
   const distance=()=>{const [a,b]=pointers.values();return Math.hypot(a.x-b.x,a.y-b.y)};
-  let lastTap=0,start;
-  canvas.onpointerdown=e=>{
-    menu();canvas.setPointerCapture(e.pointerId);
-    start={x:e.clientX,y:e.clientY};
-    pointers.set(e.pointerId,start);
-  };
-  canvas.onpointermove=e=>{
+  let lastTap=0,start=null;
+  function clearPointers(){
+    for(const id of pointers.keys()){
+      try{canvas.releasePointerCapture(id);}catch{}
+    }
+    pointers.clear();
+    start=null;
+    lastTap=0;
+  }
+  canvas.addEventListener('pointerdown',e=>{
+    if(!isWatch())return;
+    if(e.pointerType==='mouse'&&e.button!==0)return;
+    menu();
+    try{canvas.setPointerCapture(e.pointerId);}catch{}
+    const pt={x:e.clientX,y:e.clientY};
+    start=pointers.size===0?pt:null;
+    pointers.set(e.pointerId,pt);
+  });
+  canvas.addEventListener('pointermove',e=>{
+    if(!isWatch()){clearPointers();return}
     const old=pointers.get(e.pointerId);
     if(!old)return;
     const pinch=pointers.size===2, before=pinch?distance():0;
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(pinch)state.zoom=clamp(state.zoom*before/Math.max(1,distance()),.57,1.53);
-    else{
+    else if(pointers.size===1){
       state.orbit=clamp(state.orbit-(e.clientX-old.x)*.0044,-1.75,1.75);
       state.pitch=clamp(state.pitch+(e.clientY-old.y)*.003,-.47,1.13);
-    }
+    }else return;
     render();
-  };
-  canvas.onpointerup=e=>{
+  });
+  canvas.addEventListener('pointerup',e=>{
+    if(!pointers.has(e.pointerId))return;
     pointers.delete(e.pointerId);
-    if(!pointers.size&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<5){
+    const tapStart=start;
+    if(!pointers.size)start=null;
+    if(!isWatch())return;
+    if(!pointers.size&&tapStart&&Math.hypot(e.clientX-tapStart.x,e.clientY-tapStart.y)<5){
       const now=performance.now();if(now-lastTap<335)select(state.view);lastTap=now;
     }
+  });
+  const dropPointer=e=>{
+    if(pointers.delete(e.pointerId)&&!pointers.size)start=null;
   };
-  canvas.onpointercancel=e=>pointers.delete(e.pointerId);
-  canvas.onwheel=e=>{e.preventDefault();state.zoom=clamp(state.zoom*Math.exp(e.deltaY*.0013),.57,1.53);render()};
+  canvas.addEventListener('pointercancel',dropPointer);
+  canvas.addEventListener('lostpointercapture',dropPointer);
+  addEventListener('blur',clearPointers);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearPointers()});
+  canvas.addEventListener('wheel',e=>{
+    if(!isWatch())return;
+    e.preventDefault();state.zoom=clamp(state.zoom*Math.exp(e.deltaY*.0013),.57,1.53);render();
+  },{passive:false});
   addEventListener('pointermove',wake,{passive:true});
   addEventListener('pointerdown',wake,{passive:true});
   ui.addEventListener('pointerup',e=>{if(e.pointerType==='mouse'||e.pointerType==='touch')setTimeout(()=>document.activeElement?.blur(),10)});
   refresh();
   if(new URLSearchParams(location.search).has('clean'))ui.hidden=true;
-  return {refresh,select};
+  return {refresh,select,menu,hasOpenMenu,clearPointers};
 }

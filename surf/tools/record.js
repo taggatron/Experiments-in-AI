@@ -5,7 +5,7 @@ import {once} from 'node:events';
 const browser=await chromium.launch({args:['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']});
 const page=await browser.newPage({viewport:{width:1600,height:900}});
 page.on('pageerror',e=>console.log('err',e.message));
-await page.goto('http://127.0.0.1:4176/?pause');
+await page.goto('http://127.0.0.1:4176/?pause&record');
 await page.waitForTimeout(500);
 const ff=spawn('ffmpeg',['-v','error','-y','-framerate','30','-f','image2pipe','-vcodec','mjpeg','-i','pipe:0','-c:v','libx264','-crf','16','-preset','fast','-pix_fmt','yuv420p','-movflags','+faststart','Breakwater.mp4'],{stdio:['pipe','ignore','inherit']});
 const finish=once(ff,'close');

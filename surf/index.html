@@ -4,18 +4,49 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0a384c">
-<title>Breakwater · Surf study</title>
+<meta name="description" content="Ride breaking ocean barrels and spilling beach breaks in real-time 3D. Paddle in, pop up, carve the face, and thread the tube.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Breakwater">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+<title>Breakwater · Surf</title>
 <style>
 *{box-sizing:border-box}
-:root{color-scheme:dark;--sea:#a2f8e4;--line:1px solid #defffa2c}
-html,body{margin:0;background:#0b4558;color:white;width:100%;height:100%;overflow:hidden;font:14px system-ui,-apple-system,sans-serif}
+:root{
+  color-scheme:dark;
+  --sea:#a2f8e4;
+  --line:1px solid #defffa2c;
+  --safe-top:var(--safe-area-inset-top,env(safe-area-inset-top,0px));
+  --safe-right:var(--safe-area-inset-right,env(safe-area-inset-right,0px));
+  --safe-bottom:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px));
+  --safe-left:var(--safe-area-inset-left,env(safe-area-inset-left,0px));
+}
+html,body{
+  margin:0;
+  background:#072c3d;
+  color:white;
+  width:100%;
+  height:100%;
+  height:100dvh;
+  overflow:hidden;
+  overscroll-behavior:none;
+  user-select:none;
+  -webkit-user-select:none;
+  -webkit-touch-callout:none;
+  -webkit-tap-highlight-color:transparent;
+  font:14px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
 canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
 canvas:active{cursor:grabbing}
-#ui{position:absolute;bottom:max(env(safe-area-inset-bottom),20px);left:50%;transform:translateX(-50%);transition:opacity .45s;user-select:none;-webkit-user-select:none}
+body.playing canvas{cursor:default}
+#ui{position:fixed;bottom:max(var(--safe-bottom),20px);left:50%;transform:translateX(-50%);transition:opacity .45s;user-select:none;-webkit-user-select:none;z-index:2}
 #ui.sleep:not(:focus-within):not(:hover){opacity:0;pointer-events:none}
 nav,aside{background:#041d27d9;-webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px);box-shadow:0 6px 34px #002b3033;border:var(--line);padding:6px;display:flex;align-items:center;border-radius:32px}
 button,input,select{font:inherit;color:inherit;accent-color:var(--sea);cursor:pointer}
-button{display:flex;gap:8px;align-items:center;justify-content:center;border:none;background:transparent;font-weight:560;min-width:44px;height:44px;border-radius:32px;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+button{display:flex;gap:8px;align-items:center;justify-content:center;border:none;background:transparent;font-weight:560;min-width:44px;height:44px;border-radius:32px;white-space:nowrap;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--sea)}
 button:hover,button[aria-expanded=true]{background:#cefff316}
 button[aria-expanded=true]{color:var(--sea)}
@@ -27,7 +58,7 @@ button[aria-expanded=true]{color:var(--sea)}
 svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 #camera svg:last-child{width:13px}
 i{display:block;width:1px;height:20px;background:#defffa36}
-aside{position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);width:min(295px,92vw);border-radius:22px;flex-direction:column;align-items:stretch;max-height:calc(100dvh - 108px - env(safe-area-inset-bottom));overflow:auto}
+aside{position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);width:min(295px,92vw);border-radius:22px;flex-direction:column;align-items:stretch;max-height:calc(100dvh - 108px - var(--safe-top) - var(--safe-bottom));overflow:auto}
 aside button{border-radius:16px;padding:0 14px;justify-content:space-between}
 aside button[aria-pressed=true]{color:var(--sea);background:#cefff310}
 aside button[aria-pressed=true]:after{content:'✓'}
@@ -38,14 +69,14 @@ input[type=range]{margin:2px 0 11px;width:100%}
 input[type=checkbox]{width:19px;height:19px;margin:0}
 small{font-size:12px;color:#c0d8db;display:block;line-height:1.6;border-top:var(--line);margin-top:12px;padding-top:11px}
 [hidden]{display:none !important}
-#loading{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(160deg,#165766,#061e2c);letter-spacing:.07em;z-index:4;text-align:center;padding:28px}
-@media(max-width:380px){#camera{padding:0 6px;gap:6px}#camera svg:first-child{display:none}#speed{min-width:49px}#ui{bottom:max(10px,env(safe-area-inset-bottom))}}
-@media(max-height:510px){#ui{bottom:max(8px,env(safe-area-inset-bottom))}nav{padding:3px}nav button{height:37px;min-width:37px}aside button{min-height:38px}}
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(160deg,#165766,#061e2c);letter-spacing:.07em;z-index:10;text-align:center;padding:28px;transition:opacity .28s}
+@media(max-width:380px){#camera{padding:0 6px;gap:6px}#camera svg:first-child{display:none}#speed{min-width:49px}#ui{bottom:max(10px,var(--safe-bottom))}}
+@media(max-height:510px){#ui{bottom:max(8px,var(--safe-bottom))}nav{padding:3px}nav button{height:37px;min-width:37px}aside button{min-height:38px}}
 </style>
 </head>
 <body>
 <div id="loading" role="status">Preparing the surf…</div>
-<canvas aria-label="Surfing on a tropical beach. Drag to orbit. Pinch or scroll to zoom."></canvas>
+<canvas aria-label="Breakwater surfing scene. Drag to orbit in watch mode, or tap Ride wave to surf."></canvas>
 <div id="ui">
 <aside id="views" hidden aria-label="Camera views"></aside>
 <aside id="settings" hidden aria-label="Scene settings">
@@ -65,7 +96,7 @@ small{font-size:12px;color:#c0d8db;display:block;line-height:1.6;border-top:var(
 <button id="full" aria-label="Toggle full screen"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
 </nav>
 </div>
-<script>if(!document.querySelector('canvas').getContext('webgl2',{antialias:true,preserveDrawingBuffer:true,powerPreference:'high-performance',alpha:false})){document.querySelector('#loading').textContent='Open this scene in a browser with WebGL 2 enabled.'}</script>
+<script>(function(){var c=document.createElement('canvas'),g=c.getContext('webgl2',{antialias:true,powerPreference:'high-performance',alpha:false});if(!g){document.querySelector('#loading').textContent='Open Breakwater in a browser or device with WebGL 2 enabled.'}else{var e=g.getExtension('WEBGL_lose_context');if(e)e.loseContext()}})()</script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>
