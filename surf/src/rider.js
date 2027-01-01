@@ -846,6 +846,7 @@ export function createRider() {
     skeleton,
     update,
     takeoff,
+    setStyle: rig.setStyle,
     cloneRoot: () => cloneRiderRoot(root),
   };
 }

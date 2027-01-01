@@ -221,6 +221,14 @@ export function createAudio() {
       case 'best':
         chime([523.25, 659.25, 783.99, 1046.5], 0.22, 0.075);
         break;
+      case 'depart':
+        chime([440, 554.37, 659.25], 0.2, 0.065);
+        burst(760, 0.9, 0.14, 0.34);
+        break;
+      case 'arrive':
+        chime([523.25, 659.25, 783.99], 0.22, 0.07);
+        burst(1150, 1.1, 0.15, 0.26);
+        break;
       default:
         break;
     }

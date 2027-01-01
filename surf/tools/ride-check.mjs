@@ -1,0 +1,61 @@
+import {chromium} from 'playwright';
+import {pathToFileURL} from 'node:url';
+import assert from 'node:assert/strict';
+const browser=await chromium.launch({args:['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']});
+try{
+const errors=[];
+const vp=process.argv[2]||'wide';
+const dims={wide:[1000,600],phone:[390,844],land:[844,390],small:[320,568]};
+const [width,height]=dims[vp];
+const isMobile=vp!=='wide';
+const page=await browser.newPage({viewport:{width,height},isMobile,hasTouch:isMobile});
+page.on('console',m=>{if (m.type()==='error')errors.push(m.text().slice(0,120))});page.on('pageerror',e=>errors.push(e.message));
+const base=process.argv.includes('offline')?pathToFileURL('Breakwater.html').href:'http://127.0.0.1:4176/';
+await page.goto(base+'?lineup&pause&record');
+await page.waitForSelector('#loading',{state:'hidden',timeout:15000});
+const tap=async selector=>isMobile?page.tap(selector):page.click(selector);
+const shot=async name=>{await page.screenshot({path:'output/playwright/'+vp+name+'.png'})};
+const advance=async n=>await page.evaluate(n=>advanceTime(n),n);
+const state=()=>page.evaluate(()=>JSON.parse(render_game_to_text()).game);
+const action=async()=>isMobile?tap('#action'):page.keyboard.press('Space');
+await tap('[data-rider="'+(isMobile?1:2)+'"]');await tap('[data-board="2"]');
+if(process.argv.includes('standard'))await tap('#pickStandard');
+await shot('start');
+await tap('#launch');await page.evaluate(()=>model.state.paused=true);
+if(isMobile){
+ const b=await page.locator('#action').boundingBox();const x=b.x+6,y=b.y+12;
+ const cd=await page.context().newCDPSession(page);
+ await cd.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+ await advance(640);await shot('paddle');await advance(990);
+ await cd.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+}else{
+ await page.keyboard.down('Space');await advance(640);await shot('paddle');
+ await advance(990);await page.keyboard.up('Space');
+}
+console.log('catch?',(await state()).phase);
+assert.equal((await state()).phase,'catch');
+await action();await advance(300);assert.equal((await state()).phase,'glide');
+await action();await advance(285);await shot('pop');
+await advance(440);await shot('surf');assert.equal((await state()).phase,'surf');
+await advance(230);
+if(isMobile)await tap('#jump');else await page.keyboard.press('Space');
+const approach=(await state()).move;
+assert.equal(approach,'approach');
+for(let i=0;i<10&&(await state()).move==='approach';i++)await advance(120);
+await advance(110);if(isMobile)await tap('#jump');else await page.keyboard.press('Space');
+await advance(205);await shot('air');
+console.log('flight',(await state()).airHeight,(await state()).rotation);
+assert.ok((await state()).rotation>0);
+await advance(1560);assert.equal((await state()).landed,1);
+if(isMobile)await tap('#cutback');else await page.keyboard.press('x');
+assert.equal((await state()).move,'cutback');
+await advance(670);await shot('cut');
+await advance(1250);assert.equal((await state()).cutbacks,1);
+await shot('landed');console.log('Ride finished',await state());
+await tap('#exitRide');
+assert.ok(await page.locator('#kit').isVisible());
+assert.equal(await page.locator('[data-board="2"]').getAttribute('aria-pressed'),'true');
+await tap('#watchOnly');await tap('#ride');await tap('#exitRide');await tap('#reselect');
+assert.ok(await page.locator('#kit').isVisible());
+console.log('errors',errors);assert.equal(errors.length,0);
+}finally{await browser.close()}

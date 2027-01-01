@@ -629,6 +629,62 @@ export function getRiderNormalMaps() {
   return cachedMaps;
 }
 
+// Shared garment variants retain the underlying stitches, worn fibres,
+// insignia and AO. Only create these maps the first time a kit is shown.
+const garments = [];
+export function garmentMaps(style) {
+  const base = getRiderNormalMaps();
+  if (!style) return base;
+  if (garments[style]) return garments[style];
+
+  const teal = style === 1;
+  function dye(source, shirt) {
+    const { data, width, height } = source.image;
+    const out = new Uint8Array(data);
+    const body = teal ? [13, 121, 128] : [251, 182, 35];
+    const sleeves = teal ? [248, 238, 219] : [28, 36, 53];
+    const accent = teal ? [125, 231, 206] : [253, 240, 197];
+    const stripe = teal ? [230, 196, 116] : [252, 174, 35];
+    for (let y = 0; y < height; y++) {
+      const v = y / (height - 1);
+      for (let x = 0; x < width; x++) {
+        const k = 4 * (y * width + x);
+        const red = data[k], green = data[k + 1], blue = data[k + 2];
+        const tint = smooth(0, 70, red - blue);
+        if (tint > 0.01) {
+          const u = x / (width - 1);
+          const seam = v - 0.661 + 0.052 * sin(TAU * u);
+          let paint = body;
+          if (!shirt) paint = stripe;
+          else if (v < 0.315) paint = v > 0.219 && v < 0.241 ? stripe : sleeves;
+          else if (teal && seam < 0) paint = seam > -0.021 ? accent : [7, 67, 80];
+          else if (!teal && seam < 0.022) paint = seam > 0 ? accent : [209, 81, 23];
+          for (let c = 0; c < 3; c++) {
+            const shade = paint[c] * (red / 227);
+            out[k + c] = Math.round(min(255, data[k + c] * (1 - tint) + shade * tint));
+          }
+        } else if (!shirt && v < 0.954 && blue > red) {
+          out[k + 0] = red * (teal ? 0.61 : 0.86);
+          out[k + 1] = green * (teal ? 1.32 : 0.79);
+          out[k + 2] = blue * (teal ? 1.13 : 0.67);
+        }
+      }
+    }
+    const tex = new THREE.DataTexture(out, width, height, THREE.RGBAFormat);
+    tex.name = source.name + (teal ? '_lagoon' : '_sunset');
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    return tex;
+  }
+  return garments[style] = {
+    rashMap: dye(base.rashMap, true),
+    shortsAlbedo: dye(base.shortsAlbedo, false),
+  };
+}
+
 // Enhance standard PBR materials with physically calibrated ocean-wet Fresnel
 // grazing reflections, subtle saltwater droplet glints, warm dermal subsurface
 // scatter on skin, and dynamic surfboard foot/prone contact shadows.

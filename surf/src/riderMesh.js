@@ -5,7 +5,7 @@
 // Coordinate system in bind pose (metres): +Y up, +Z front, +X anatomical left.
 // On the shortboard: +X is nose, +Z is toe-side (shore) rail.
 import * as THREE from '../vendor/three.module.js';
-import { getRiderNormalMaps, applyWetFinish } from './riderTextures.js';
+import { garmentMaps, getRiderNormalMaps, applyWetFinish } from './riderTextures.js';
 
 const { PI, sin, cos, sqrt, abs, max, min, exp, atan2 } = Math;
 const TAU = PI * 2;
@@ -1271,7 +1271,7 @@ function buildEyesMesh(skeleton, parent, material) {
 //    Feathered matte-wet wavy base shell + sleek razor-tapered 3D swept surfer
 //    locks (ZERO blunt tube ends, ZERO plastic dome glare, ZERO jagged fins!).
 // ---------------------------------------------------------------------------
-function buildHairMesh(skeleton, parent, material) {
+function buildHairMesh(skeleton, parent, material, style = 0) {
   const s = new SkinnedShape();
   const hairWeight = (_x, y, z) => {
     const wNeck = smooth(1.575, 1.518, y) * smooth(-0.04, -0.095, z) * 0.30;
@@ -1380,6 +1380,61 @@ function buildHairMesh(skeleton, parent, material) {
       return [pt[0], pt[1], pt[2], rw, rh, col];
     });
     s.stroke(strokePts, [0.88, 0.85, 0.82], 7, (px, py, pz) => hairWeight(px, py, pz), [0.35, 1.0], true);
+  }
+
+  // Both alternatives use the same skull surface, neck blend and skeleton.
+  // Shapes are generated at selection time and reused on subsequent rides.
+  if (style === 2) {
+    // Close curls follow the silhouette of the actual hair cap. Vary the
+    // vertical offset and twist in successive rows to break up the grid.
+    for (let ring = 0; ring < 7; ring++) {
+      const count = [18, 17, 15, 13, 10, 6, 3][ring];
+      for (let lock = 0; lock < count; lock++) {
+        const u = (lock + 0.43 * ring) / count;
+        const col = Math.round(u * hairCols) % hairCols;
+        const row = 3 + 2 * ring;
+        const seed = 9.52 * lock + 3.41 * ring;
+        const k = 3 * (hairBase + row * (hairCols + 1) + col);
+        const radius = 0.012 + 0.003 * sin(seed) + 0.004 * sin(ring * 0.55);
+        const lum = 0.77 + 0.15 * sin(seed * 5.27);
+        s.oval(s.p[k], s.p[k + 1] + 0.004 * cos(seed), s.p[k + 2],
+          radius, radius * 1.10, radius * 1.05,
+          [lum, lum, lum], [[BONES.Head, 1]], 4, 6);
+      }
+    }
+    return s.buildGeometry(true);
+  }
+
+  if (style === 1) {
+    const knotWeight = [[BONES.Head, 1]];
+    s.oval(0, 1.748, -0.087, 0.047, 0.036, 0.041,
+      [0.76, 0.72, 0.68], knotWeight, 6, 14);
+    s.oval(-0.002, 1.783, -0.110, 0.059, 0.049, 0.055,
+      [1.0, 0.94, 0.88], knotWeight, 9, 20);
+    // The swept sides converge on the tie, with tapered spirals around it.
+    for (let j = 0; j < 14; j++) {
+      const a = j * TAU / 14;
+      const path = [];
+      for (let k = 0; k <= 8; k++) {
+        const f = k / 8, theta = a + 1.12 * f;
+        const r = (0.052 + 0.003 * sin(5 * a)) * sin(f * PI);
+        path.push([-0.002 + 1.08 * r * sin(theta), 1.727 + 0.099 * f,
+          -0.088 - 0.042 * f + r * cos(theta)]);
+      }
+      addLock(path, 0.012, 0.008, 0.80);
+    }
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 6; i++) {
+        const a = side * (1.31 + 0.29 * i);
+        const y = 1.679 - i * 0.021;
+        addLock([skullSurf(a, y, 0.002), skullSurf(a, y + 0.020, 0.011),
+          skullSurf(a + side * 0.17, y + 0.046, 0.014),
+          skullSurf(a + side * 0.49, 1.705, 0.015),
+          [side * 0.042, 1.73, -0.084], [side * 0.026, 1.757, -0.090]],
+          0.0074, 0.004, 0.78);
+      }
+    }
+    return s.buildGeometry(true);
   }
 
   // 1) Swept-back wavy crown ridges flowing smoothly from behind the forehead hairline over the crown to nape
@@ -1909,45 +1964,82 @@ function buildBoardshortsMesh(skeleton, parent, material) {
 // ---------------------------------------------------------------------------
 // 6. Refined Thruster Shortboard (with UVs for deck wax normal map)
 // ---------------------------------------------------------------------------
-function buildShortboardMesh(parent, material) {
+function buildShortboardMesh(parent, material, style = 0) {
+  const fish = style === 1, aerial = style === 2;
+  const railColour = fish ? 0x05716f : aerial ? 0xff9e17 : PAL.rashRed;
+  const pinColour = fish ? 0xfff4ca : aerial ? 0xffe99f : PAL.ink;
+  const deckColour = fish ? 0x6ee4cb : aerial ? 0x1a2230 : PAL.ivory;
+  const stringer = fish ? 0xf8d58b : aerial ? 0xffb128 : PAL.wood;
+  const foil = fish
+    ? [[-0.975, 0.131], [-0.95, 0.142], [-0.90, 0.157], [-0.82, 0.176],
+       [-0.70, 0.198], [-0.57, 0.215], [-0.40, 0.233], [-0.23, 0.242],
+       [-0.10, 0.245], [0.06, 0.243], [0.20, 0.235], [0.34, 0.223],
+       [0.48, 0.209], [0.6, 0.184], [0.71, 0.15], [0.82, 0.103],
+       [0.89, 0.056], [0.936, 0.001]]
+    : aerial ? outline.map(([x, w]) => [x - 0.074 * smooth(0.49, 0.975, x),
+        w * (1 - 0.14 * smooth(0.42, 0.91, x))]) : outline;
   const s = new SkinnedShape();
   const section = [
-    [0, 1, PAL.wood], [0.012, 1, PAL.ivory], [0.30, 0.972, PAL.ivory], [0.62, 0.86, PAL.ivory],
-    [0.81, 0.71, PAL.ivory], [0.858, 0.64, PAL.ivory], [0.87, 0.62, PAL.ink], [0.892, 0.56, PAL.ink],
-    [0.90, 0.54, PAL.coral], [0.965, 0.36, PAL.rashRed], [1.0, 0.05, PAL.rashRed], [0.988, -0.32, PAL.rashRed],
-    [0.962, -0.57, PAL.rashRed], [0.952, -0.61, PAL.ivory], [0.85, -0.80, PAL.ivory], [0.67, -0.91, PAL.ivory],
-    [0.42, -0.96, PAL.ivory], [0, -1, PAL.ivory],
+    [0, 1, stringer], [0.012, 1, deckColour], [0.30, 0.972, deckColour], [0.62, 0.86, deckColour],
+    [0.81, 0.71, deckColour], [0.858, 0.64, deckColour], [0.87, 0.62, pinColour], [0.892, 0.56, pinColour],
+    [0.90, 0.54, style ? pinColour : PAL.coral], [0.965, 0.36, railColour], [1.0, 0.05, railColour], [0.988, -0.32, railColour],
+    [0.962, -0.57, railColour], [0.952, -0.61, deckColour], [0.85, -0.80, deckColour], [0.67, -0.91, deckColour],
+    [0.42, -0.96, deckColour], [0, -1, deckColour],
   ];
   const rails = [
     ...section,
     ...section.slice(1, -1).reverse().map(([z, y, c]) => [-z, y, c]),
   ];
   const stations = [];
-  for (let i = 1; i < outline.length; i++) {
-    const [x0, w0] = outline[i - 1];
-    const [x1, w1] = outline[i];
+  for (let i = 1; i < foil.length; i++) {
+    const [x0, w0] = foil[i - 1];
+    const [x1, w1] = foil[i];
     const steps = Math.ceil((x1 - x0) / 0.036);
     for (let j = 0; j < steps; j++) {
       stations.push([x0 + (x1 - x0) * j / steps, w0 + (w1 - w0) * j / steps]);
     }
   }
-  stations.push(outline[outline.length - 1]);
+  stations.push(foil[foil.length - 1]);
 
-  s.surface(stations.length, rails.length, (i, _a, k) => {
-    const [x, w] = stations[i];
+  // Pairs of close stations keep the coloured resin inlays sharp at any zoom.
+  if (style) {
+    for (const x of [0.378, 0.382, 0.400, 0.404, 0.442, 0.446, 0.513, 0.517, 0.696, 0.700]) {
+      const j = stations.findIndex(([xx]) => xx >= x);
+      if (stations[j][0] - x < 1e-6) continue;
+      const [l, a] = stations[j - 1], [r, b] = stations[j];
+      stations.splice(j, 0, [x, a + (b - a) * (x - l) / (r - l)]);
+    }
+  }
+  const shell = s.surface(stations.length, rails.length, (i, _a, k) => {
+    const [station, w] = stations[i];
     const [zFrac, h, col] = rails[k];
+    const notch = fish ? 0.046 * (1 - abs(zFrac)) * (1 - smooth(-0.975, -0.868, station)) : 0;
+    const sweep = style ? (fish ? 0.071 * zFrac : -0.055 * abs(zFrac)) *
+      smooth(0.22, 0.378, station) * (1 - smooth(0.70, 0.89, station)) : 0;
+    const x = station + notch + sweep;
     const y = rocker(x) + thick(x) * (0.48 + h * (h > 0 ? 0.52 : 0.48));
     const z = zFrac * w;
-    let rgb = hexToLinear(col);
-    if (h > 0.55 && col === PAL.ivory) {
+    let resin = col;
+    if (style && col === deckColour) {
+      if (station >= 0.382 && station <= 0.400) resin = pinColour;
+      if (station >= 0.446 && station <= 0.513) resin = railColour;
+      if (station >= 0.70) resin = fish ? 0xfbf4d9 : 0xf48c0a;
+      if (aerial && zFrac > 0.61 && zFrac < 0.859) resin = 0x3f5369;
+    }
+    let rgb = hexToLinear(resin);
+    if (h > 0.55 && col === deckColour) {
       const waxTone = 1 - 0.08 * gauss((x + 0.14) / 0.52) * gauss(z / 0.18);
       rgb = [rgb[0] * waxTone, rgb[1] * waxTone, rgb[2] * waxTone];
     }
     return { p: [x, y, z], c: rgb, uv: [(x + 1) * 0.5, z * 2.0 + 0.5] };
   }, true);
 
-  for (const [x, w] of [outline[0], outline[outline.length - 1]]) {
-    s.oval(x, rocker(x) + thick(x) * 0.48, 0, 0.002, thick(x) * 0.50, w * 1.15, PAL.ivory, null, 5, 10);
+  if (fish) {
+    s.capRing(shell, rails.length, [-0.929, rocker(-0.929) + 0.48 * thick(-0.929), 0],
+      railColour, [0, 0.5], null);
+  }
+  for (const [x, w] of fish ? [foil.at(-1)] : [foil[0], foil.at(-1)]) {
+    s.oval(x, rocker(x) + thick(x) * 0.48, 0, 0.002, thick(x) * 0.50, w * 1.15, style ? railColour : PAL.ivory, null, 5, 10);
   }
 
   for (const sign of [-1, 1]) {
@@ -1974,7 +2066,7 @@ function buildShortboardMesh(parent, material) {
     }
   }
 
-  for (const [x, c] of [[0.575, PAL.ink], [0.646, PAL.rashRed]]) {
+  for (const [x, c] of style ? [] : [[0.575, PAL.ink], [0.646, PAL.rashRed]]) {
     for (const sign of [-1, 1]) {
       s.surface(2, 6, (i, _a, k) => {
         const z = sign * (sign > 0 ? k : 5 - k) * 0.018;
@@ -1993,14 +2085,16 @@ function buildShortboardMesh(parent, material) {
     [-0.021, 0.056, 0.006, 0.003, -0.009, PAL.ink],
     [0.022, 0.065, 0.007, 0.000, 0.000, PAL.ink],
   ];
-  for (const side of [-1, 0, 1]) {
-    const fx = side ? -0.675 : -0.845;
+  const fins = fish ? [[-0.73, -1], [-0.73, 1]]
+    : aerial ? [[-0.62, -1], [-0.62, 1], [-0.79, -0.65], [-0.79, 0.65]]
+    : [[-0.675, -1], [-0.845, 0], [-0.675, 1]];
+  for (const [fx, side] of fins) {
     s.surface(finRings.length, 10, (j, a, _ii, u, v) => {
       const [y0, rx, rz, zCant, dx, col] = finRings[j];
-      const px = fx + dx + rx * sin(a);
+      const px = fx + (dx + rx * sin(a)) * (fish ? 1.29 : aerial ? 0.87 : 1);
       const pz = side * 0.117 + side * zCant + rz * cos(a);
-      const py = y0 + rocker(px);
-      return { p: [px, py, pz], c: col, uv: [u, v] };
+      const py = y0 * (fish ? 1.16 : aerial ? 0.9 : 1) + rocker(px);
+      return { p: [px, py, pz], c: col === PAL.rashRed ? railColour : col, uv: [u, v] };
     }, true);
   }
 
@@ -2176,12 +2270,58 @@ export function buildRiderRig() {
   const shortsMesh = buildBoardshortsMesh(skeleton, root, shortsMat);
   const leashMesh = buildAnkleLeashMesh(skeleton, root, leashMat);
 
+  // Switch geometry on the existing rig. The stance, bone references, IK
+  // targets, selection preview and water contact stay in the same space.
+  const hairStyles = [hairMesh.geometry];
+  const faces = [skinMesh.geometry];
+  const boards = [shortboard.geometry];
+  let activeRider = 0, activeBoard = 0;
+  function setStyle(riderIndex = 0, boardIndex = 0) {
+    const person = riderIndex === 1 || riderIndex === 2 ? riderIndex : 0;
+    const board = boardIndex === 1 || boardIndex === 2 ? boardIndex : 0;
+    if (person !== activeRider) {
+      if (!hairStyles[person]) {
+        hairStyles[person] = buildHairMesh(null, null, null, person);
+        // Only shift the cheek, jaw and nose, keeping the shared eye sockets
+        // and their eyelids registered to the same neutral head.
+        const geo = faces[0].clone();
+        const positions = geo.attributes.position;
+        const scale = person === 1 ? -1 : 1;
+        for (let i = 0; i < positions.count; i++) {
+          const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
+          if (y < 1.472 || y > 1.628) continue;
+          const jaw = gauss((y - 1.556) / 0.028);
+          const nose = gauss((y - 1.590) / 0.014) * gauss(x / 0.021) * smooth(0.050, 0.081, z);
+          const cheek = gauss((y - 1.606) / 0.010) * gauss((abs(x) - 0.046) / 0.018);
+          positions.setXYZ(i, x * (1 + scale * (0.092 * jaw + 0.135 * nose)), y,
+            z + (person === 1 ? 0.0024 * cheek - 0.0042 * nose : 0.0022 * jaw - 0.0024 * nose));
+        }
+        geo.computeVertexNormals();
+        faces[person] = geo;
+      }
+      const kit = garmentMaps(person);
+      rashMat.map = kit.rashMap;
+      shortsMat.map = kit.shortsAlbedo;
+      skinMesh.geometry = faces[person];
+      hairMesh.geometry = hairStyles[person];
+      skinMat.color.setRGB(...[[1, 1, 1], [1.18, 1.29, 1.36], [0.359, 0.31, 0.328]][person]);
+      hairMat.color.setRGB(...[[1, 1, 1], [4.1, 1.98, 1.48], [0.42, 0.47, 0.54]][person]);
+      activeRider = person;
+    }
+    if (board !== activeBoard) {
+      boards[board] ??= buildShortboardMesh(new THREE.Group(), boardMat, board).geometry;
+      shortboard.geometry = boards[board];
+      activeBoard = board;
+    }
+  }
+
   return {
     root,
     bones,
     skeleton,
     contact,
     footUniforms,
+    setStyle,
     meshes: {
       shortboard,
       skin: skinMesh,

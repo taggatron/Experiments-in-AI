@@ -1,5 +1,6 @@
 // Interactive wave-riding simulation coupled to the parametric wave surface.
 // Phases: watch -> paddle -> catch -> glide -> pop -> surf -> miss.
+import { ratings } from './gear.js';
 import { section, at, impactX, smooth } from './wave.js';
 
 const { sin, cos, sqrt, max, min, abs, exp, atan2, tanh } = Math;
@@ -105,6 +106,143 @@ export function createGame(state, { onEvent } = {}) {
   const camAim = { x: 0, y: 1.5, z: 0.5 };
   let camFov = 46;
 
+  let gear = ratings(state.riderId, state.boardId);
+  let move = '', moveAge = 0, duration = 0, entryS = 0, entryYaw = 0, entryBank = 0;
+  let airHeight = 0, launchHeight = 0, apex = 0, landing = 0, cutback = 0;
+  let rotation = 0, spinFrom = -1, trickLabel = '', labelUntil = 0;
+  let landed = 0, cutbacks = 0, cooldown = 0;
+  const tau = 2 * Math.PI;
+  const blend = (a,b,u) => a+(b-a)*u;
+
+  function clearTricks(){
+    move = trickLabel = '';
+    moveAge = duration = airHeight = apex = landing = cutback = rotation = landed = cutbacks = 0;
+    cooldown = labelUntil = launchHeight = 0;
+    spinFrom = -1;
+    gear = ratings(state.riderId, state.boardId);
+  }
+  function beginMove(name, seconds) {
+    move = name;
+    entryS = s;
+    entryYaw = yaw;
+    entryBank = roll;
+    duration = seconds;
+    moveAge = 0;
+    inTube = false;
+    currentTubeStreak = 0;
+    vs = 0;
+  }
+  function trick(kind = 'air') {
+    if (phase !== 'surf') return false;
+    if (move === 'approach' && kind === 'air' && spinFrom < 0) {
+      spinFrom = 0;
+      return true;
+    }
+    if (move === 'air' && kind === 'air' && moveAge < duration * .57 && spinFrom < 0) {
+      spinFrom = moveAge / duration;
+      return true;
+    }
+    if (move || cooldown > 0 || (kind !== 'air' && kind !== 'cutback')) return false;
+    if (s < (state.standard ? .25 : .05) || speed < 3.45) {
+      trickLabel = 'Climb the face first';
+      labelUntil = simT + 1.1;
+      return false;
+    }
+    const high = state.standard ? 1.97 : .88;
+    const approach = min(1.18, max(.32,(high-s)/(state.standard?1.57:.81)));
+    if (kind === 'air') {
+      beginMove('approach', approach);
+      spinFrom = -1;
+      apex = 0;
+    } else {
+      beginMove('cutback', gear.cutTime);
+    }
+    return true;
+  }
+  function reward(name,points){
+    const bonus = Math.round(points * min(3,combo));
+    score += bonus;
+    trickLabel = name + '  +' + bonus;
+    labelUntil = simT + 1.45;
+    cooldown = simT + .28;
+    move = '';
+    moveAge = 0;
+    vs = 0;
+    cutback = rotation = airHeight = 0;
+    onEvent?.('land');
+  }
+  // Trace a loaded turn on the mesh, then integrate a ballistic flight.
+  // The flight meets the lower face at the end of its arc. Spin is applied
+  // separately so the bank, rail wake and camera never inherit a full turn.
+  function stepMove(t,h,std){
+    moveAge = min(duration,moveAge+h);
+    const u = moveAge/duration, f = smooth(0,1,u);
+    const high = std ? 1.97 : .88;
+    const low = std ? .76 : .395;
+    if(move==='approach'){
+      s = blend(entryS,high,u*(1.33-.33*u));
+      yaw = blend(entryYaw,.45,smooth(0,.58,u));
+      speed = max(4,speed-h*.38);
+      x += (std?.37:2.2)*h;
+      turn = blend(turn,.77,1-exp(-8*h));
+      compression = .62+.33*sin(Math.PI*u)-.27*f;
+      pitch = blend(pitch,.39,1-exp(-9*h));
+      roll = blend(roll,.49,1-exp(-8*h));
+      if(u>=1){
+        launchHeight=sampleSurface(t).y;
+        const drive=min(1.18,max(.79,speed/5.5));
+        apex=gear.lift*drive*sqrt(state.size);
+        const drop=max(0,launchHeight-at(section(x,t,state.size,std),low).y);
+        const up=sqrt(2*9.81*apex);
+        beginMove('air',(up+sqrt(up*up+2*9.81*drop))/9.81);
+        onEvent?.('launch');
+      }
+    }else if(move==='air'){
+      const across=sin(Math.PI*u);
+      s=blend(entryS,low,f);
+      x+=(speed-PEEL_SPEED+.62)*h;
+      const surface=sampleSurface(t);
+      const takeoff=sqrt(2*9.81*apex);
+      const ballistic=launchHeight+takeoff*moveAge-4.905*moveAge*moveAge;
+      const landBlend=smooth(.72,1,u);
+      airHeight=max(0,ballistic-surface.y)*(1-landBlend)+landBlend*(1-u)*duration*3.7;
+      yaw=blend(entryYaw,-.18,f)+steerInput*.19*across;
+      pitch=.39*(1-f)-.22*f-.18*across;
+      roll=blend(entryBank,.27,f)-(.44+.27*steerInput)*across;
+      compression=.37+.57*across+.42*smooth(.74,1,u);
+      turn=.55*cos(Math.PI*u);
+      if(spinFrom>=0)rotation=tau*smooth(spinFrom,1,u);
+      if(u>=1){
+        landing=1;
+        landed++;
+        reward(spinFrom>=0?'Air 360':'Straight air', (spinFrom>=0?440:185)+apex*78);
+      }
+    }else if(move==='cutback'){
+      // Tight roundhouse. At peak yaw the board heads back towards
+      // white water. Roll through the opposite rail for re-entry.
+      const arc=sin(Math.PI*u),load=arc*arc;
+      cutback=load;
+      const top=std?1.46:.70;
+      s=blend(entryS,low,f)+(top-(entryS+low)*.5)*load;
+      yaw=entryYaw*(1-f)+2.47*load-.43*sin(tau*u);
+      const drive=speed*cos(yaw);
+      x+=(drive-PEEL_SPEED)*.44*h;
+      const contact=sampleSurface(t);
+      roll=blend(entryBank,contact.bank*cos(yaw),smooth(0,.26,u))+.32*load;
+      pitch=.15*sin(tau*u)+.06*load;
+      turn=-.92*sin(tau*u);
+      compression=.47+.45*arc;
+      speed+=(5.38+1.36*f-.67*load-speed)*(1-exp(-3*h));
+      if(u>=1){
+        cutbacks++;
+        pumpBoost=.85;
+        reward('Roundhouse cutback',215+gear.handling*11);
+      }
+    }
+    distance+=speed*h;
+    topSpeed=max(topSpeed,speed);
+  }
+
   function modeKey() {
     return state.standard ? 'standard' : 'barrel';
   }
@@ -125,6 +263,9 @@ export function createGame(state, { onEvent } = {}) {
     slot.pop = pop;
     slot.effort = effort;
     slot.stroke = stroke;
+    slot.airHeight = airHeight;
+    slot.landing = landing;
+    slot.cutback = cutback;
   }
 
   function resetTrail(t) {
@@ -182,10 +323,11 @@ export function createGame(state, { onEvent } = {}) {
     state.pitch = 0;
     state.zoom = 1;
 
+    clearTricks();
     phase = 'paddle';
     reason = '';
     x = std ? 3.8 : 4.2;
-    s = std ? 1.24 : 0.70;
+    s = .075;
     vs = 0;
     speed = std ? 2.2 : 2.35;
     power = 0;
@@ -218,8 +360,8 @@ export function createGame(state, { onEvent } = {}) {
     y = surf.y + 0.014;
     z = surf.z;
     roll = min(0.75, max(-0.15, surf.bank * 0.75));
-    pitch = -0.05;
-    yaw = 0;
+    pitch = -.025;
+    yaw = -1.21;
     turn = 0;
     compression = 0.75;
     resetTrail(t);
@@ -227,6 +369,7 @@ export function createGame(state, { onEvent } = {}) {
   }
 
   function exit() {
+    clearTricks();
     phase = 'watch';
     reason = '';
     inTube = false;
@@ -285,6 +428,9 @@ export function createGame(state, { onEvent } = {}) {
     const waveScale = state.size;
     const powerScale = sqrt(waveScale);
     const imp = impactX(t, waveScale);
+    if(cooldown && cooldown <= t) cooldown=0;
+    landing=max(0,landing-h/.42);
+    const inMove=phase==='surf' && !!move;
 
     if (phase === 'paddle') {
       paddleTimer += h;
@@ -303,12 +449,12 @@ export function createGame(state, { onEvent } = {}) {
       // Wave draws closer while paddling into the takeoff zone.
       const targetX = std ? 2.1 : 2.35;
       x += (targetX - x) * (0.42 + 0.48 * power) * h + (actionHeld ? -0.15 : 0.45) * h;
-      const targetS = std ? 1.32 + 0.18 * power : 0.74 + 0.12 * power;
+      const targetS = .12+(std ? 1.38 : .87) * power;
       s += (targetS - s) * (1 - exp(-2.6 * h));
       vs = 0;
       pop = 0;
       turn *= exp(-5 * h);
-      yaw = -0.08 * (1 - power);
+      yaw = -1.21+.65*power;
       pitch = -0.04 - 0.08 * power;
 
       const paddleLimit = std ? 5.6 : 4.9;
@@ -327,9 +473,9 @@ export function createGame(state, { onEvent } = {}) {
       speed += ((std ? 5.1 : 5.4) - speed) * (1 - exp(-2.2 * h));
       const targetX = std ? 1.65 : 1.85;
       x += (targetX - x) * (1 - exp(-2.1 * h));
-      const targetS = std ? 1.44 : 0.80;
+      const targetS = std ? 1.27 : 0.69;
       s += (targetS - s) * (1 - exp(-2.4 * h));
-      yaw = -0.12;
+      yaw += (-.45-yaw) * (1 - exp(-4*h));
       pitch = -0.14;
       pop = 0;
 
@@ -352,7 +498,7 @@ export function createGame(state, { onEvent } = {}) {
       distance += speed * h;
       topSpeed = max(topSpeed, speed);
       score += speed * 4.5 * h;
-      yaw = -0.18;
+      yaw += (-.25-yaw) * (1 - exp(-4*h));
       pitch = -0.22;
       pop = 0;
 
@@ -361,7 +507,7 @@ export function createGame(state, { onEvent } = {}) {
       }
     } else if (phase === 'pop') {
       effort *= exp(-12 * h);
-      pop = min(1, pop + h / 0.56);
+      pop = min(1, pop + h / 0.63);
       const cruise = (std ? 5.75 : 5.65) * powerScale;
       speed += (cruise - speed) * (1 - exp(-2.4 * h));
       const targetS = std ? 0.94 : 0.50;
@@ -380,6 +526,8 @@ export function createGame(state, { onEvent } = {}) {
         pop = 1;
         phase = 'surf';
       }
+    } else if (inMove) {
+      stepMove(t,h,std);
     } else if (phase === 'surf') {
       pop = 1;
       effort = 0;
@@ -398,12 +546,12 @@ export function createGame(state, { onEvent } = {}) {
       // Steering rate along the cross-section profile coordinate s.
       // Left (-1) = down the face (smaller s, larger z, speed gain to outrun closing lip).
       // Right (+1) = up the face (larger s, smaller z, high-line stall into the barrel).
-      const steerGain = std ? 0.96 : 0.58;
+      const steerGain = (std ? 0.96 : 0.58) * gear.rail;
       const gravityPull = std
         ? (s > 0.78 ? -(s - 0.78) * 0.18 : 0)
         : (s > 0.52 ? -(s - 0.52) * 0.28 : 0);
       const targetVs = steerInput * steerGain + gravityPull;
-      vs += (targetVs - vs) * (1 - exp(-7.2 * h));
+      vs += (targetVs - vs) * (1 - exp(-gear.response * h));
       s += vs * h;
 
       // Wave energy varies across the face & along the shoulder.
@@ -425,7 +573,7 @@ export function createGame(state, { onEvent } = {}) {
       // Board yaw aligns with travel direction across the moving peel frame.
       const slopeScale = std ? 1.55 : 2.35;
       const targetYaw = max(-0.72, min(0.72, atan2(vs * slopeScale, max(2.2, speed))));
-      yaw += (targetYaw - yaw) * (1 - exp(-9.0 * h));
+      yaw += (targetYaw - yaw) * (1 - exp(-1.25 * gear.response * h));
       turn += (tanh(2.45 * yaw) - turn) * (1 - exp(-9.5 * h));
 
       // Longitudinal motion relative to the 5.5 m/s peel speed.
@@ -504,17 +652,21 @@ export function createGame(state, { onEvent } = {}) {
     // Recompute final surface contact & orientation after state update.
     const finalSurf = sampleSurface(t);
     const submerge = phase === 'miss' ? 0.14 * wipeoutProgress : 0;
-    y = finalSurf.y + 0.012 - submerge;
+    y = finalSurf.y + 0.012 - submerge + airHeight;
     z = finalSurf.z;
 
+    if(pop<1 && phase!=='miss'){
+      const slope = atan2(sin(yaw)*sin(finalSurf.bank),cos(finalSurf.bank));
+      pitch = slope*(1-.56*pop) - .014+.019*sin(stroke*2)*effort;
+    }
     const heel = (phase === 'surf' ? 0.055 * turn + 0.025 * sin(3 * t) : 0.03 * sin(stroke) * effort);
     const targetRoll = phase === 'miss'
       ? finalSurf.bank + 0.55 * wipeoutProgress
-      : min(0.76, max(-0.22, finalSurf.bank * (phase === 'surf' ? 1.0 : 0.72) + heel));
-    roll += (targetRoll - roll) * (1 - exp(-10 * h));
+      : min(0.76, max(-0.22, finalSurf.bank * (phase === 'surf' ? 1.0 : .94*cos(yaw)) + heel));
+    if(!inMove)roll += (targetRoll - roll) * (1 - exp(-10 * h));
 
-    if (phase === 'surf') {
-      const targetPitch = max(-0.36, min(0.32, vs * (std ? 0.16 : 0.24) + 0.03));
+    if (!inMove && phase === 'surf') {
+      const targetPitch = max(-.42, min(.40,atan2(sin(yaw)*sin(finalSurf.bank),cos(finalSurf.bank))+.025));
       pitch += (targetPitch - pitch) * (1 - exp(-8.5 * h));
     } else if (phase === 'miss') {
       pitch += (-0.34 - pitch) * (1 - exp(-5 * h));
@@ -527,7 +679,7 @@ export function createGame(state, { onEvent } = {}) {
   function getPose() {
     return {
       x, y, z, s, roll, pitch, yaw, turn, compression,
-      pop, effort, stroke,
+      pop, effort, stroke, airHeight, rotation, cutback, landing,
       paddling: phase === 'paddle' || phase === 'catch' || phase === 'glide',
     };
   }
@@ -561,6 +713,9 @@ export function createGame(state, { onEvent } = {}) {
     sampleOut.pop = older.pop + (newer.pop - older.pop) * f;
     sampleOut.effort = older.effort + (newer.effort - older.effort) * f;
     sampleOut.stroke = older.stroke + (newer.stroke - older.stroke) * f;
+    sampleOut.airHeight = older.airHeight + (newer.airHeight - older.airHeight) * f;
+    sampleOut.landing = older.landing + (newer.landing - older.landing) * f;
+    sampleOut.cutback = older.cutback + (newer.cutback - older.cutback) * f;
     return sampleOut;
   }
 
@@ -571,13 +726,13 @@ export function createGame(state, { onEvent } = {}) {
     let dx, dy, dz, ax, ay, az, fov;
 
     if (phase === 'paddle' || phase === 'catch') {
-      dx = 5.4 + 0.9 * portrait;
-      dy = 1.48 + 0.35 * portrait;
-      dz = 3.55 + 0.85 * portrait;
-      ax = -0.8;
-      ay = 0.55;
-      az = -0.3;
-      fov = 48 + 16 * portrait;
+      dx = 3.58 + .47 * portrait;
+      dy = 1.47 + .31 * portrait;
+      dz = 1.44 + .32 * portrait;
+      ax = -.15;
+      ay = .235;
+      az = -.09;
+      fov = 43 + 21 * portrait;
     } else if (camMode === 1) {
       // Tube Cam — intimate, low water-level perspective inside the barrel.
       dx = 3.75 + 0.65 * portrait;
@@ -593,24 +748,31 @@ export function createGame(state, { onEvent } = {}) {
       dy = 3.55 + 0.65 * portrait;
       dz = 5.2 + 0.8 * portrait;
       ax = -0.6;
-      ay = 0.55;
+      ay = .235;
       az = 0.1;
       fov = 45 + 12 * portrait;
     } else {
       // Pocket (default) — iconic front-3/4 surf framing showing lip + face + surfer.
-      dx = (inTube ? 4.4 : 5.15) + 0.85 * portrait;
+      dx = (inTube ? 3.98 : 4.46) + .21 * portrait;
       dy = (inTube ? 0.96 : 1.14) + 0.25 * portrait + (scale - 1) * 0.45;
-      dz = (inTube ? 2.15 : 2.95) + 0.72 * portrait;
-      ax = -0.85;
-      ay = (std ? 0.65 : 0.86) + (scale - 1) * 0.35;
-      az = -0.34;
-      fov = (inTube ? 51 : 46) + 18 * portrait + (scale - 1) * 9;
+      dz = (inTube ? 2.47 : 3.04) + .27 * portrait;
+      ax = -.42;
+      ay = (std ? 0.61 : 0.72) + (scale - 1) * 0.35;
+      az = -.19;
+      fov = (inTube ? 44 : 41) + 16 * portrait + (scale - 1) * 9;
     }
 
+    const anticipate=move==='approach'?sin(moveAge/duration*1.57):move==='air'?1-smooth(.30,.94,moveAge/duration):0;
+    const carve=move==='cutback'?Math.sin(Math.PI*moveAge/duration):0;
+    dx+=.6*anticipate-.57*carve;
+    dz+=.53*anticipate+.47*carve;
+    dy+=.48*anticipate+.14*carve;
+    fov+=7*anticipate+3*carve;
+    ay+=.42*anticipate;
     const tx = x + dx;
     const ty = max(0.62, y + dy + 0.035 * sin(t * 2.1));
     const tz = max(1.12, z + dz);
-    const lx = x + ax;
+    const lx = x + ax*(1-.44*portrait);
     const ly = max(0.35, y + ay);
     const lz = z + az;
 
@@ -620,7 +782,7 @@ export function createGame(state, { onEvent } = {}) {
       camFov = fov;
       camInit = true;
     } else {
-      const k = 1 - exp(-min(0.08, max(0.004, dt)) * 5.8);
+      const k = 1 - exp(-min(.08,max(0,dt)) * (move?8.6:6.8));
       camPos.x += (tx - camPos.x) * k;
       camPos.y += (ty - camPos.y) * k;
       camPos.z += (tz - camPos.z) * k;
@@ -638,6 +800,17 @@ export function createGame(state, { onEvent } = {}) {
   }
 
   return {
+    get move(){return move},
+    get airHeight(){return airHeight},
+    get recovering(){return cooldown > simT},
+    get canSpin(){return (move==='approach'||(move==='air' && moveAge<duration*.57)) && spinFrom<0},
+    get trickLabel(){
+      if(move==='approach') return spinFrom>=0?'360 queued':'Driving up the face';
+      if(move==='air') return (spinFrom>=0?'Air 360':'Air')+' · '+airHeight.toFixed(1)+' m';
+      if(move==='cutback') return 'Roundhouse cutback';
+      return simT<labelUntil?trickLabel:'';
+    },
+    trick,
     get phase() { return phase; },
     get reason() { return reason; },
     get speed() { return speed; },
@@ -674,6 +847,8 @@ export function createGame(state, { onEvent } = {}) {
       return {
         phase,
         reason,
+        move, airHeight, apex, landed, cutbacks, rotation, trickLabel:this.trickLabel,
+        stats:ratings(state.riderId,state.boardId),
         speed: Number(speed.toFixed(2)),
         distance: Number(distance.toFixed(1)),
         topSpeed: Number(topSpeed.toFixed(2)),

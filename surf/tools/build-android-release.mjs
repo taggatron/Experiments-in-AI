@@ -63,16 +63,16 @@ function run(cmd, cmdArgs, opts = {}) {
   execFileSync(cmd, cmdArgs, { stdio: 'inherit', ...opts });
 }
 
-function purgeICloudDuplicates(dir) {
+function purgeICloudDuplicates(dir, { skipBuild = true } = {}) {
   if (!fs.existsSync(dir)) return;
   const re = /\s+\d+(?:\.[^.]+)?$/;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'build' || entry.name === '.gradle' || entry.name === 'node_modules') continue;
+    if ((skipBuild && entry.name === 'build') || entry.name === '.gradle' || entry.name === 'node_modules') continue;
     const full = path.join(dir, entry.name);
     if (re.test(entry.name)) {
       try { fs.rmSync(full, { recursive: true, force: true }); } catch {}
     } else if (entry.isDirectory()) {
-      purgeICloudDuplicates(full);
+      purgeICloudDuplicates(full, { skipBuild });
     }
   }
 }
@@ -81,6 +81,9 @@ function purgeICloudDuplicates(dir) {
 run('npm', ['run', 'sync:android'], { cwd: ROOT, env });
 for (const d of ['dist', 'public', 'ios', 'android']) {
   purgeICloudDuplicates(path.join(ROOT, d));
+}
+for (const d of ['android/app/build/intermediates', 'android/app/build/generated']) {
+  purgeICloudDuplicates(path.join(ROOT, d), { skipBuild: false });
 }
 
 // 2. Run pre-build Android compliance audit

@@ -38,7 +38,22 @@ try{
  await page.keyboard.press('ArrowRight');
  assert.equal((await state()).view,1);
  await shot('landscape');
- console.log('Offline controls passed');
+ // Verify offline World Tour 3D globe, inlined Earth texture, and animated globe rotation
+ await page.tap('#worldBtn');
+ await page.waitForSelector('#worldMap:not([hidden])');
+ await page.evaluate(()=>{window.model.state.paused=true;});
+ await page.waitForFunction(()=>window.model.worldMap.snapshot().earthReady===true,{timeout:10000});
+ await page.tap('#mapNext');
+ await page.tap('#mapGo');
+ const lon0=(await state()).map.camera.lon;
+ await page.evaluate(()=>advanceTime(1100));
+ const mid=(await state()).map;
+ assert.equal(mid.flying,true,'Offline globe flight should animate');
+ assert.notEqual(mid.camera.lon,lon0,'Offline globe must rotate during flight');
+ await page.tap('#mapSkip');
+ assert.equal((await state()).breakId,1,'Offline flight arrival should update break');
+ assert.deepEqual(errors,[],'Offline build must run with zero errors');
+ console.log('Offline controls and 3D globe passed');
 }finally{
  console.log('errors',errors);
  await browser.close();

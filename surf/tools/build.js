@@ -17,6 +17,13 @@ const files = [
   'src/shaders.js',
   'src/audio.js',
   'src/native.js',
+  'src/gear.js',
+  'src/thumbnails.js',
+  'src/tour.js',
+  'src/flight.js',
+  'src/globe.js',
+  'src/map.js',
+  'src/lineup.js',
   'src/game.js',
   'src/controls.js',
   'src/hud.js',
@@ -33,6 +40,10 @@ for (const tex of ['surface', 'cloud', 'tradewind', 'capillary']) {
     'data:image/png;base64,' + readFileSync('assets/' + tex + '.png').toString('base64'),
   );
 }
+sources['globe.js'] = sources['globe.js'].replace(
+  './assets/earth.jpg',
+  'data:image/jpeg;base64,' + readFileSync('assets/earth.jpg').toString('base64'),
+);
 const code = `<script type="module">
 const sources=${JSON.stringify(sources).replaceAll('<', '\\u003c')};
 const urls={};

@@ -7,6 +7,7 @@ const CORE = /*__SW_PRECACHE__*/[
   './assets/cloud.png',
   './assets/tradewind.png',
   './assets/capillary.png',
+  './assets/earth.jpg',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',

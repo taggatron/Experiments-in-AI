@@ -84,7 +84,15 @@ export function createSpray(uniforms,low){
   const seeds=Float32Array.from({length:count*8},rand);
   const packetCount=low?189:315;
   const packets=Array.from({length:packetCount},()=>({u:rand(),d:rand(),time:rand(),r:rand(),p:{}}));
-  const stems=Array.from({length:48},()=>({}));
+  const stems=Array.from({length:48},()=>({history:{}}));
+  // A landing squeezes a thin sheet away from the board perimeter. Seed
+  // each bead's direction once, independently of the event strength.
+  const radial=new Float32Array(counts[5]*2);
+  for(let i=0;i<counts[5];i++){
+    const phi=2*Math.PI*seeds[(i+rigid)*8+2];
+    radial[2*i]=cos(phi);
+    radial[2*i+1]=sin(phi);
+  }
   const boost=low?1.28:1;
   const strip=Array(177),p0={},p1={};
   function update(t,size,enabled,standard=false,player=null){
@@ -122,7 +130,12 @@ export function createSpray(uniforms,low){
         stem.z=section(stem.x,time,size).lipZ;
       }
       if(enabled&&i<26){
-        const p=stem.board=player?player.sample(i*.028):ride(t-i*.028,size,standard);
+        // game.sample reuses its return object. Retain a different launch
+        // pose for every age or the whole trail moves with the oldest pose.
+        const p=stem.board=player?Object.assign(stem.history,player.sample(i*.028)):ride(t-i*.028,size,standard);
+        stem.air=p.airHeight||0;
+        stem.land=p.landing||0;
+        stem.carve=p.cutback||0;
         stem.cy=cos(p.yaw||0); stem.sy=sin(p.yaw||0);
         stem.cr=cos(p.roll); stem.sr=sin(p.roll);
       }
@@ -265,6 +278,57 @@ export function createSpray(uniforms,low){
                   smooth(0,.035,age)*(1.-smooth(.21,.57,age))*(mist?.46:.67);
           light=.83+.11*f;
           kind=mist?1.01+.71*r+.19*age:-.0007-.0018*c;
+        }else if(stem.air+(stem2.air-stem.air)*l>.002){
+          // Only suppress particles born during flight. The fan already in
+          // the air at launch continues on its original ballistic path.
+          position[k]=position[k+1]=position[k+2]=0;
+          motion[k]=motion[k+1]=motion[k+2]=0;
+          style[h]=style[h+1]=style[h+2]=style[h+3]=0;
+          continue;
+        }else if(b<(stem.land+(stem2.land-stem.land)*l)*.96){
+          const hit=stem.land+(stem2.land-stem.land)*l;
+          const fore=radial[2*(i-rigid)],across=radial[2*(i-rigid)+1];
+          const offsetX=.64*fore-.106,offsetZ=.194*across;
+          const speed=(2.55+1.65*hit)*(.83+.26*f);
+          const lift=(1.8+1.42*hit)*(.57+.71*d);
+          const along=fore*speed*.78,side=across*speed;
+          // Rotate the elliptical crown into the landing plane. The water
+          // keeps a little of the nose's momentum, then drops back behind.
+          const lateral=side*cs+lift*sn;
+          vx=-4.74+cy*along+sy*lateral;
+          vz=-sy*along+cy*lateral;
+          vy=lift*cs-side*sn+along*pitch;
+          x=p.x+(u.x-p.x)*l+cy*offsetX+sy*cs*offsetZ+vx*dt;
+          y=p.y+(u.y-p.y)*l+offsetX*pitch-sn*offsetZ+dt*(vy-4.905*dt);
+          z=p.z+(u.z-p.z)*l-sy*offsetX+cy*cs*offsetZ+vz*dt;
+          vy-=9.81*dt;
+          const sheet=e<.176;
+          diameter=sheet?.105+.16*r+.23*age:.003+.013*r*r;
+          opacity=smooth(0,.033,age)*(1.-smooth(.31,.94,age))*(sheet?.61:.94);
+          light=.921+.087*r+.04*hit;
+          kind=sheet?1.01+.77*f+.16*age:-.0012-.003*r;
+        }else if(e<(stem.carve+(stem2.carve-stem.carve)*l)*.73){
+          const load=stem.carve+(stem2.carve-stem.carve)*l;
+          // The tail kicks out across the wave. Vary the ejection angle
+          // coherently across the rail to form a tapered fan with a torn rim.
+          const aft=.32+.56*d,offset=.135+.067*r;
+          const jet=(2.38+3.66*load)*(.72+.31*f);
+          const along=-(.08+.65*b)*jet;
+          const across=-(.86-.55*b+.051*(r-.5))*jet;
+          const lift=(.29+.48*b+.16*d+.19*(c-.5))*jet;
+          const lateral=across*cs+lift*sn;
+          vx=-4.51+cy*along+sy*lateral;
+          vz=-sy*along+cy*lateral;
+          vy=lift*cs-across*sn+along*pitch;
+          x=p.x+(u.x-p.x)*l-aft*cy-sy*cs*offset+vx*dt;
+          y=p.y+(u.y-p.y)*l+sn*offset-aft*pitch+dt*(vy-4.905*dt);
+          z=p.z+(u.z-p.z)*l+aft*sy-cy*cs*offset+vz*dt;
+          vy-=9.81*dt;
+          const sheet=c<.149;
+          diameter=sheet?.118+.37*age+.18*r:.002+.009*r*r;
+          opacity=smooth(0,.045,age)*(1.-smooth(.34,1,age))*(sheet?.47:.88);
+          light=.91+.097*r+.034*age;
+          kind=sheet?2.01+.76*f+.18*age:-.0013-.004*c;
         }else{
           const side=b<.62?-1:1,energy=.73+.44*abs(turn)+.26*(p.compression||.4);
           const aft=.13+.72*d,deflect=.152+.076*c-.066*d*d;

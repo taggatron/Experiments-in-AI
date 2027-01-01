@@ -32,7 +32,7 @@ export function reflectionPass(renderer, root, uniforms) {
     if (!root.visible) return;
     const ny = Math.cos(p.roll);
     const nz = Math.sin(p.roll);
-    const offset = p.y * ny + p.z * nz;
+    const offset = (p.y - (p.airHeight || 0)) * ny + p.z * nz;
     group.matrix.set(
       1, 0, 0, 0,
       0, 1 - 2 * ny * ny, -2 * ny * nz, 2 * ny * offset,
@@ -43,6 +43,7 @@ export function reflectionPass(renderer, root, uniforms) {
 
     for (let i = 0; i < pairs.length; i++) {
       const [src, dst] = pairs[i];
+      if (src.isMesh && dst.geometry !== src.geometry) dst.geometry = src.geometry;
       dst.position.copy(src.position);
       dst.quaternion.copy(src.quaternion);
       dst.scale.copy(src.scale);

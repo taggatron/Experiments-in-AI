@@ -9,3 +9,5 @@ Original prompt: Please create a vey high quality model (think high quality grap
 - Optional next step for native integration is device profiling with the intended engine or WebView. No physical device or app project was provided.
 
 Revision request: make the water, breaking behaviour, spray and surfer movement much more photorealistic. Preserve the live viewer and reusable model exports. Saved the original build for side-by-side checks.
+
+- The current app now includes native integration, a skinned rider and playable states. Retaining these as the base for the selection menu and tricks. Latest request adds distinct surfer and board handling and air points, jumps and cutbacks.

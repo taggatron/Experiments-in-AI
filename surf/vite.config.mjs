@@ -30,7 +30,7 @@ function listDistFiles(dir, base = '') {
 // and stamp the complete build precache manifest + content hash into dist/sw.js
 // so offline PWA reloads work reliably on the very first visit.
 function copyRuntimeAssetsAndStampSW() {
-  const textures = ['capillary.png', 'cloud.png', 'surface.png', 'tradewind.png'];
+  const textures = ['capillary.png', 'cloud.png', 'surface.png', 'tradewind.png', 'earth.jpg'];
   return {
     name: 'copy-runtime-assets-and-stamp-sw',
     closeBundle() {

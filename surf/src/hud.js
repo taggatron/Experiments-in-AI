@@ -12,6 +12,7 @@ const soundOff = glyph('M11 5 6 9H2v6h4l5 4V5Zm5 4 6 6m0-6-6 6');
 const infoIcon = glyph('M12 16v-4m0-4h.01','<circle cx="12" cy="12" r="9"/>');
 const camIcon = glyph('M3 6.5h3l2-3h8l2 3h3q1.5 0 1.5 1.5v11q0 1.5-1.5 1.5H3q-1.5 0-1.5-1.5V8q0-1.5 1.5-1.5Z','<circle cx="12" cy="13" r="4"/>');
 const closeIcon = glyph('M6 6l12 12M18 6 6 18');
+const globeIcon = glyph('M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20','<circle cx="12" cy="12" r="10"/>');
 
 const icons = {
   paddle: glyph('M3 15c3-3 5 3 9 0s6 3 9 0M3 20c3-3 5 3 9 0s6 3 9 0M5 10h13M8 10l4-6 4 2', '<circle cx="19" cy="7" r="1.6"/>'),
@@ -129,9 +130,47 @@ const style = `
 @media(min-width:601px) and (max-width:720px) and (max-height:520px) and (orientation:landscape){
  #surfHUD .telemetry{gap:8px;padding:0 11px}
 }
+
+#surfHUD #reselect,#surfHUD #worldBtn{padding:0 13px}
+#surfHUD #worldBtn{display:flex;gap:7px;border-radius:28px;height:44px;font-size:14px;letter-spacing:0}
+#surfHUD #worldBtn span{max-width:130px;overflow:hidden;text-overflow:ellipsis}
+#unlockToast{position:absolute;top:calc(var(--pad-t) + 90px);left:50%;transform:translateX(-50%);padding:7px 16px;border-radius:22px;background:linear-gradient(120deg,#083d46f0,#0d5e6cf0);border:1px solid #ffd18480;box-shadow:0 4px 22px #021a2466;font-size:12.5px;font-weight:700;color:#ffe4a8;white-space:nowrap;max-width:calc(100vw - var(--pad-l) - var(--pad-r));overflow:hidden;text-overflow:ellipsis;z-index:4}
+@media(max-width:600px){
+ #unlockToast{top:calc(var(--pad-t) + 136px);font-size:11.5px;padding:6px 13px}
+}
+@media(min-width:601px) and (max-height:520px) and (orientation:landscape){
+ #unlockToast{top:calc(var(--pad-t) + 84px);font-size:11.5px;padding:5px 13px}
+}
+#surfHUD #trickButtons{position:absolute;left:50%;bottom:var(--pad-b);transform:translateX(-50%);padding:5px 0}
+#trickButtons>button{border-radius:20px;height:clamp(51px,7.4vmin,70px);font-weight:680}
+#surfHUD #jump{background:var(--accent);color:#052d35}
+#surfHUD #jump.ready{background:#ffda8a;color:#302715}
+#surfHUD #trickButtons button:disabled{opacity:.6}
+#surfHUD #trickButtons button:active{transform:scale(.95)}
+#surfHUD #steerHint{bottom:calc(var(--pad-b) + clamp(80px,10.7vmin,103px));font-weight:630;max-width:calc(100vw - var(--pad-l) - var(--pad-r));padding:7px 15px;transition:opacity .2s}
+#steerHint.earned{color:#ffdb8d}
+@media(max-width:530px){
+ #surfHUD{--steer-w:clamp(60px,17vw,77px)}
+ #surfHUD #trickButtons{gap:6px}
+ #surfHUD #trickButtons button{padding:0 13px;gap:5px;font-size:14px}
+ #surfHUD #trickButtons svg{width:15px}
+ #surfHUD #reselect span,#surfHUD #worldBtn span{display:none}
+ #surfHUD #reselect,#surfHUD #worldBtn{padding:0;width:44px}
+}
+@media(max-width:380px){
+ #surfHUD #reselect,#surfHUD #worldBtn{width:40px;min-width:40px;min-height:40px;height:40px}
+}
+@media(max-width:375px){
+ #surfHUD #trickButtons button{padding:0 10px;font-size:13px}
+ #surfHUD #trickButtons #cutback svg{display:none}
+}
+@media(max-height:500px){
+ #surfHUD #steerHint{bottom:calc(var(--pad-b) + 64px);font-size:11px;padding:4px 12px}
+ #trickButtons>button{height:46px}
+}
 `;
 
-export function mountHUD(state, game, render, { audio, canvas, getTime, onStartControl, onExitControl, onOpenModal } = {}) {
+export function mountHUD(state, game, render, { audio, canvas, getTime, getSpot, onStartControl, onExitControl, onChoose, onMap, onOpenModal } = {}) {
   const byId = id => document.getElementById(id);
   const preview = byId('ui');
   const clean = new URLSearchParams(location.search).has('clean');
@@ -150,10 +189,13 @@ export function mountHUD(state, game, render, { audio, canvas, getTime, onStartC
   <div id="watchSub">
     <div id="bestPill" class="glass" hidden></div>
     <div class="hudGroup" style="margin-left:auto">
+      <button class="glass" id="worldBtn" title="Open world tour globe" aria-label="Open world tour globe">${globeIcon}<span id="worldSpot">World</span></button>
+      <button class="glass" id="reselect" title="Choose surfer and board" aria-label="Choose surfer and board">${glyph('M13 4c4-2 8-1 8-1s1 5-2 9C16 17 8 21 4 21l-1-2C3 15 8 7 13 4ZM8 13l4 4')}<span>Lineup</span></button>
       <button id="soundToggle" class="glass iconBtn" aria-label="Toggle sound" title="Toggle sound">${soundOn}</button>
       <button id="aboutBtn" class="glass iconBtn" aria-label="Guide and records" title="Guide and records">${infoIcon}</button>
     </div>
   </div>
+  <div id="unlockToast" hidden role="status" aria-live="polite"></div>
   <div id="inWater" hidden>
     <div class="hudTop">
       <button class="glass mirror" id="exitRide" aria-keyshortcuts="Escape">${arrow}Exit</button>
@@ -187,6 +229,10 @@ export function mountHUD(state, game, render, { audio, canvas, getTime, onStartC
     </div>
     <div id="carve" hidden>
       <button class="glass steer" id="left" aria-label="Steer left, down the wave face" aria-keyshortcuts="A ArrowLeft">${arrow}</button>
+      <div id="trickButtons" class="hudGroup">
+        <button id="jump" class="glass" aria-keyshortcuts="Space" title="Drive up and jump (Space). Press again in the air to spin.">${glyph('m3 16 9-9 9 9M12 7v13')}<span>Air</span></button>
+        <button id="cutback" class="glass" aria-keyshortcuts="X" title="Roundhouse cutback (X)">${glyph('m8 5-5 5 5 5M3 10h12a5 5 0 0 1 0 10h-4')}Cutback</button>
+      </div>
       <div id="steerHint" class="glass" role="status"></div>
       <button class="glass steer" id="right" aria-label="Steer right, up the wave face" aria-keyshortcuts="D ArrowRight">${arrow}</button>
     </div>
@@ -203,6 +249,8 @@ export function mountHUD(state, game, render, { audio, canvas, getTime, onStartC
           <li><b>Paddle in:</b> Hold <b>Paddle</b> (or Space) until the meter crosses the white marker.</li>
           <li><b>Catch &amp; Pop up:</b> Release, then tap <b>Catch wave</b> and tap <b>Pop up</b> before the timer runs out.</li>
           <li><b>Carve &amp; Tube:</b> Hold <b>Left</b> (or A / ←) to drop down the face for speed, and <b>Right</b> (or D / →) to climb high into the barrel for 3× tube points.</li>
+          <li>Press <b>Air</b> or Space to drive up the face and jump. Press it again during the first half of the jump for a <b>360</b>. Land to earn points.</li>
+          <li>Press <b>Cutback</b> or X to carve back towards the foam and return to the open face. Handling affects how quickly the board responds. Air height and takeoff speed set the height of your jump.</li>
         </ol>
       </section>
       <section>
@@ -215,6 +263,10 @@ export function mountHUD(state, game, render, { audio, canvas, getTime, onStartC
       <section>
         <h3>Offline &amp; Privacy</h3>
         <p>Breakwater runs completely offline on your device. No account is required, no personal data is collected or transmitted, and personal records are stored locally on your device.</p>
+      </section>
+      <section>
+        <h3>Globe Imagery Credit</h3>
+        <p>World globe texture uses Blue Marble Next Generation (August 2004) imagery from NASA Earth Observatory. Breakwater is independent and not endorsed by NASA.</p>
       </section>
       <footer>
         <span>Version ${APP_VERSION} (Build ${APP_BUILD})</span>
@@ -370,6 +422,11 @@ export function mountHUD(state, game, render, { audio, canvas, getTime, onStartC
 
     if (watch) {
       tubeBadge.hidden = true;
+      const spot = getSpot?.();
+      if (spot) {
+        setText(refs.worldSpot, spot.name);
+        refs.worldBtn.setAttribute('aria-label', `World map, current break ${spot.name}`);
+      }
       if (previousStandard !== state.standard) {
         previousStandard = state.standard;
         barrel.setAttribute('aria-pressed', String(!state.standard));
@@ -391,7 +448,18 @@ export function mountHUD(state, game, render, { audio, canvas, getTime, onStartC
     }
 
     if (standing) {
-      const f = game.distance > 42;
+      const trick=game.trickLabel;
+      const spin=game.canSpin;
+      const pending=game.move==='approach';
+      const label=spin?'360°':pending?'Launch':'Air';
+      setText(refs.jump.querySelector('span'),label);
+      refs.jump.classList.toggle('ready',spin);
+      refs.jump.disabled=game.recovering||(Boolean(game.move)&&!spin);
+      refs.cutback.disabled=game.recovering||Boolean(game.move);
+      refs.steerHint.classList.toggle('earned',trick.includes('+'));
+      const spinHint = coarse.matches ? 'Tap again for a 360' : 'Press Space again for a 360';
+      setText(refs.steerHint,spin?spinHint:trick||(coarse.matches?'Left to drop · Right to climb':'← Drop   → Climb   ·   Space Air   ·   X Cutback'));
+      const f = !trick && game.distance > 42;
       if (f !== fade) {
         refs.steerHint.style.opacity = f ? '0' : '1';
         fade = f;
@@ -518,6 +586,16 @@ export function mountHUD(state, game, render, { audio, canvas, getTime, onStartC
       change(() => game.setWave(mode === standard, getTime?.()));
     };
   }
+  refs.worldBtn.onclick = () => change(() => onMap?.());
+  refs.reselect.onclick=()=>change(()=>onChoose?.());
+  function trigger(kind){
+    if(game.phase!=='surf')return;
+    game.trick(kind);
+    refreshHUD();
+    render();
+  }
+  refs.jump.onclick=e=>{e.currentTarget.blur();trigger('air')};
+  refs.cutback.onclick=e=>{e.currentTarget.blur();trigger('cutback')};
   ride.onclick = retry.onclick = () => change(() => {
     onStartControl?.();
     game.start(getTime?.());
@@ -560,6 +638,7 @@ export function mountHUD(state, game, render, { audio, canvas, getTime, onStartC
 
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
+    if(state.selecting || state.mapping)return;
     const code = e.code;
     if (!aboutBackdrop.hidden) {
       if (code === 'Escape') { stop(e); openAbout(false); }
@@ -570,6 +649,11 @@ export function mountHUD(state, game, render, { audio, canvas, getTime, onStartC
         stop(e);
         ride.click();
       }
+      return;
+    }
+    if (game.phase==='surf' && (code==='Space'||code==='KeyX')){
+      stop(e);
+      if(!e.repeat)trigger(code==='Space'?'air':'cutback');
       return;
     }
     if (!['Space', 'KeyR', 'Escape', 'KeyC'].includes(code) && !turnKeys[code]) return;
@@ -590,9 +674,19 @@ export function mountHUD(state, game, render, { audio, canvas, getTime, onStartC
   addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
 
+  let toastTimer = 0;
+  function showUnlock(spot) {
+    if (!spot || clean) return;
+    refs.unlockToast.textContent = `Unlocked ${spot.name} · ${spot.region}`;
+    refs.unlockToast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { refs.unlockToast.hidden = true; }, 4200);
+  }
+
   refreshHUD();
   return {
     refresh: refreshHUD,
+    showUnlock,
     hasOpenModal: () => !aboutBackdrop.hidden,
     closeModals: () => openAbout(false),
     releaseAll,

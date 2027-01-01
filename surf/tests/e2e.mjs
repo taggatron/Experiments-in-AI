@@ -22,6 +22,7 @@ const MIME = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
@@ -97,6 +98,7 @@ try {
   assert.equal(swRes.status, 200, 'sw.js must return 200');
   const swText = await swRes.text();
   assert.match(swText, /chunks\/index-[\w-]+\.js/, 'built dist/sw.js must precache Vite JS chunks');
+  assert.match(swText, /assets\/earth\.jpg/, 'built dist/sw.js must precache NASA Blue Marble earth.jpg');
   console.log('[e2e] PWA manifest, service worker precache manifest, and icons verified');
 
   // 1b. Verify REAL offline PWA reload (index + query navigation) after first visit
@@ -161,9 +163,14 @@ try {
   {
     const natCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
     await natCtx.addInitScript(() => {
-      window.Capacitor = { isNativePlatform: () => true };
+      window.CapacitorCustomPlatform = { name: 'ios' };
+      window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'ios' };
+      // Also exercise older-WebView compatibility path when CanvasRenderingContext2D.roundRect is absent
+      delete CanvasRenderingContext2D.prototype.roundRect;
     });
     const natPage = await natCtx.newPage();
+    natPage.on('console', m => { if (m.type() === 'error') errors.push(`native console.error: ${m.text()}`); });
+    natPage.on('pageerror', e => errors.push(`native pageerror: ${e.message}`));
     await natPage.goto(`${baseUrl}/?pause&record`);
     await natPage.waitForSelector('#loading', { state: 'hidden', timeout: 10000 });
     const check = await natPage.evaluate(() => {
@@ -179,13 +186,51 @@ try {
     assert.equal(check.preserve, true, '?record must enable preserveDrawingBuffer: true');
     assert.equal(check.fullHidden, true, '#full must be hidden in native Capacitor apps');
     assert.ok(check.jpegLen > 8000, `?record canvas.toDataURL must yield a real rendered JPEG frame (got ${check.jpegLen} bytes)`);
+    // Verify native app caps Earth texture to <= 4096 (4096x2048) and renders globe without ctx.roundRect
+    await natPage.click('#worldBtn');
+    await natPage.waitForSelector('#worldMap:not([hidden])');
+    await natPage.waitForFunction(() => window.model.worldMap.snapshot().earthReady === true, { timeout: 10000 });
+    const natSnap = await natPage.evaluate(() => ({
+      snap: window.model.worldMap.snapshot(),
+      glErr: document.querySelector('canvas').getContext('webgl2')?.getError?.() ?? -1,
+    }));
+    assert.equal(natSnap.glErr, 0, `Expected zero WebGL errors on native globe (got ${natSnap.glErr})`);
+    assert.ok(Array.isArray(natSnap.snap.earthSize) && natSnap.snap.earthSize[0] <= 4096 && natSnap.snap.earthSize[1] <= 2048,
+      `Native app must cap Earth texture within 4096x2048 (got ${JSON.stringify(natSnap.snap.earthSize)})`);
+    assert.equal(natSnap.snap.earthSize[0], 4096, `Expected 4096px wide Earth texture on native (got ${natSnap.snap.earthSize[0]})`);
+    assert.equal(natSnap.snap.earthSize[1], 2048, `Expected 2048px tall Earth texture on native (got ${natSnap.snap.earthSize[1]})`);
     await natCtx.close();
+
+    // Also verify non-native GPUs with MAX_TEXTURE_SIZE = 4096 resize 5400x2700 cleanly with zero GL errors
+    const capCtx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    await capCtx.addInitScript(() => {
+      const orig = WebGL2RenderingContext.prototype.getParameter;
+      WebGL2RenderingContext.prototype.getParameter = function(p) {
+        if (p === this.MAX_TEXTURE_SIZE) return 4096;
+        return orig.call(this, p);
+      };
+    });
+    const capPage = await capCtx.newPage();
+    capPage.on('console', m => { if (m.type() === 'error') errors.push(`cap4096 console.error: ${m.text()}`); });
+    capPage.on('pageerror', e => errors.push(`cap4096 pageerror: ${e.message}`));
+    await capPage.goto(`${baseUrl}/?pause`);
+    await capPage.waitForSelector('#loading', { state: 'hidden', timeout: 10000 });
+    await capPage.click('#worldBtn');
+    await capPage.waitForFunction(() => window.model.worldMap.snapshot().earthReady === true, { timeout: 10000 });
+    const capCheck = await capPage.evaluate(() => ({
+      earthSize: window.model.worldMap.snapshot().earthSize,
+      glErr: document.querySelector('canvas').getContext('webgl2')?.getError?.() ?? -1,
+    }));
+    assert.equal(capCheck.glErr, 0, `Expected zero WebGL errors on MAX_TEXTURE_SIZE=4096 GPU (got ${capCheck.glErr})`);
+    assert.deepEqual(capCheck.earthSize, [4096, 2048], `Expected 4096x2048 Earth texture on 4096-capped GPU (got ${JSON.stringify(capCheck.earthSize)})`);
+    await capCtx.close();
   }
 
   // Check zero HUD clipping on iPhone portrait (390x844)
   await assertInViewport(page, '#barrel', 'Barrel button (390)');
   await assertInViewport(page, '#standard', 'Standard button (390)');
   await assertInViewport(page, '#ride', 'Ride wave button (390)');
+  await assertInViewport(page, '#worldBtn', 'World map button (390)');
   await assertInViewport(page, '#soundToggle', 'Sound button (390)');
   await assertInViewport(page, '#aboutBtn', 'About button (390)');
   await assertInViewport(page, '#ui nav', 'Viewer dock (390)');
@@ -224,6 +269,7 @@ try {
   await page.waitForTimeout(120);
   await assertInViewport(page, '#barrel', 'Barrel button (320)');
   await assertInViewport(page, '#ride', 'Ride wave button (320)');
+  await assertInViewport(page, '#worldBtn', 'World map button (320)');
   await assertInViewport(page, '#soundToggle', 'Sound button (320)');
   await assertInViewport(page, '#aboutBtn', 'About button (320)');
   await page.click('#ride');
@@ -531,10 +577,298 @@ try {
   assert.equal(stdSurf.game.phase, 'surf', 'Standard wave ride must enter surf phase');
   await page.screenshot({ path: path.join(SHOTS, '07-surf-standard-desktop.png') });
 
+  // 4. Test World Map, Rotating 3D Globe, Filters, and All 3 Nav Types (Plane, Boat, Jet)
+  await page.click('#exitRide');
+  await page.click('#worldBtn');
+  await page.waitForSelector('#worldMap:not([hidden])');
+  // Pause rAF loop for deterministic globe stepping and wait for NASA earth.jpg texture load
+  await page.evaluate(() => { window.model.state.paused = true; });
+  await page.waitForFunction(() => window.model.worldMap.snapshot().earthReady === true, { timeout: 10000 });
+  await page.evaluate(() => window.advanceTime(50));
+
+  const mapOpen = await getState();
+  assert.equal(mapOpen.mapping, true, 'World map must be active');
+  assert.equal(mapOpen.map.home, 0, 'Tour starts at Pipeline (0)');
+  assert.equal(mapOpen.map.earthReady, true, 'NASA earth.jpg texture must be loaded');
+
+  // Verify desktop layout bounds & zero clipping (including ALL 6 region filter chips)
+  const dockBox = await assertInViewport(page, '#mapDock', 'World map dock (1280)');
+  await assertInViewport(page, '#mapCard', 'World map card (1280)');
+  await assertInViewport(page, '#mapGo', 'World map CTA (1280)');
+  await assertInViewport(page, '#mapZoomIn', 'Globe zoom in (1280)');
+  const zoneButtons = await page.locator('#zoneFilter button').all();
+  assert.equal(zoneButtons.length, 6, 'All 6 region filter chips must exist');
+  for (const btn of zoneButtons) {
+    const bb = await btn.boundingBox();
+    assert.ok(bb && bb.x >= dockBox.x - 1 && bb.x + bb.width <= dockBox.x + dockBox.width + 1,
+      `Region chip "${await btn.textContent()}" must fit inside #mapDock without clipping`);
+  }
+  await page.screenshot({ path: path.join(SHOTS, '08-world-map-desktop.png') });
+
+  // Drag globe manually -> verify 3D globe rotates, and pausing before release kills ghost inertia
+  const camBeforeDrag = (await getState()).map.camera;
+  await page.mouse.move(820, 360);
+  await page.mouse.down();
+  await page.mouse.move(680, 320, { steps: 6 });
+  await page.waitForTimeout(140);
+  const lonAtPauseRelease = (await getState()).map.camera.lon;
+  await page.mouse.up();
+  await page.evaluate(() => window.advanceTime(400));
+  const camAfterDrag = (await getState()).map.camera;
+  assert.notEqual(camAfterDrag.lon, camBeforeDrag.lon, 'Dragging the globe must rotate longitude');
+  assert.ok(Math.abs(camAfterDrag.lon - lonAtPauseRelease) < 0.5,
+    `Holding finger stationary before release must not fling globe (drift=${Math.abs(camAfterDrag.lon - lonAtPauseRelease)})`);
+
+  // Verify 2-finger pinch-zoom works and 3-finger touch does NOT wildly spin the globe
+  const camBeforeMulti = (await getState()).map.camera;
+  await page.evaluate(() => {
+    const ov = document.getElementById('mapOverlay');
+    ov.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 21, clientX: 760, clientY: 360, bubbles: true }));
+    ov.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 22, clientX: 840, clientY: 360, bubbles: true }));
+    ov.dispatchEvent(new PointerEvent('pointermove', { pointerId: 22, clientX: 920, clientY: 360, bubbles: true }));
+    ov.dispatchEvent(new PointerEvent('pointerup', { pointerId: 21, clientX: 760, clientY: 360, bubbles: true }));
+    ov.dispatchEvent(new PointerEvent('pointerup', { pointerId: 22, clientX: 920, clientY: 360, bubbles: true }));
+  });
+  const camAfterPinch = (await getState()).map.camera;
+  assert.ok(camAfterPinch.zoom > camBeforeMulti.zoom * 1.3, '2-finger pinch out must zoom globe in');
+  await page.evaluate(() => {
+    const ov = document.getElementById('mapOverlay');
+    ov.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 31, clientX: 740, clientY: 360, bubbles: true }));
+    ov.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 32, clientX: 820, clientY: 360, bubbles: true }));
+    ov.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 33, clientX: 900, clientY: 360, bubbles: true }));
+    ov.dispatchEvent(new PointerEvent('pointermove', { pointerId: 31, clientX: 620, clientY: 360, bubbles: true }));
+    ov.dispatchEvent(new PointerEvent('pointerup', { pointerId: 31, clientX: 620, clientY: 360, bubbles: true }));
+    ov.dispatchEvent(new PointerEvent('pointerup', { pointerId: 32, clientX: 820, clientY: 360, bubbles: true }));
+    ov.dispatchEvent(new PointerEvent('pointerup', { pointerId: 33, clientX: 900, clientY: 360, bubbles: true }));
+  });
+  const camAfter3Finger = (await getState()).map.camera;
+  assert.equal(camAfter3Finger.lon, camAfterPinch.lon, '3-finger touch must not spin the globe');
+  await page.click('#mapHome');
+  await page.evaluate(() => window.advanceTime(800));
+
+  // Test direct globe pin tap hit-testing on #mapOverlay (center on Pipeline, tap Malibu directly on the 3D globe)
+  await page.click('#breakList [data-spot="0"]');
+  await page.evaluate(() => window.advanceTime(800));
+  const malibuPt = await page.evaluate(() => {
+    const cam = window.model.worldMap.snapshot().camera;
+    const dock = document.getElementById('mapDock').getBoundingClientRect();
+    const tools = document.getElementById('mapZoomIn').getBoundingClientRect();
+    const left = dock.right + 8, rightLimit = tools.left - 8;
+    const vw = rightLimit - left, vh = window.innerHeight - 22;
+    const cx = left + vw * 0.5, cy = 8 + vh * 0.5;
+    const r = Math.max(40, Math.min(vw * 0.464, vh * 0.47)) * cam.zoom;
+    const rad = Math.PI / 180;
+    const lon = cam.lon * rad, lat = cam.lat * rad;
+    const east = [Math.cos(lon), 0, -Math.sin(lon)];
+    const north = [-Math.sin(lon) * Math.sin(lat), Math.cos(lat), -Math.cos(lon) * Math.sin(lat)];
+    const mLat = 34.034 * rad, mLon = -118.68 * rad;
+    const v = [Math.cos(mLat) * Math.sin(mLon), Math.sin(mLat), Math.cos(mLat) * Math.cos(mLon)];
+    return {
+      x: cx + r * (east[0] * v[0] + east[1] * v[1] + east[2] * v[2]),
+      y: cy - r * (north[0] * v[0] + north[1] * v[1] + north[2] * v[2]),
+    };
+  });
+  await page.mouse.click(malibuPt.x, malibuPt.y);
+  await page.evaluate(() => window.advanceTime(60));
+  assert.equal((await getState()).map.dest, 1, 'Tapping Malibu pin directly on the 3D globe must select Malibu');
+  await page.click('#breakList [data-spot="0"]');
+  await page.evaluate(() => window.advanceTime(800));
+
+  // Test zoom controls (+) and (-)
+  const zoomBefore = (await getState()).map.camera.zoom;
+  await page.click('#mapZoomIn');
+  const zoomAfterIn = (await getState()).map.camera.zoom;
+  assert.ok(zoomAfterIn > zoomBefore, 'Zoom in must increase globe zoom');
+  await page.click('#mapZoomOut');
+
+  // Test wave-type filter (Standard) & region filter (Americas)
+  await page.click('#waveFilter [data-wave="standard"]');
+  await page.click('#zoneFilter [data-zone="americas"]');
+  const filteredRows = await page.locator('#breakList .spotRow').count();
+  assert.ok(filteredRows >= 4 && filteredRows < 42, `Filtered Americas Standard breaks should narrow list (got ${filteredRows})`);
+  await page.click('#waveFilter [data-wave="all"]');
+  await page.click('#zoneFilter [data-zone="all"]');
+
+  // Select a locked break (Supertubos, id=5) -> globe rotates smoothly, Plane vs Boat switches route to sea lane, CTA stays locked
+  const lonBeforeAim = (await getState()).map.camera.lon;
+  await page.click('#breakList [data-spot="5"]');
+  await page.evaluate(() => window.advanceTime(900));
+  await page.click('#navModes [data-nav="plane"]');
+  const lockedPlane = await getState();
+  await page.click('#navModes [data-nav="boat"]');
+  const lockedBoat = await getState();
+  assert.equal(lockedPlane.map.dest, 5, 'Locked break can be inspected on the globe');
+  assert.notEqual(lockedPlane.map.camera.lon, lonBeforeAim, 'Selecting a break rotates the globe toward it');
+  assert.equal(lockedBoat.map.seaRoute, true, 'Boat mode switches preview route to maritime sea lane');
+  assert.ok(lockedBoat.map.distanceKm > lockedPlane.map.distanceKm + 2000,
+    `Pipeline->Supertubos sea route (${lockedBoat.map.distanceKm} km) must route around continents vs air (${lockedPlane.map.distanceKm} km)`);
+  if (lockedPlane.tour.points < 2400) {
+    assert.equal(await page.locator('#mapGo').isDisabled(), true, 'Locked break CTA must be disabled');
+  }
+
+  // Test Nav Type 1: Floatplane (Pipeline -> Malibu) with continuous globe rotation!
+  await page.click('#breakList [data-spot="1"]');
+  await page.click('#navModes [data-nav="plane"]');
+  assert.equal((await getState()).map.nav, 'plane');
+  await page.click('#mapGo');
+  assert.equal((await getState()).map.flying, true, 'Plane travel must start animation');
+  const lonStart = (await getState()).map.camera.lon;
+  await page.evaluate(() => window.advanceTime(1200));
+  const midPlane = await getState();
+  assert.equal(midPlane.map.flying, true, 'Plane should still be in mid-flight at 1.2s');
+  assert.ok(midPlane.map.flight > 0.2 && midPlane.map.flight < 0.85, `Mid-flight progress expected, got ${midPlane.map.flight}`);
+  assert.notEqual(midPlane.map.camera.lon, lonStart, 'Globe must rotate continuously during Plane animation');
+  await page.screenshot({ path: path.join(SHOTS, '09-globe-flight-plane.png') });
+  // Complete arrival at Malibu
+  await page.evaluate(() => window.advanceTime(4500));
+  const afterMalibu = await getState();
+  assert.equal(afterMalibu.mapping, false, 'Completing flight closes map onto destination wave');
+  assert.equal(afterMalibu.breakId, 1, 'Arrived at Malibu (id=1)');
+  assert.equal(afterMalibu.standard, true, 'Malibu preset sets Standard wave type');
+  assert.ok(Math.abs(afterMalibu.size - 3.1 / 3.9) < 0.02, 'Malibu preset sets 3.1m face height');
+  await page.screenshot({ path: path.join(SHOTS, '10-arrived-malibu.png') });
+
+  // Test Nav Type 2: Surf Boat (Malibu -> Pipeline) on iPhone Portrait (390x844)!
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.click('#worldBtn');
+  await page.evaluate(() => { window.model.state.paused = true; });
+  await assertInViewport(page, '#mapDockHead', 'Map header (390)');
+  await assertInViewport(page, '#mapCard', 'Map card (390)');
+  await assertInViewport(page, '#mapGo', 'Map CTA (390)');
+  await assertInViewport(page, '#mapZoomIn', 'Globe zoom in (390)');
+  await page.screenshot({ path: path.join(SHOTS, '11-world-map-portrait.png') });
+
+  // Open mobile Spots drawer, pick Pipeline (0), switch to Boat, sail back!
+  await page.click('#mapToggleList');
+  await page.waitForSelector('#worldMap.drawer-open');
+  assert.equal(await page.locator('#earthCredit').isVisible(), false, '#earthCredit must stay hidden while portrait Spots drawer is open');
+  await page.click('#breakList [data-spot="0"]');
+  await page.click('#navModes [data-nav="boat"]');
+  assert.equal((await getState()).map.nav, 'boat');
+  await page.click('#mapGo');
+  const boatLon0 = (await getState()).map.camera.lon;
+  await page.evaluate(() => window.advanceTime(1400));
+  const midBoat = await getState();
+  assert.equal(midBoat.map.flying, true, 'Boat voyage active at 1.4s');
+  assert.notEqual(midBoat.map.camera.lon, boatLon0, 'Globe rotates continuously during Surf Boat voyage');
+  // Verify #earthCredit stays cleanly on a single line during portrait mid-flight (and clears safe-top & #transitBar)
+  const creditBox = await assertInViewport(page, '#earthCredit', 'Earth credit mid-flight (390)');
+  const transitPortBox = await assertInViewport(page, '#transitBar', 'Transit bar mid-flight (390)');
+  assert.ok(creditBox.height <= 22, `Mid-flight portrait #earthCredit must stay on 1 line (got height=${creditBox.height})`);
+  assertNoOverlap(creditBox, transitPortBox, '#earthCredit (390)', '#transitBar (390)');
+  await page.evaluate(() => { document.documentElement.style.setProperty('--safe-top', '59px'); });
+  const creditSafeBox = await assertInViewport(page, '#earthCredit', 'Earth credit mid-flight with top safe area', { top: 59, right: 0, bottom: 0, left: 0 });
+  assert.ok(creditSafeBox.height <= 22, `Mid-flight #earthCredit with safe-top must stay on 1 line (got height=${creditSafeBox.height})`);
+  await page.evaluate(() => { document.documentElement.style.removeProperty('--safe-top'); });
+  await page.screenshot({ path: path.join(SHOTS, '12-globe-voyage-boat.png') });
+  await page.evaluate(() => window.advanceTime(5000));
+  assert.equal((await getState()).breakId, 0, 'Surf Boat arrived back at Pipeline (id=0)');
+
+  // Test Nav Type 3: Surf Jet + Skip button + Narrow Landscape (568x320) + Mobile Landscape (844x390 with DI insets) + iPhone SE (320x568)!
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.click('#worldBtn');
+  await page.evaluate(() => { window.model.state.paused = true; });
+  await assertInViewport(page, '#mapDockHead', 'Map header (320)');
+  await assertInViewport(page, '#mapCard', 'Map card (320)');
+  await assertInViewport(page, '#mapGo', 'Map CTA (320)');
+
+  // Verify ultra-narrow landscape (568x320) never clips #mapNext or Jet nav mode button!
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.waitForTimeout(50);
+  const narrowDock = await assertInViewport(page, '#mapDock', 'Map dock (568x320)');
+  for (const [sel, lbl] of [
+    ['#mapPrev', 'Prev btn (568x320)'],
+    ['#mapNext', 'Next btn (568x320)'],
+    ['#navModes [data-nav="plane"]', 'Plane btn (568x320)'],
+    ['#navModes [data-nav="boat"]', 'Boat btn (568x320)'],
+    ['#navModes [data-nav="jet"]', 'Jet btn (568x320)'],
+    ['#mapGo', 'Map CTA (568x320)'],
+  ]) {
+    const b = await assertInViewport(page, sel, lbl);
+    assert.ok(b.x >= narrowDock.x - 1 && b.x + b.width <= narrowDock.x + narrowDock.width + 1,
+      `${lbl} must stay strictly inside #mapDock (box=${JSON.stringify(b)}, dock=${JSON.stringify(narrowDock)})`);
+  }
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--safe-left', '59px');
+    document.documentElement.style.setProperty('--safe-right', '59px');
+    document.documentElement.style.setProperty('--safe-bottom', '21px');
+  });
+  await page.waitForTimeout(60);
+  await assertInViewport(page, '#mapDock', 'Map dock (844x390 DI)', diInsets);
+  await assertInViewport(page, '#mapGo', 'Map CTA (844x390 DI)', diInsets);
+  await assertInViewport(page, '#mapZoomIn', 'Globe zoom in (844x390 DI)', diInsets);
+  await page.screenshot({ path: path.join(SHOTS, '13-world-map-landscape.png') });
+
+  await page.click('#mapNext');
+  assert.equal((await getState()).map.dest, 1, 'Next stepper selects Malibu');
+  await page.click('#navModes [data-nav="jet"]');
+  assert.equal((await getState()).map.nav, 'jet');
+  await page.click('#mapGo');
+  const jetLon0 = (await getState()).map.camera.lon;
+  await page.evaluate(() => window.advanceTime(800));
+  const midJet = await getState();
+  assert.equal(midJet.map.flying, true, 'Jet flight active at 0.8s');
+  assert.notEqual(midJet.map.camera.lon, jetLon0, 'Globe rotates continuously during Surf Jet flight');
+  // Verify landscape mid-flight #earthCredit never collides with #transitBar (including Dynamic Island insets)
+  const creditLandBox = await assertInViewport(page, '#earthCredit', 'Earth credit mid-flight (844x390 DI)', diInsets);
+  const transitLandBox = await assertInViewport(page, '#transitBar', 'Transit bar mid-flight (844x390 DI)', diInsets);
+  assert.ok(creditLandBox.height <= 22, `Mid-flight landscape #earthCredit must stay on 1 line (got height=${creditLandBox.height})`);
+  assertNoOverlap(creditLandBox, transitLandBox, '#earthCredit (844x390 DI)', '#transitBar (844x390 DI)');
+  await page.screenshot({ path: path.join(SHOTS, '14-globe-flight-jet.png') });
+  await page.click('#mapSkip');
+  assert.equal((await getState()).mapping, false, 'Skip completes arrival immediately');
+  assert.equal((await getState()).breakId, 1, 'Skipped jet flight arrives at Malibu');
+
+  // Verify #unlockToast never overlaps .telemetry or #tubeBadge across portrait, narrow landscape, and desktop!
+  await page.evaluate(() => {
+    for (const p of ['--safe-left', '--safe-right', '--safe-bottom']) {
+      document.documentElement.style.removeProperty(p);
+    }
+  });
+  await page.click('#ride');
+  await page.evaluate(() => {
+    window.model.state.paused = true;
+    const toast = document.getElementById('unlockToast');
+    toast.textContent = 'Unlocked Snapper Rocks · Queensland, Australia';
+    toast.hidden = false;
+    const tb = document.getElementById('tubeBadge');
+    tb.textContent = 'IN THE TUBE · 2.4s · ×3';
+    tb.hidden = false;
+  });
+  for (const [label, w, h] of [['390x844', 390, 844], ['320x568', 320, 568], ['568x320', 568, 320], ['844x390', 844, 390], ['1280x720', 1280, 720]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(30);
+    const bToast = await assertInViewport(page, '#unlockToast', `Unlock toast (${label})`);
+    const bTel = await assertInViewport(page, '.telemetry', `Telemetry (${label})`);
+    const bTube = await assertInViewport(page, '#tubeBadge', `Tube badge (${label})`);
+    assertNoOverlap(bToast, bTel, `#unlockToast (${label})`, `.telemetry (${label})`);
+    assertNoOverlap(bToast, bTube, `#unlockToast (${label})`, `#tubeBadge (${label})`);
+  }
+  await page.evaluate(() => {
+    document.getElementById('unlockToast').hidden = true;
+    document.getElementById('tubeBadge').hidden = true;
+  });
+  await page.click('#exitRide');
+
+  // Verify Lineup <-> World Map round-trip and zero clipping of #lineupMap
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.click('#reselect');
+  await page.waitForSelector('#lineup:not([hidden])');
+  await assertInViewport(page, '#lineupMap', 'Lineup World Map button (390)');
+  await assertInViewport(page, '#watchOnly', 'Lineup Watch button (390)');
+  await page.screenshot({ path: path.join(SHOTS, '15-lineup-with-world-btn.png') });
+  await page.click('#lineupMap');
+  await page.waitForSelector('#worldMap:not([hidden])');
+  await page.click('#mapClose');
+  await page.waitForSelector('#lineup:not([hidden])');
+  await page.click('#watchOnly');
+
   // Assert zero errors and zero external network requests
   assert.deepEqual(externalRequests, [], `External network requests forbidden: ${externalRequests.join(', ')}`);
   assert.deepEqual(errors, [], `Runtime console/page errors: ${errors.join(' | ')}`);
-  console.log('[e2e] ALL web, PWA, mobile responsive, and full Barrel+Standard gameplay E2E checks PASSED!');
+  console.log('[e2e] ALL web, PWA, mobile responsive, full Barrel+Standard gameplay, and Rotating Globe World Map E2E checks PASSED!');
 } finally {
   await browser.close();
   server.close();
